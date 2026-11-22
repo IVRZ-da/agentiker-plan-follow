@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.40-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1678%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.41-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1696%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.40
+**Version:** 0.5.41
 
-**Tests:** 1678 tests
+**Tests:** 1696 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.41] — 2026-11-22
+
+### 🐛 Bug-Hunt-Welle 1: Gates, Hooks, Persistenz
+
+Ergebnis eines vollständigen Bug-Hunts (46 Befunde: 3 P0, 11 P1, 20 P2, 12 P3,
+`references/bughunt-2026-11-22.md`). Beigelegt sind die drei P0 und die
+P1-Kernbefunde; Wellen 2/3 folgen.
+
+**Gates**
+
+- **P0 Review-Gate:** `plan_complete` schrieb bei fehlendem Review-Ergebnis
+  selbst `{"status": "passed"}` in den Plan und schloss ab. Das Gate blockierte
+  damit nur noch „Review lief und fiel durch" — und der Audit-Trail behauptete
+  ein Review, das nie stattfand. Jetzt blockiert der Task mit Anleitung.
+- **P0 Coverage fail-open:** `auto_review` blockierte nur bei *erfolgreicher*
+  Messung mit zu wenig Prozent. Jeder Messfehler (kein `tests/`, kein
+  `pytest-cov`, kaputter Fallback, kein Projektpfad) landete in `ready` — der
+  Check `test_coverage_90` meldete grün, ohne etwas zu messen. Jetzt fail-closed.
+- **P1 rotes Test-Gate:** Der pytest-Returncode wurde ignoriert; „rote Suite +
+  100 % Coverage" galt grün. `tests_passed`/`exit_code` sind Teil des Ergebnisses.
+
 ## [0.5.40] — 2026-11-19
 
 ### 🔌 Nudge nennt keinen toten Bridge-Weg mehr
@@ -229,27 +250,6 @@ greift: mit `fail_under = 99` bricht der Hook mit
 „TOTAL … 91.25% — unter der Schwelle 99%" ab (verifiziert).
 
 ### 🧪 Eigene neue Zeilen nachgetestet
-
-## [0.5.38] — 2026-11-18
-
-### 🔒 Parallele Sessions nehmen sich den aktiven Plan nicht mehr weg
-
-Drei Ursachen, drei Fixes — jede Ebene einzeln getestet
-(`references/cross-session-kollision.md`).
-
-- **Session-ID pro Session statt pro Prozess.** `get_session_id()` las `HERMES_SESSION_ID`
-  aus `os.environ` und cachte sie prozessweit; im Gateway erbten alle Sessions die ID der
-  ersten. Neue Auflösung in `tools/session_scope.py`: ContextVar des Gateways
-  (`gateway.session_context.get_session_env`) vor Env vor UUID. Der Cache vererbt keine
-  fremde Session mehr.
-- **State pro Session.** `STATE.active_plan` / `active_plan_id` / `active_plan_sig` liegen
-  jetzt in session-scoped Slots (Properties, `tools/state.py`). Die 56 Aufrufstellen bleiben
-  unverändert; ohne Runtime-Session greift ein gemeinsamer Fallback-Slot wie bisher.
-  `tool_metrics` und `drift_warnings` bleiben bewusst prozessweit.
-- **Ownership-Guard am geteilten Index.** `_update_plans_index()` überschreibt
-  `plans_index.json` nicht mehr, wenn der Eintrag einer anderen *lebenden* Session gehört
-  (`sessions.json`, `last_seen` < 60 min). Der eigene Plan wird stattdessen in
-  `sessions.json` geführt, eine Warnung landet in den Drift-Warnungen. Tote Sessions
 
 <!-- END README_AUTO -->
 

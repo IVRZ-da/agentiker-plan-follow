@@ -411,3 +411,76 @@ class TestRunMutationTesting:
         assert result["available"] is True
         assert result["success"] is False
         assert "Something broke" in result["error"]
+
+
+# ─── Bughunt 2026-11-22: Gate-Haertung ────────────────────────────────────────
+
+class TestCoverageGateHardening:
+    """Regression fuer die drei Gate-Defekte aus dem Bug-Hunt."""
+
+    def _run(self, tmp_path, fake_cov, returncode=0, threshold=90.0, existing=None):
+        from plan_follow.plan_coverage import measure_coverage
+
+        (tmp_path / "tests").mkdir(exist_ok=True)
+        (tmp_path / "pyproject.toml").write_text("")
+        if existing is not None:
+            (tmp_path / "coverage.json").write_text(existing)
+
+        with patch("plan_follow.plan_coverage.subprocess.run") as mock_run, \
+             patch("plan_follow.plan_coverage.os.chdir") as mock_chdir, \
+             patch("plan_follow.plan_coverage.tempfile.NamedTemporaryFile") as mock_tmp:
+            mock_tmp.return_value.__enter__.return_value.name = "/tmp/cov_x.json"
+            mock_run.side_effect = _with_cov_check(
+                MagicMock(returncode=returncode, stdout="OK", stderr="")
+            )
+
+            def fake_chdir(path):
+                with open(os.path.join(path, "coverage.json"), "w") as f:
+                    json.dump(fake_cov, f)
+
+            mock_chdir.side_effect = fake_chdir
+            return measure_coverage(str(tmp_path), threshold=threshold)
+
+    def test_test_files_are_not_counted(self, tmp_path):
+        """60 % im Quellcode darf nicht zu 80 % werden, nur weil Tests mitgezaehlt werden."""
+        fake = {
+            "totals": {"percent_covered": 80.0, "covered_lines": 80, "num_statements": 100},
+            "files": {
+                "src/app.py": {"summary": {"percent_covered": 60.0, "covered_lines": 60,
+                                           "num_statements": 100, "missing_lines": 40}},
+                "tests/test_app.py": {"summary": {"percent_covered": 100.0, "covered_lines": 100,
+                                                  "num_statements": 100, "missing_lines": 0}},
+            },
+        }
+        result = self._run(tmp_path, fake)
+        assert result["success"] is True
+        assert result["pct"] == 60.0, f"Testdateien wurden mitgezaehlt: {result['pct']}"
+        assert result["passed"] is False
+
+    def test_red_suite_blocks_even_with_high_coverage(self, tmp_path):
+        """Rote Tests + 100 % Coverage ist kein gruenes Gate."""
+        fake = {
+            "totals": {"percent_covered": 100.0, "covered_lines": 10, "num_statements": 10},
+            "files": {
+                "src/a.py": {"summary": {"percent_covered": 100.0, "covered_lines": 10,
+                                         "num_statements": 10, "missing_lines": 0}},
+            },
+        }
+        result = self._run(tmp_path, fake, returncode=1)
+        assert result["success"] is True
+        assert result["tests_passed"] is False
+        assert result["passed"] is False, "rote Suite galt als bestanden"
+        assert result["exit_code"] == 1
+
+    def test_default_threshold_is_90(self):
+        from plan_follow.plan_coverage import DEFAULT_COVERAGE_THRESHOLD
+        assert DEFAULT_COVERAGE_THRESHOLD == 90.0
+
+    def test_existing_coverage_json_is_restored(self, tmp_path):
+        """Die coverage.json des Zielprojekts darf nicht geloescht werden."""
+        fake = {
+            "totals": {"percent_covered": 95.0, "covered_lines": 95, "num_statements": 100},
+            "files": {},
+        }
+        self._run(tmp_path, fake, existing='{"vorher": true}')
+        assert (tmp_path / "coverage.json").read_text() == '{"vorher": true}'

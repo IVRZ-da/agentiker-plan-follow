@@ -71,6 +71,7 @@ def build_review_prompt(
     task: dict,
     files_content: dict[str, str],
     depth: str = "normal",
+    coverage: dict | None = None,
 ) -> str:
     """Build the prompt for the delegate_task reviewer subagent.
 
@@ -82,6 +83,9 @@ def build_review_prompt(
         task: Task dict (must have 'id', 'name')
         files_content: Dict mapping file paths to their content
         depth: Review depth
+        coverage: Optionales Messergebnis aus ``measure_coverage``. Bis 0.5.40
+            wurde es berechnet und dann verworfen, obwohl der Profil-Check
+            ``test_coverage_90`` eine Zahl braucht (Bughunt 2026-11-22, P2).
 
     Returns:
         String prompt ready for delegate_task().
@@ -103,6 +107,23 @@ def build_review_prompt(
             files_section_parts.append(f"### {path}\n```\n{content}\n```")
     files_section = "\n\n".join(files_section_parts) if files_section_parts else "No files to review."
 
+    coverage_section = ""
+    if coverage:
+        if coverage.get("success"):
+            coverage_section = (
+                f"\n## Measured Coverage\n"
+                f"{coverage.get('pct')}% ({coverage.get('covered')}/{coverage.get('total')} "
+                f"Statements, threshold {coverage.get('threshold')}%).\n"
+            )
+            missing = coverage.get("missing_files") or []
+            if missing:
+                top = ", ".join(f"{m.get('path')} ({m.get('pct')}%)" for m in missing[:5])
+                coverage_section += f"Files with gaps: {top}\n"
+        else:
+            coverage_section = (
+                f"\n## Measured Coverage\nMeasurement failed: {coverage.get('error')}\n"
+            )
+
     task_id = task.get("id") or task.get("task_id", "?")
     return f"""You are an independent code reviewer for task '{task_id}: {task['name']}'.
 
@@ -112,7 +133,7 @@ Depth: {depth}
 
 ## Checklist
 {checks_list}
-
+{coverage_section}
 ## Files to Review
 {files_section}
 
@@ -184,9 +205,21 @@ def validate_review_result(result: dict) -> dict[str, Any]:
 
     has_errors = any(i["severity"] == "error" for i in normalized_issues)
 
+    # ``passed`` und ``status`` duerfen sich nicht widersprechen (Bughunt
+    # 2026-11-22, P2): bis 0.5.40 wurden beide unabhaengig normalisiert, also
+    # konnte {"passed": false, "status": "blocked"} als passed=False +
+    # status="passed" zurueckkommen — je nach Leser ein anderes Urteil.
+    passed = result.get("passed") if isinstance(result.get("passed"), bool) else not has_errors
+    if has_errors:
+        passed = False
+    if result.get("status") == "skipped" and not passed:
+        status = "skipped"
+    else:
+        status = "passed" if passed else "failed"
+
     return {
-        "passed": result.get("passed", False) if isinstance(result.get("passed"), bool) else not has_errors,
-        "status": result.get("status", "failed") if result.get("status") in ("passed", "failed", "skipped") else ("passed" if not has_errors else "failed"),
+        "passed": passed,
+        "status": status,
         "issues": normalized_issues,
         "summary": str(result.get("summary", "")),
     }
@@ -312,7 +345,41 @@ def auto_review(
                         "passed": False,
                     }
 
-                if coverage_result and coverage_result.get("success") and not coverage_result["passed"]:
+                # Fail-closed (Bughunt 2026-11-22, P0): bis 0.5.40 wurde nur
+                # geblockt, wenn die Messung ERFOLGREICH war und zu wenig ergab.
+                # Jeder Messfehler (kein tests/, kein pytest-cov, kaputter
+                # Fallback) landete in status="ready" — das Gate war blind.
+                if not coverage_result.get("success"):
+                    return {
+                        "status": "coverage_failed",
+                        "coverage": coverage_result,
+                        "message": (
+                            "Test-Coverage konnte nicht gemessen werden: "
+                            f"{coverage_result.get('error') or 'unbekannter Fehler'}. "
+                            "Ohne Messung kein Review — sonst meldet der Check "
+                            "'test_coverage_90' gruen, ohne etwas geprueft zu haben."
+                        ),
+                        "suggestion": (
+                            "pytest-cov installieren bzw. ein Testverzeichnis anlegen, "
+                            "dann erneut plan_auto_review() aufrufen."
+                        ),
+                        "profile": profile_name,
+                    }
+
+                if not coverage_result.get("tests_passed", True):
+                    return {
+                        "status": "coverage_failed",
+                        "coverage": coverage_result,
+                        "message": (
+                            "Die Testsuite ist rot (Exit-Code "
+                            f"{coverage_result.get('exit_code')}); die Coverage-Zahl "
+                            f"({coverage_result.get('pct')}%) sagt dann nichts aus."
+                        ),
+                        "suggestion": "Erst die Tests gruen bekommen, dann Review.",
+                        "profile": profile_name,
+                    }
+
+                if not coverage_result["passed"]:
                     return {
                         "status": "coverage_failed",
                         "coverage": coverage_result,
@@ -335,9 +402,20 @@ def auto_review(
                     "pct": 0.0,
                     "passed": False,
                 }
+                return {
+                    "status": "coverage_failed",
+                    "coverage": coverage_result,
+                    "message": (
+                        "Projektpfad für die Coverage-Messung nicht bestimmbar "
+                        "(Task hat keine lesbaren Dateien und der Plan kein repo)."
+                    ),
+                    "suggestion": "Task-Files oder plan.repo setzen, dann erneut reviewen.",
+                    "profile": profile_name,
+                }
 
-        # Review-Prompt bauen (mit Coverage-Daten als Kontext)
-        prompt = build_review_prompt(profile_name, task, files_content, depth)
+        # Review-Prompt bauen — mit Coverage-Daten als Kontext
+        prompt = build_review_prompt(profile_name, task, files_content, depth,
+                                     coverage=coverage_result)
 
         return {
             "status": "ready",

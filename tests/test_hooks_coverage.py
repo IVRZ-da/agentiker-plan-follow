@@ -606,7 +606,7 @@ class TestOnSessionEnd:
 
     def test_lock_release_logged(self, monkeypatch, caplog):
         """Line 790–792: released > 0 logs info."""
-        from plan_follow.plan_hooks import on_session_end
+        from plan_follow.plan_hooks import on_session_finalize
 
         monkeypatch.setattr(
             "plan_follow.plan_hooks.plan_core._get_active_plan",
@@ -639,13 +639,13 @@ class TestOnSessionEnd:
         )
 
         caplog.set_level(logging.INFO)
-        on_session_end()
+        on_session_finalize()
 
         assert "Released 3 lock(s)" in caplog.text
 
     def test_unregister_session_exception(self, monkeypatch, caplog):
         """Line 802–803: unregister_session exception should be caught."""
-        from plan_follow.plan_hooks import on_session_end
+        from plan_follow.plan_hooks import on_session_finalize
 
         monkeypatch.setattr(
             "plan_follow.plan_hooks.plan_core._get_active_plan",
@@ -678,14 +678,14 @@ class TestOnSessionEnd:
 
         caplog.set_level(logging.DEBUG)
         # Should not raise
-        on_session_end()
+        on_session_finalize()
         # The exception should be logged at DEBUG level
         debug_text = caplog.text
-        assert "unregister" in debug_text or "on_session_end" in debug_text or "failed" in debug_text
+        assert "unregister" in debug_text or "on_session_finalize" in debug_text or "failed" in debug_text
 
     def test_log_finalize_exception(self, monkeypatch, caplog):
         """Lines 815–816: log write exception in on_session_end."""
-        from plan_follow.plan_hooks import on_session_end
+        from plan_follow.plan_hooks import on_session_finalize
 
         monkeypatch.setattr(
             "plan_follow.plan_hooks.plan_core._get_active_plan",
@@ -720,11 +720,11 @@ class TestOnSessionEnd:
 
         caplog.set_level(logging.DEBUG)
         # Should not raise
-        on_session_end()
+        on_session_finalize()
 
     def test_outer_exception_handled(self, monkeypatch):
         """Line 818–819: outer exception in on_session_end caught."""
-        from plan_follow.plan_hooks import on_session_end
+        from plan_follow.plan_hooks import on_session_finalize
 
         # Make the first thing inside the try block raise
         monkeypatch.setattr(
@@ -732,11 +732,11 @@ class TestOnSessionEnd:
             lambda: (_ for _ in ()).throw(RuntimeError("outer crash")),
         )
         # Should not raise
-        on_session_end()
+        on_session_finalize()
 
     def test_no_plan_no_session(self, monkeypatch):
         """on_session_end with no plan and no session should not crash."""
-        from plan_follow.plan_hooks import on_session_end
+        from plan_follow.plan_hooks import on_session_finalize
 
         monkeypatch.setattr(
             "plan_follow.plan_hooks.plan_core._get_active_plan",
@@ -748,11 +748,11 @@ class TestOnSessionEnd:
         )
 
         # Should not raise
-        on_session_end()
+        on_session_finalize()
 
     def test_lock_release_failure(self, monkeypatch, caplog):
         """on_session_end: lock release raises exception."""
-        from plan_follow.plan_hooks import on_session_end
+        from plan_follow.plan_hooks import on_session_finalize
 
         monkeypatch.setattr(
             "plan_follow.plan_hooks.plan_core._get_active_plan",
@@ -774,7 +774,7 @@ class TestOnSessionEnd:
         )
 
         caplog.set_level(logging.DEBUG)
-        on_session_end()
+        on_session_finalize()
         # Should not crash, should log debug about lock release failure
 
 

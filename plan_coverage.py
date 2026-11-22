@@ -23,11 +23,11 @@ from typing import Optional
 
 logger = logging.getLogger("plan_follow")
 
-# Coverage-Schwellwert (default: 80% — critical-only)
-# Warum 80% statt 90%: Coverage unter 80% signalisiert echte Lücken,
-# während 80-90% oft durch triviale Tests erreichbar ist.
-# Fokus: Behaviorale Tests mit guten Assertions statt Coverage-Jagd.
-DEFAULT_COVERAGE_THRESHOLD = 80.0
+# Coverage-Schwellwert (default: 90 %)
+# Fruehere 80 % standen im Widerspruch zum dokumentierten Gate
+# (``test_coverage_90`` im Review-Profil, README: >= 90 %).
+# Bughunt 2026-11-22 (P1).
+DEFAULT_COVERAGE_THRESHOLD = 90.0
 
 
 def get_project_from_files(files: list[str]) -> Optional[str]:
@@ -187,6 +187,7 @@ def measure_coverage(
     # Coverage-Messung via subprocess
     original_dir = os.getcwd()
     coverage_json_path = None
+    _saved_cov = None  # vorhandene coverage.json des Zielprojekts (bytes)
     try:
         # Prüfe ob pytest-cov installiert ist (graceful degradation)
         try:
@@ -218,6 +219,17 @@ def measure_coverage(
                 "threshold": threshold,
             }
 
+        # Vorhandene coverage.json des Zielprojekts sichern — VOR dem chdir,
+        # denn der Testlauf ueberschreibt sie im Projekt-Root. Bis 0.5.40 wurde
+        # sie am Ende einfach geloescht (Bughunt 2026-11-22, P2).
+        cov_file = os.path.join(project_path, "coverage.json")
+        if os.path.exists(cov_file):
+            try:
+                with open(cov_file, "rb") as f:
+                    _saved_cov = f.read()
+            except OSError:
+                _saved_cov = None
+
         os.chdir(project_path)
 
         # Temporäre Datei für Coverage-JSON-Output
@@ -246,6 +258,9 @@ def measure_coverage(
             text=True,
             timeout=timeout,
         )
+        # Ein roter Testlauf ist ein rotes Gate (Bughunt 2026-11-22, P1):
+        # bis 0.5.40 wurde nur die Zahl gelesen — "rote Suite + 100 %" galt gruen.
+        tests_passed = result.returncode == 0
 
         # Lese coverage.json aus dem Projekt-Root
         cov_file = os.path.join(project_path, "coverage.json")
@@ -271,8 +286,10 @@ def measure_coverage(
                             "covered": covered,
                             "total": total,
                             "missing_files": [],
-                            "passed": pct >= threshold,
+                            "passed": tests_passed and pct >= threshold,
                             "threshold": threshold,
+                            "tests_passed": tests_passed,
+                            "exit_code": result.returncode,
                         }
                 except Exception as e:
                     logger.debug("Coverage JSON parse failed, falling back to regex: %s", e)
@@ -288,8 +305,10 @@ def measure_coverage(
                     "covered": total,
                     "total": total,
                     "missing_files": [],
-                    "passed": pct >= threshold,
+                    "passed": tests_passed and pct >= threshold,
                     "threshold": threshold,
+                    "tests_passed": tests_passed,
+                    "exit_code": result.returncode,
                 }
 
             return {
@@ -327,10 +346,34 @@ def measure_coverage(
             except OSError:
                 pass
 
-        totals = cov_data.get("totals", {})
-        pct = float(totals.get("percent_covered", 0))
-        covered_lines = int(totals.get("covered_lines", 0))
-        num_statements = int(totals.get("num_statements", 0))
+        files = cov_data.get("files", {}) or {}
+        # Testdateien nicht mitzaehlen (Bughunt 2026-11-22, P1): ``--cov
+        # <projekt>`` zieht das Testverzeichnis mit, wenn es im Projekt liegt —
+        # dann misst das Gate Tests gegen Tests (60 % Quelle -> 87,5 % gemeldet).
+        test_dir_prefix = os.path.abspath(test_dir) + os.sep
+        source_files = {
+            p: d for p, d in files.items()
+            if not os.path.abspath(os.path.join(project_path, p)).startswith(test_dir_prefix)
+        }
+        if source_files:
+            covered_lines = sum(
+                int(d.get("summary", {}).get("covered_lines", 0)) for d in source_files.values()
+            )
+            num_statements = sum(
+                int(d.get("summary", {}).get("num_statements", 0)) for d in source_files.values()
+            )
+            pct = (covered_lines / num_statements * 100) if num_statements else 0.0
+        else:
+            covered_lines = num_statements = 0
+            pct = 0.0
+
+        if not num_statements:
+            # Payload ohne per-Datei-Statements (handgebaute Fixtures, aeltere
+            # pytest-cov-Versionen): auf die Gesamtsumme zurueckfallen.
+            totals = cov_data.get("totals", {})
+            pct = float(totals.get("percent_covered", 0))
+            covered_lines = int(totals.get("covered_lines", 0))
+            num_statements = int(totals.get("num_statements", 0))
 
         # Dateien mit < 100% Coverage
         missing_files = []
@@ -353,8 +396,10 @@ def measure_coverage(
             "covered": covered_lines,
             "total": num_statements,
             "missing_files": missing_files[:20],  # Max 20 Dateien anzeigen
-            "passed": pct >= threshold,
+            "passed": tests_passed and pct >= threshold,
             "threshold": threshold,
+            "tests_passed": tests_passed,
+            "exit_code": result.returncode,
         }
 
     except subprocess.TimeoutExpired:
@@ -388,11 +433,15 @@ def measure_coverage(
                 os.remove(coverage_json_path)
             except OSError:
                 pass
-        # Coverage-Datei aus Projekt-Root aufräumen (falls im CWD gelandet)
+        # Coverage-Datei aus Projekt-Root aufräumen und eine vorher vorhandene
+        # wiederherstellen (bis 0.5.40 wurde sie einfach geloescht).
         try:
             cov_file = os.path.join(project_path, "coverage.json")
             if os.path.exists(cov_file):
                 os.remove(cov_file)
+            if _saved_cov is not None:
+                with open(cov_file, "wb") as f:
+                    f.write(_saved_cov)
         except OSError:
             pass
 

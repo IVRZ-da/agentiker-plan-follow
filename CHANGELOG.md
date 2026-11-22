@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.5.41] — 2026-11-22
+
+### 🐛 Bug-Hunt-Welle 1: Gates, Hooks, Persistenz
+
+Ergebnis eines vollständigen Bug-Hunts (46 Befunde: 3 P0, 11 P1, 20 P2, 12 P3,
+`references/bughunt-2026-11-22.md`). Beigelegt sind die drei P0 und die
+P1-Kernbefunde; Wellen 2/3 folgen.
+
+**Gates**
+
+- **P0 Review-Gate:** `plan_complete` schrieb bei fehlendem Review-Ergebnis
+  selbst `{"status": "passed"}` in den Plan und schloss ab. Das Gate blockierte
+  damit nur noch „Review lief und fiel durch" — und der Audit-Trail behauptete
+  ein Review, das nie stattfand. Jetzt blockiert der Task mit Anleitung.
+- **P0 Coverage fail-open:** `auto_review` blockierte nur bei *erfolgreicher*
+  Messung mit zu wenig Prozent. Jeder Messfehler (kein `tests/`, kein
+  `pytest-cov`, kaputter Fallback, kein Projektpfad) landete in `ready` — der
+  Check `test_coverage_90` meldete grün, ohne etwas zu messen. Jetzt fail-closed.
+- **P1 rotes Test-Gate:** Der pytest-Returncode wurde ignoriert; „rote Suite +
+  100 % Coverage" galt grün. `tests_passed`/`exit_code` sind Teil des Ergebnisses.
+- **P1 Testdateien wurden mitgezählt:** `--cov <projekt>` zieht `tests/` mit,
+  wenn es im Projekt liegt (60 % Quelle → 87,5 % gemeldet). Per-Datei-Auswertung
+  ohne Testverzeichnis.
+- **P1 Schwelle 80 → 90:** widersprach dem dokumentierten Gate und dem
+  Profil-Check.
+- Coverage-Zahlen erreichen jetzt den Review-Prompt (`build_review_prompt(...,
+  coverage=...)`); `validate_review_result` kann `passed` und `status` nicht
+  mehr widersprüchlich zurückgeben.
+- Die `coverage.json` des Zielprojekts wird nicht mehr gelöscht, sondern
+  gesichert und wiederhergestellt.
+
+**Hooks / Sessions**
+
+- **P1 `on_session_end` war ein Per-Turn-Hook:** Hermes feuert ihn am Ende
+  *jedes* Turns. Dort hing der komplette Cleanup (Plan speichern, alle Locks
+  freigeben, Session abmelden) — `plan_lock` war damit wirkungslos und
+  `sessions.json` sammelte Leichen. Cleanup liegt jetzt in
+  `on_session_finalize`; `on_session_end` räumt nur Prozess-State ab.
+- **P1 `coord_state`-Importe kaputt:** vier Stellen importierten
+  `from .coord_state` statt `from ..coord_state` → `ModuleNotFoundError`, von
+  `except Exception` still verschluckt. Session-Registrierung, -Update und
+  -Deregistrierung liefen nie. Fehler werden jetzt als Warnung gemeldet.
+- Banner-Recovery prüft die Besitzverhältnisse über `coord_state` und fremde
+  lebende Sessions (`_session_is_live`, 3600 s).
+
+**Persistenz**
+
+- **P1 Honcho-Schreibpfad:** kostete bei jedem `create_plan`/`complete_task`
+  3 s (3 Versuche, Backoff 1 s + 2 s) für einen Dienst, der keinen Leser hat
+  (der Lesepfad ist seit 0.5.32 ein No-op). Jetzt opt-in über
+  `PLAN_FOLLOW_HONCHO_SYNC`, ein HTTP-Versuch mit 1 s Timeout.
+  Messung: `create_plan` 3,05 s → 0,01 s; volle Suite 911 s → 23 s.
+- **P1 Save-Locking:** Signaturprüfung und `os.replace` lagen in zwei Schritten;
+  zwei Schreiber konnten beide prüfen und dann beide schreiben. `_save_plan`
+  läuft jetzt unter `plan_write_lock` (fail-open nach Timeout, Leichen-Lock nach
+  60 s übernommen).
+- **P2 `plan_suggest`:** ein explizit übergebener `project_root` wurde nach oben
+  verlassen — ein leerer Ordner unterhalb eines Node-Projekts galt als `node`.
+
+### ✅ Tests
+
+- Neue Regressionsdateien: `tests/test_session_hooks.py` (3),
+  `tests/test_review_gate.py` (3), `tests/test_plan_write_lock.py` (4),
+  `tests/test_cross_session.py` (3), `TestCoverageGateHardening` (4).
+- 1694 passed, 2 skipped in 23 s (vorher 1 failed / 1675 passed in 911 s).
+
+### ⚙️ Verhalten, das sich ändert
+
+- `plan_complete` schließt Tasks mit `review_profile != "none"` nur noch mit
+  bestandenem Review ab (oder `skip_review=true`).
+- Review-Default ist `none`; global erzwingbar per
+  `PLAN_FOLLOW_DEFAULT_REVIEW=unit-test`.
+- Honcho-Sync ist aus, bis `PLAN_FOLLOW_HONCHO_SYNC=1` gesetzt ist.
+
 ## [0.5.40] — 2026-11-19
 
 ### 🔌 Nudge nennt keinen toten Bridge-Weg mehr

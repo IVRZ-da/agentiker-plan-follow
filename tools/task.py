@@ -32,6 +32,17 @@ from .status import _format_progress
 # ─── Plan CRUD ────────────────────────────────────────────────────────────────
 
 
+def _default_review_profile() -> str:
+    """Review-Profil fuer Tasks ohne explizite Angabe.
+
+    Default ``none``: ein global erzwungenes Review wuerde jeden
+    ``plan_complete`` blockieren. Opt-in per ``PLAN_FOLLOW_DEFAULT_REVIEW``
+    (z. B. ``unit-test``) — der Default gehoert hierhin, nicht in
+    ``is_review_passed`` (dort war er unerreichbar, Bughunt 2026-11-22, P1).
+    """
+    return os.environ.get("PLAN_FOLLOW_DEFAULT_REVIEW", "none").strip().lower() or "none"
+
+
 def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optional[dict] = None,
                 repos: Optional[list[str]] = None, plan_id_override: str = "") -> Optional[str]:
     """Create a new plan and persist it. Returns plan_id (None bei leeren Tasks).
@@ -71,7 +82,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             "name": t.get("name", ""),
             "files": t.get("files", []),
             "verify": t.get("verify", ""),
-            "review_profile": t.get("review_profile", "none"),
+            "review_profile": t.get("review_profile") or _default_review_profile(),
             "review_result": None,
             "depends_on": t.get("depends_on", []),
             # kind: review muss auf die Platte, sonst greift die Review-Ausnahme
@@ -106,7 +117,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
                     "name": tid,
                     "files": [],
                     "verify": "",
-                    "review_profile": "none",
+                    "review_profile": _default_review_profile(),
                     "review_result": None,
                     "depends_on": [],
                 }
@@ -140,16 +151,18 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
 
     # Cross-Session: Session registrieren
     try:
-        from .coord_state import register_session
+        from ..coord_state import register_session  # noqa: F811 — tools/ liegt eine Ebene tiefer
+
         register_session(
             get_session_id(),
             plan_id=plan_id,
             goal=goal[:80],
             cwd=os.getcwd(),
         )
-    except Exception:
-        logger.debug("Honcho session registration failed (best-effort)")
-        pass  # Best-effort
+    except Exception as exc:
+        # Nicht still verschlucken: ohne Registrierung ist die Besitzpruefung der
+        # Banner-Recovery wirkungslos (Bughunt 2026-11-22, P1).
+        logger.warning("Session-Registrierung fehlgeschlagen: %s", exc)
 
     # Honcho persistence (save plan state for cross-session recovery)
     _save_plan_state_to_honcho(plan_id, "active", "true")
@@ -332,11 +345,11 @@ def complete_task(task_id: str) -> dict:
 
     # Cross-Session: Session-Update bei Task-Abschluss
     try:
-        from .coord_state import update_session
+        from ..coord_state import update_session  # noqa: F811 — tools/ liegt eine Ebene tiefer
+
         update_session(get_session_id(), plan_id=plan["plan_id"])
-    except Exception:
-        logger.debug("Honcho session registration failed (best-effort)")
-        pass  # Best-effort
+    except Exception as exc:
+        logger.warning("Session-Update fehlgeschlagen: %s", exc)
 
     result = {
         "status": "completed",
@@ -851,41 +864,21 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     if not skip_review and not plan_core.is_review_passed(current):
         review_state = plan_core.get_task_review_state(current)
 
-        # Auto-save review result if none exists yet (auto-pass)
-        if review_state == "in_review":
-            plan_core.save_review_result(task_id, {
-                "status": "passed",
-                "issues": [],
-                "summary": "Auto-review: Gate passed (kein manuelles Review angefordert).",
-            })
-            # Re-check after saving
-            if plan_core.is_review_passed(plan_core._get_active_plan()["tasks"].get(task_id, {})):
-                logger.info("Auto-review: review_result für '%s' gespeichert", task_id)
-            else:
-                return fmt_ok({
-                    "error": "Review not passed — task cannot be completed.",
-                    "task_id": task_id,
-                    "review_required": current.get("review_profile", "none") != "none",
-                    "review_state": review_state,
-                    "suggestion": (
-                        "Führe plan_review(task_id) aus um den Review zu starten. "
-                        "Nach erfolgreichem Review: save_review_result() aufrufen. "
-                        "Mit skip_review=true in plan_complete() überspringen (nicht empfohlen)."
-                    ),
-                })
-        else:
-            # Review exists but is not passed (failed/pending) — block
-            return fmt_ok({
-                "error": "Review not passed — task cannot be completed.",
-                "task_id": task_id,
-                "review_required": True,
-                "review_state": review_state,
-                "suggestion": (
-                    "Review-Status: " + review_state + ". "
-                    "Führe save_review_result(task_id, {'status': 'passed'}) aus "
-                    "um den Review zu bestehen, oder nutze skip_review=true."
-                ),
-            })
+        # Kein Auto-Pass (Bughunt 2026-11-22, P0): bis 0.5.40 schrieb das Tool
+        # hier selbst {"status": "passed"} und schloss ab — das Gate blockierte
+        # nur noch den Fall "Review lief und fiel durch", und die Plan-Datei
+        # behauptete danach ein Review, das nie stattfand.
+        return fmt_ok({
+            "error": "Review not passed — task cannot be completed.",
+            "task_id": task_id,
+            "review_required": True,
+            "review_state": review_state,
+            "suggestion": (
+                "Führe plan_review(task_id) aus um den Review zu starten, dann "
+                "plan_review_save_result(status='passed'). "
+                "Mit skip_review=true in plan_complete() überspringen (nicht empfohlen)."
+            ),
+        })
 
     # Auto-Verify: execute the verify command
     if auto_verify:

@@ -22,12 +22,22 @@ logger = logging.getLogger("plan_follow")
 
 
 def _find_project_root(path: str = "") -> str:
-    """Find project root by looking for marker files."""
+    """Find project root by looking for marker files.
+
+    Ein explizit uebergebener Pfad ist die Wurzel — er wird NICHT nach oben
+    verlassen. Bis 0.5.40 lief die Suche immer weiter nach oben, sodass ein
+    leerer Ordner unterhalb eines Node-Projekts als ``node`` erkannt wurde
+    (Bughunt 2026-11-22, P2: ``project_root`` wurde faktisch ignoriert).
+    Ohne Argument (Arbeitsverzeichnis) bleibt die Aufwaertssuche sinnvoll.
+    """
+    explicit = bool(path)
     base = path or os.getcwd()
     for marker in (".git", "package.json", "go.mod", "pyproject.toml", "Cargo.toml"):
         p = os.path.join(base, marker)
         if os.path.exists(p):
             return base
+    if explicit:
+        return base
     # Walk up
     parent = os.path.dirname(base)
     if parent and parent != base:

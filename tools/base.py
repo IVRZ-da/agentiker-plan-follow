@@ -8,7 +8,9 @@ import logging
 import os
 import shutil
 import tempfile
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -382,7 +384,76 @@ def _plan_disk_signature(plan_id: str) -> Optional[tuple]:
     return (mtime, len(data), hashlib.sha256(data).hexdigest())
 
 
+@contextmanager
+def plan_write_lock(plan_id: str, timeout: float = 5.0):
+    """Exklusiver Lock um das Schreiben eines Plans (Bughunt 2026-11-22, P1).
+
+    Ohne Lock lagen Signaturpruefung und ``os.replace`` in zwei Schritten: zwei
+    Schreiber konnten beide die Pruefung bestehen und dann beide schreiben —
+    der letzte gewinnt, der erste Commit ist weg. Der Lock serialisiert nur das
+    Fenster; die Signaturpruefung bleibt die eigentliche Konflikterkennung.
+
+    Fail-open: laesst sich der Lock nach ``timeout`` nicht nehmen, wird trotzdem
+    geschrieben (mit Warnung) — ein haengender Lock darf den Plan nicht sperren.
+    """
+    _ensure_dirs()
+    lock_dir = resolve_plans_dir() / ".locks"
+    try:
+        lock_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        yield
+        return
+
+    lock_path = lock_dir / f"{plan_id}.lock"
+    fd = None
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, f"{os.getpid()}".encode())
+            break
+        except FileExistsError:
+            # Leichen-Lock (Prozess abgestuerzt) nach 60 s uebernehmen
+            try:
+                if time.time() - lock_path.stat().st_mtime > 60:
+                    lock_path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                logger.warning(
+                    "plan_write_lock(%s): Timeout nach %.1fs — schreibe ohne Lock", plan_id, timeout
+                )
+                break
+            time.sleep(0.02)
+        except OSError as exc:
+            logger.warning("plan_write_lock(%s) nicht moeglich: %s", plan_id, exc)
+            break
+
+    try:
+        yield
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def _save_plan(plan: dict) -> None:
+    """Persist a plan unter exklusivem Lock (siehe ``plan_write_lock``)."""
+    plan_id = plan.get("plan_id") if isinstance(plan, dict) else None
+    if not plan_id:
+        raise ValueError("_save_plan: 'plan_id' fehlt — Schreiben abgelehnt (Datenverlust-Schutz)")
+    with plan_write_lock(plan_id):
+        _save_plan_locked(plan)
+
+
+def _save_plan_locked(plan: dict) -> None:
     """Persist a plan — konfliktgeschuetzt und atomar.
 
     Datenverlust-Schutz (v0.5.32): ein Plan ohne ``plan_id`` oder ohne ``tasks``

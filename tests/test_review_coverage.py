@@ -344,7 +344,7 @@ class TestAutoReviewCoveragePaths:
              patch("plan_follow.plan_coverage.get_project_path", return_value=None):
             result = auto_review(task, None, profile_name="unit-test")
 
-        assert result["status"] == "ready"  # coverage failure doesn't block review
+        assert result["status"] == "coverage_failed"  # ohne Messung kein Review (fail-closed)
         assert result["coverage"] is not None
         assert result["coverage"]["success"] is False
 

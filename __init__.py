@@ -225,12 +225,20 @@ def _register_hooks(ctx: PluginContext) -> None:
     der Hook wurde bei jeder Session stillschweigend nicht ausgefuehrt und bei
     jedem Load nur mit einer WARNING quittiert.
     """
-    from .plan_hooks import on_post_tool_call, on_pre_llm_call, on_session_end
+    from .plan_hooks import (
+        on_post_tool_call,
+        on_pre_llm_call,
+        on_session_end,
+        on_session_finalize,
+    )
 
     hook_pairs = [
         ("pre_llm_call", on_pre_llm_call),
         ("post_tool_call", on_post_tool_call),
+        # on_session_end feuert am Ende JEDES Turns -> nur Turn-Cache leeren.
         ("on_session_end", on_session_end),
+        # Echte Session-Grenze -> Plan sichern, Locks frei, Session abmelden.
+        ("on_session_finalize", on_session_finalize),
     ]
     valid = _valid_hook_names()
     HOOK_REGISTRATION_ERRORS.clear()
@@ -253,7 +261,10 @@ def _register_hooks(ctx: PluginContext) -> None:
             registered, len(hook_pairs), len(HOOK_REGISTRATION_ERRORS),
         )
     else:
-        logger.info("plan_follow: %d hooks registriert (pre_llm_call, post_tool_call, on_session_end)", registered)
+        logger.info(
+            "plan_follow: %d hooks registriert (pre_llm_call, post_tool_call, on_session_end, on_session_finalize)",
+            registered,
+        )
 
 
 def _register_skill(ctx: PluginContext) -> None:

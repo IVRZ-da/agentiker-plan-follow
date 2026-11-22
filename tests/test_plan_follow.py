@@ -1472,16 +1472,21 @@ class TestPlanReviewTool:
 class TestReviewGate:
     """Tests for the review gate in plan_complete_tool."""
 
-    def test_complete_auto_review_without_explicit_review(self):
-        """plan_complete with review_profile auto-saves review result (auto-pass)."""
+    def test_complete_blocks_without_review_result(self):
+        """plan_complete blockiert, wenn kein Review-Ergebnis vorliegt.
+
+        Bis 0.5.40 schrieb das Tool hier selbst ein ``passed``-Ergebnis und
+        schloss ab (Bughunt 2026-11-22, P0).
+        """
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool
         tasks = [{"id": "p1", "name": "T1", "files": [],
                   "review_profile": "unit-test"}]
         plan_create_tool({"goal": "Test", "tasks": tasks})
         result = _parse_result(plan_complete_tool({"task_id": "p1"}))
-        # Auto-review gate: saves a passed result → task completes
-        assert "error" not in result, f"Unexpected error: {result.get('error', '')}"
-        assert result.get("status") == "completed"
+        assert "Review not passed" in str(result.get("error", "")), (
+            f"Gate hat nicht blockiert: {result}"
+        )
+        assert result.get("status") != "completed"
 
     def test_complete_allows_without_profile(self, sample_tasks):
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool

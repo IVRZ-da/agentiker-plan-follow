@@ -98,7 +98,10 @@ def check_version_consistency() -> bool:
         path = os.path.join(REPO_ROOT, filepath)
         if not os.path.exists(path):
             return None
-        m = re.search(pattern, open(path).read())
+        # re.MULTILINE: sonst matcht '^## [...]' nie, weil der Anker nur am
+        # String-Anfang greift — CHANGELOG meldete dauerhaft "None" und die
+        # Konsistenzpruefung war blind (Bughunt 2026-11-22, P3).
+        m = re.search(pattern, open(path).read(), re.MULTILINE)
         return m.group(1) if m else None
 
     versions = {

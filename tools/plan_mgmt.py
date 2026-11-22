@@ -69,11 +69,11 @@ def abort_plan(task_id: str = "") -> dict:
 
     # Cross-Session: Deregistrierung bei Abbruch
     try:
-        from .coord_state import unregister_session
+        from ..coord_state import unregister_session  # noqa: F811 — tools/ liegt eine Ebene tiefer
+
         unregister_session(get_session_id())
-    except Exception:
-        logger.debug("Cross-session coordination failed (best-effort)")
-        pass  # Best-effort
+    except Exception as exc:
+        logger.warning("Session-Deregistrierung fehlgeschlagen: %s", exc)
 
     return {"status": "aborted", "plan_id": plan["plan_id"], "message": msg}
 
@@ -109,11 +109,11 @@ def delete_plan(plan_id: str) -> dict:
 
     # Cross-Session: Deregistrierung bei Löschung
     try:
-        from .coord_state import unregister_session
+        from ..coord_state import unregister_session  # noqa: F811 — tools/ liegt eine Ebene tiefer
+
         unregister_session(get_session_id())
-    except Exception:
-        logger.debug("Cross-session coordination failed (best-effort)")
-        pass  # Best-effort
+    except Exception as exc:
+        logger.warning("Session-Deregistrierung fehlgeschlagen: %s", exc)
 
     return {"status": "deleted", "plan_id": plan_id, "message": f"Plan '{plan_id}' deleted."}
 

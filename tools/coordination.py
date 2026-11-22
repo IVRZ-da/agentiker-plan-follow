@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Optional
 
 from .base import (
@@ -56,12 +57,30 @@ def _dispatch_honcho_tool(tool_name: str, args: dict) -> Optional[dict]:
         return None
 
 
+def _honcho_sync_enabled() -> bool:
+    """Opt-in fuer den Honcho-Schreibpfad (Default: aus).
+
+    Warum aus: der Lesepfad ist seit 0.5.32 ein No-op (Workspace/Peer passen
+    nicht zu ``~/.hermes/honcho.json``, Query antwortet 422) — der Schreibpfad
+    auf denselben Workspace hat also keinen Leser, kostete aber bei jedem
+    ``create_plan``/``complete_task`` 3 s (3 Versuche, Backoff 1 s + 2 s), wenn
+    der Dienst nicht laeuft. Gemessen: plan_complete 6,05 s, davon 6,0 s
+    ``time.sleep``. Bughunt 2026-11-22, P1.
+    """
+    return os.environ.get("PLAN_FOLLOW_HONCHO_SYNC", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
 def _save_plan_state_to_honcho(plan_id: str, task_id: str, status: str):
-    """Save plan state as Honcho conclusion. Uses registry dispatch, falls back to HTTP.
+    """Plan-Zustand als Honcho-Conclusion ablegen — nur bei aktivem Opt-in.
 
     Data model (JSON instead of flat string):
         {"source": "plan_follow", "plan_id": "...", "task_id": "...", "status": "..."}
     """
+    if not _honcho_sync_enabled():
+        return
+
     # Try registry dispatch first (lose Kopplung)
     payload = {
         "source": "plan_follow",
@@ -76,8 +95,10 @@ def _save_plan_state_to_honcho(plan_id: str, task_id: str, status: str):
     if registry_result is not None:
         return  # Registry dispatch succeeded
 
-    # Fallback: raw HTTP with exponential backoff
+    # Fallback: ein einzelner HTTP-Versuch, kurzer Timeout, kein Backoff.
+    # Ein Retry-Sturm im Write-Pfad ist teurer als ein verlorener Eintrag.
     import urllib.request
+
     def _do_save():
         data = json.dumps({
             "conclusions": [{
@@ -92,12 +113,12 @@ def _save_plan_state_to_honcho(plan_id: str, task_id: str, status: str):
             data=data,
             headers={"Content-Type": "application/json"},
         )
-        urllib.request.urlopen(req, timeout=5)
+        urllib.request.urlopen(req, timeout=1)
 
     try:
-        _retry_with_backoff(_do_save)
+        _do_save()
     except Exception as e:
-        logger.warning("Honcho save failed after retries (non-fatal): %s", e)
+        logger.debug("Honcho save failed (non-fatal): %s", e)
 
 
 def _load_plan_state_from_honcho(*args, **kwargs) -> Optional[str]:

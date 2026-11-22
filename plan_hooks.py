@@ -900,6 +900,28 @@ def _build_tool_check_banner() -> list[str]:
 
 # ─── pre_llm_call Hook ──────────────────────────────────────────────────────
 
+#: Ab wann ein sessions.json-Eintrag als Leiche gilt (Sekunden).
+_SESSION_LIVE_SECONDS = 3600
+
+
+def _session_is_live(last_seen: Any) -> bool:
+    """True, wenn ein sessions.json-Eintrag kuerzlich gesehen wurde.
+
+    Unbekannte/fehlende Zeitstempel gelten als NICHT lebend — sonst blockiert
+    eine alte Leiche die Recovery der eigenen Session.
+    """
+    if not last_seen:
+        return False
+    try:
+        from datetime import datetime, timezone
+
+        ts = datetime.fromisoformat(str(last_seen))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - ts).total_seconds() < _SESSION_LIVE_SECONDS
+    except Exception:
+        return False
+
 
 def _try_session_recovery(kwargs: dict) -> None:
     """Adoptiert beim ersten Turn einer Session einen Plan von Disk — mit Besitzpruefung.
@@ -936,20 +958,31 @@ def _try_session_recovery(kwargs: dict) -> None:
     if not plan_id:
         return
 
-    owner = ""
+    # Besitzpruefung (Bughunt 2026-11-22, P1): bis 0.5.40 stand hier nur der
+    # eigene Eintrag. War sessions.json leer (Registrierung kaputt), adoptierte
+    # eine neue Session jeden Plan von Disk. Jetzt zaehlt auch: gehoert der Plan
+    # einer ANDEREN lebenden Session?
     try:
         from . import coord_state
 
         owner = (coord_state.get_session(session_id) or {}).get("plan_id") or ""
+        if owner and owner != plan_id:
+            logger.info(
+                "plan_follow: Banner-Recovery uebersprungen — Session %s gehoert zu Plan %s (nicht %s)",
+                session_id[:8], owner, plan_id,
+            )
+            return
+        for other_sid, other in (coord_state.get_sessions() or {}).items():
+            if other_sid == session_id or (other.get("plan_id") or "") != plan_id:
+                continue
+            if _session_is_live(other.get("last_seen")):
+                logger.info(
+                    "plan_follow: Banner-Recovery uebersprungen — Plan %s gehoert der lebenden Session %s",
+                    plan_id, other_sid[:8],
+                )
+                return
     except Exception:  # Koordinations-State optional
-        owner = ""
-
-    if owner and owner != plan_id:
-        logger.info(
-            "plan_follow: Banner-Recovery uebersprungen — Session %s gehoert zu Plan %s (nicht %s)",
-            session_id[:8], owner, plan_id,
-        )
-        return
+        logger.debug("plan_follow: Besitzpruefung nicht moeglich", exc_info=True)
 
     try:
         from .tools.task import set_active_plan
@@ -959,6 +992,15 @@ def _try_session_recovery(kwargs: dict) -> None:
     except Exception as exc:
         logger.debug("plan_follow: Banner-Recovery (Adoption) fehlgeschlagen: %s", exc)
         return
+
+    # Adoption festschreiben: sonst ist der Plan fuer die naechste Session
+    # wieder besitzlos und damit beliebig adoptierbar.
+    try:
+        from . import coord_state
+
+        coord_state.register_session(session_id, plan_id=plan_id)
+    except Exception:
+        logger.debug("plan_follow: Registrierung nach Adoption fehlgeschlagen", exc_info=True)
 
     logger.info(
         "plan_follow: Banner-Recovery fuer Session %s -> Plan %s", session_id[:8], plan_id
@@ -1308,18 +1350,40 @@ def on_post_tool_call(**kwargs: Any) -> None:
         logger.warning("Session log write failed: %s", e)
 
 
-# ─── on_session_end Hook ────────────────────────────────────────────────────
+# ─── Session-Hooks ──────────────────────────────────────────────────────────
+#
+# Hermes feuert ``on_session_end`` am Ende JEDES Turns (agent/turn_finalizer.py,
+# mit turn_id/completed/failed; hermes_cli/lifecycle.py: „per-turn and stays
+# observer-only"). Der echte Sitzungsrand heisst ``on_session_finalize``.
+# Bis 0.5.40 lag hier der komplette Cleanup (Plan-Write, Lock-Freigabe,
+# Deregistrierung) — er lief damit pro Turn: ``plan_lock`` war wirkungslos,
+# jeder Turn schrieb die Plan-Datei neu (Bughunt 2026-11-22, P1).
 
 
 def on_session_end(**kwargs: Any) -> None:
-    """Session end: persist plan state, release locks, unregister session."""
+    """Per-Turn-Aufraeumen — absichtlich folgenlos fuer Plaene und Locks."""
+    session_id = str(kwargs.get("session_id") or "")
+    if not session_id:
+        return
+    _recovered_sessions.discard(session_id)
+    # Nudge-State nicht unbegrenzt wachsen lassen (langlebige Gateways).
+    _nudge_turns.pop(session_id, None)
+    _NUDGE_SESSIONS.discard(session_id)
+
+
+def on_session_finalize(**kwargs: Any) -> None:
+    """Echte Session-Grenze: Plan-Stand sichern, Locks frei, Session abmelden.
+
+    Die Identitaet kommt aus dem Hook-Payload; ``plan_core.get_session_id()``
+    ist nur der Fallback. Umgekehrt (wie bis 0.5.40) gibt ein Gateway-Prozess
+    mit mehreren Sessions die Locks der falschen Session frei.
+    """
     try:
-        session_id_for_recovery = str(kwargs.get("session_id") or "")
-        if session_id_for_recovery:
-            _recovered_sessions.discard(session_id_for_recovery)
-            # Nudge-State nicht unbegrenzt wachsen lassen (langlebige Gateways).
-            _nudge_turns.pop(session_id_for_recovery, None)
-            _NUDGE_SESSIONS.discard(session_id_for_recovery)
+        session_id = str(kwargs.get("session_id") or "") or plan_core.get_session_id()
+        if session_id:
+            _recovered_sessions.discard(session_id)
+            _nudge_turns.pop(session_id, None)
+            _NUDGE_SESSIONS.discard(session_id)
         # 1. Persist current plan state
         plan = _hook_active_plan()
         if plan:
@@ -1335,24 +1399,22 @@ def on_session_end(**kwargs: Any) -> None:
         try:
             from . import coord_state
 
-            session_id = plan_core.get_session_id()
             if session_id:
                 released = coord_state.release_all_locks(session_id)
                 if released:
                     logger.info("Released %d lock(s) at session end", released)
         except Exception:
-            logger.debug('on_session_end: lock release failed', exc_info=True)
+            logger.debug('on_session_finalize: lock release failed', exc_info=True)
 
         # 3. Unregister session
         try:
             from . import coord_state
 
-            session_id = plan_core.get_session_id()
             if session_id:
                 coord_state.unregister_session(session_id)
                 logger.info("Session '%s' unregistered at session end", session_id[:20])
         except Exception:
-            logger.debug('on_session_end: unregister failed', exc_info=True)
+            logger.debug('on_session_finalize: unregister failed', exc_info=True)
 
         # 4. Finalize session log
         try:
@@ -1365,7 +1427,7 @@ def on_session_end(**kwargs: Any) -> None:
             with open(log_file, "a") as f:
                 f.write(f"[{iso}] SESSION_END\n")
         except Exception:
-            logger.debug('on_session_end: log finalize failed', exc_info=True)
+            logger.debug('on_session_finalize: log finalize failed', exc_info=True)
 
     except Exception as e:
-        logger.warning("on_session_end failed (non-blocking): %s", e)
+        logger.warning("on_session_finalize failed (non-blocking): %s", e)

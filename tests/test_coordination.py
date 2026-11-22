@@ -162,11 +162,24 @@ class TestDispatchHonchoTool:
 
 
 class TestSavePlanStateToHoncho:
-    """Test _save_plan_state_to_honcho — registry dispatch → HTTP fallback."""
+    """Test _save_plan_state_to_honcho — opt-in, registry dispatch → HTTP fallback.
+
+    Seit 0.5.41 ist der Schreibpfad opt-in (``PLAN_FOLLOW_HONCHO_SYNC``); ohne
+    Flag kehrt die Funktion sofort zurueck. Bughunt 2026-11-22, P1.
+    """
 
     @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
-    def test_registry_dispatch_succeeds_early_return(self, mock_dispatch):
+    def test_disabled_by_default_makes_no_call(self, mock_dispatch, monkeypatch):
+        """Ohne Opt-in kein Dispatch und kein HTTP."""
+        monkeypatch.delenv("PLAN_FOLLOW_HONCHO_SYNC", raising=False)
+        _save_plan_state_to_honcho("plan-0", "task-0", "active")
+
+        mock_dispatch.assert_not_called()
+
+    @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
+    def test_registry_dispatch_succeeds_early_return(self, mock_dispatch, monkeypatch):
         """Registry dispatch returns non-None → function returns immediately."""
+        monkeypatch.setenv("PLAN_FOLLOW_HONCHO_SYNC", "1")
         mock_dispatch.return_value = {"result": "ok"}
 
         _save_plan_state_to_honcho("plan-123", "task-1", "active")
@@ -185,11 +198,12 @@ class TestSavePlanStateToHoncho:
     @patch("urllib.request.urlopen")
     @patch("urllib.request.Request")
     def test_registry_returns_none_falls_back_to_http(
-        self, mock_request, mock_urlopen, mock_dispatch
+        self, mock_request, mock_urlopen, mock_dispatch, monkeypatch
     ):
         """Registry dispatch returns None → falls back to HTTP save."""
         from plan_follow.tools.resolver import resolve_honcho_url, resolve_honcho_workspace
 
+        monkeypatch.setenv("PLAN_FOLLOW_HONCHO_SYNC", "1")
         mock_dispatch.return_value = None
         mock_request.return_value = MagicMock()
         mock_urlopen.return_value = MagicMock()
@@ -208,16 +222,18 @@ class TestSavePlanStateToHoncho:
 
     @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
     @patch("urllib.request.urlopen")
-    def test_http_fails_logs_warning(self, mock_urlopen, mock_dispatch, caplog):
-        """HTTP fallback raises exception → logger.warning is called."""
-        caplog.set_level("WARNING")
+    def test_http_fails_logs_debug(self, mock_urlopen, mock_dispatch, caplog, monkeypatch):
+        """HTTP fallback raises → lokaler Debug-Log, kein Retry-Sturm."""
+        caplog.set_level("DEBUG")
+        monkeypatch.setenv("PLAN_FOLLOW_HONCHO_SYNC", "1")
         mock_dispatch.return_value = None
         mock_urlopen.side_effect = ConnectionError("cannot connect")
 
         _save_plan_state_to_honcho("plan-789", "task-3", "failed")
 
-        assert "Honcho save failed after retries (non-fatal)" in caplog.text
+        assert "Honcho save failed (non-fatal)" in caplog.text
         assert "cannot connect" in caplog.text
+        assert mock_urlopen.call_count == 1, "Write-Pfad darf nicht mehr retryen"
 
 
 # ─── _load_plan_state_from_honcho ──────────────────────────────────────────────
