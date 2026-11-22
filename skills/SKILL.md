@@ -214,6 +214,12 @@ plan_follow/
      und der Task ist bis zur Implementierung ehrlich rot. Diese Namen im Task-`name`
      festhalten, sonst heißen die Tests beim Umsetzen anders und der Verify bleibt für
      immer rot.
+   - **Testzahl nicht an der Zusammenfassungszeile ablesen.** Steht im Projekt
+     `addopts = "-q"` (pyproject/setup.cfg) und du hängst noch ein `-q` an, läuft pytest als
+     `-qq` und druckt **gar keine** Zusammenfassung: „N passed" fehlt, `grep passed` findet
+     nichts, und `--collect-only -q` zeigt nur Datei-Zähler (`tests/test_x.py: 83`) statt
+     Testnamen (`grep -c '::'` → 0). Testzahl über `--collect-only` **ohne** Zusatz-`-q`
+     holen, den Exit-Code prüfen und die Fortschrittspunkte als Plausibilitätscheck nehmen.
 6. Danach `plan_validate(plan_id)` ausführen und den Plan dem User zur Freigabe zeigen.
    Erst nach expliziter Freigabe mit dem ersten Task beginnen.
 7. **Wenn der Transport den Payload nicht durchbringt** (`tool_call` bricht mit „calls is not
@@ -239,6 +245,14 @@ plan_follow/
    - Tasks ohne `files`-Eintrag → `important`. Jeder Task braucht mindestens einen Pfad,
      auch reine Ops-Tasks — das Protokoll- oder Doku-File, das er schreibt, genügt.
      Ohne `files` funktionieren Drift-Check und Auto-Commit nicht.
+   - **`depends_on`-Werte, die es in der `tasks`-Liste nicht gibt → `critical`, der Plan
+     wird gar nicht geschrieben.** Wer Tasks ohne eigenes `id` übergibt, bekommt
+     automatisch `1..N`; ein `depends_on: ["t2"]` aus der eigenen Gliederung zeigt dann
+     ins Leere („Task '4' depends_on 't2' which does not exist in this plan"). Jedem Task
+     ein **explizites `id`** geben (`store`, `provider`, `report` …) und in `depends_on`
+     exakt diese Strings verwenden — dann bleibt die Gliederung lesbar, der Review findet
+     die Knoten, und die ganze Tasks-Liste lässt sich in einem Rutsch nachbessern, statt
+     die IDs der Autovergabe hinterherzuraten.
 9. **Einen Task nachträglich einfügen** (neue Erkenntnis mitten in der Planung):
    `plan_update` ändert nur bestehende Tasks und kann keinen anlegen. Plan-JSON direkt
    editieren, Task-Dict einsetzen, die `depends_on` der Nachfolger umbiegen, Task-Keys in
@@ -288,6 +302,11 @@ plan_follow/
     `pending` und der Plan sieht aus, als wäre die Arbeit nicht getan. Bei allem jenseits
     eines einzelnen einfachen Kommandos: erst im Terminal verifizieren, dann
     `plan_complete(auto_verify=false)`.
+    - **Das Arbeitsverzeichnis ist die Session, nicht das Repo.** `auto_verify` läuft in der cwd
+      des Hermes-Prozesses (z. B. `/home/jo`), auch wenn der Plan per `repo:` auf ein Projekt
+      zeigt. `test -s REPORT.md` scheitert dann, obwohl die Datei im Projekt liegt, und der Task
+      bleibt `pending` samt „Auto-verify failed“-Meldung ohne stdout/stderr. Verify-Befehle mit
+      absoluten Pfaden schreiben (`test -s /pfad/REPORT.md`) oder `cd /pfad && …` voranstellen.
     - **Geerbter `PYTHONPATH` ist die häufigste Ursache.** Der Hermes-Prozess setzt
       `PYTHONPATH` auf Kernel-Scratch + eine fremde Runtime-venv; ein Verify, der `pytest`
       im Plugin-Repo startet, importiert dann fremde `site-packages` und liefert Dutzende
@@ -300,6 +319,12 @@ plan_follow/
       pytest`), obwohl derselbe Befehl im Terminal grün ist. Interpreter absolut angeben
       (`/usr/bin/python3 -m pytest tests -q`), nachdem du ihn einmal geprüft hast
       (`/usr/bin/python3 -c 'import pytest'`).
+    - **Modul ≠ Binary.** `python3 -m ruff check .` scheitert mit `No module named ruff`,
+      obwohl der `ruff`-Binary auf dem PATH liegt und derselbe Aufruf im Terminal grün ist.
+      Die Hermes-Runtime hat die CLI als Binary, nicht als installiertes Paket. Für
+      Lint-/Format-Tools den Binary-Pfad aufrufen (`/home/jo/.local/bin/ruff check .`),
+      nie `-m` — gilt genauso für `black`, `eslint`, `prettier`. Die Modul-Form nur nehmen,
+      wenn du sie in genau diesem Interpreter einmal erfolgreich geprüft hast.
     - **Verify gegen die echte Ausgabestruktur schreiben, nicht gegen die erwartete.** Ein
       JSON-Verify auf Keys, die das Skript anders benennt (`fts5_only` vs. `kcases.k4`),
       scheitert erst beim Abschließen. Nach dem ersten Lauf die Ausgabe ansehen und den
@@ -333,10 +358,14 @@ plan_follow/
     Entscheidung ausdrücklich offen halten (im Plan-Task benannt, im Abschlussbericht
     genannt). Bei einer Weggabelung wie „Feature X behalten oder durch Config ersetzen“
     ist alles andere am Task unabhängig — Rückfrage später, Fortschritt jetzt.
-12. **`plan_id` bleibt ASCII.** Ein `goal` mit `+`, `&`, `/` oder Umlauten kann die
-    abgeleitete Plan-ID zerhacken, sodass `plan_create` zwar antwortet, der Plan aber nicht
-    auffindbar/validierbar ist. ID vorab selbst festlegen (Buchstaben, Ziffern, Bindestrich),
-    Sonderzeichen im `goal` vermeiden.
+12. **`plan_id` bleibt ASCII, und das `goal` enthält keinen Pfad.** Ein `goal` mit `+`, `&`,
+    `/` oder Umlauten zerhackt die abgeleitete Plan-ID. Mit einem absoluten Pfad im Goal
+    („Bug-Hunt auf /home/jo/projekt") bricht `plan_create` sogar sofort ab:
+    `FileNotFoundError: …/plans/<id>/home/jo/.<id>.tmp` — die ID wird zum relativen Pfad, der
+    Tempfile-Write scheitert, es entsteht kein Plan und keine Fehlermeldung, die auf die
+    Ursache zeigt. Projektpfade gehören in `repo`; das `goal` beschreibt nur das Vorhaben.
+    ID vorab selbst festlegen (Buchstaben, Ziffern, Bindestrich), Sonderzeichen im `goal`
+    vermeiden — der Retry ohne Pfad geht durch.
     **Die Tool-Ausgabe kürzt die ID zusätzlich mit `…`** (`2026-11-18-plan_follow:-parallele…`).
     Eine solche Anzeige als `plan_select`-Argument schlägt mit „Plan not found" fehl —
     vollständige ID aus `ls ~/.hermes/plans/ | grep -i <thema>` holen.
@@ -356,6 +385,12 @@ plan_follow/
     `plan_complete` die Meldung `Task 'X' is not the current task. Aktuell: <vorheriger>`
     und muss die Reihenfolge erst wieder sortieren. Reihenfolge: Arbeit → verify im
     Terminal → `plan_complete` → nächster Task.
+    Dasselbe gilt fürs **Vorgreifen**: einen späteren Task vorab zu erledigen (weil die
+    Änderung gerade im offenen Editor liegt) ist in Ordnung, sein `plan_complete` nicht —
+    erst alle früheren abschließen. Schlägt es fehl, den vorgezogenen Task **nicht** als
+    erledigt melden und den Status nicht raten: die Arbeit ist da, der Haken kommt später.
+    Ein vorgezogener Task, der im Bericht als „fertig“ auftaucht, während der Plan ihn
+    pending zeigt, ist ein Widerspruch, den die nächste Runde ausbaden muss.
 18. **Programmatische Batch-Edits am Ziel prüfen, nicht am Skript.** Wenn mehrere
     Ersetzungen in einer Zelle gesammelt werden (Liste bauen, dann in einer Schleife
     `str.replace`, dann einmal schreiben), ist der stille Totalverlust der Normalfall: ein
