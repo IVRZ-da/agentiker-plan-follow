@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.41-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1696%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.42-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1725%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.41
+**Version:** 0.5.42
 
-**Tests:** 1696 tests
+**Tests:** 1725 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.42] — 2026-11-23
+
+### 🐛 Bug-Hunt-Welle 2: Gates ehrlich machen
+
+Zweite Welle aus dem Bug-Hunt 2026-11-22 (`references/bughunt-2026-11-22.md`).
+Welle 1 (0.5.41) schloss die P0 und die P1-Kernbefunde; hier folgen die
+P1-Restposten und die Gates, die grün meldeten, ohne zu prüfen.
+
+**Peer-Review**
+
+- **P1-7 Check ④ (Reihenfolge) war blind:** Jede Abhängigkeit eines
+  Gruppen-Tasks auf einen Task außerhalb der Gruppe wurde als `critical`
+  gemeldet — ohne Positionsprüfung. Der Normalfall „Setup-Task T0 → g1{T1,T2}"
+  wurde abgelehnt; die echte Fehlstellung erzeugte dasselbe Finding. Jetzt wird
+  die Position im Task-Array verglichen (Gruppeneintritt = kleinster Index der
+  Mitglieder).
+- **P1-8 Check ⑦ existierte nur im Docstring:** Ein Plan mit kaputtem `verify`
+  erzeugte null Findings. Neu: `verify_executable` prüft `bash -n` und ob der
+  Befehl überhaupt fehlschlagen kann (`|| echo`, `|| true`, `| cat`,
+  `; exit 0`). Die RED-Form `… && exit 1 || echo …` ist ausgenommen.
+
 ## [0.5.41] — 2026-11-22
 
 ### 🐛 Bug-Hunt-Welle 1: Gates, Hooks, Persistenz
@@ -229,27 +250,6 @@ Tool-Name im Prompt.
   der bestehende Nudge-Test mockt den Bridge-Status explizit.
 - `_mark_tools_eager()` bleibt unverändert nötig, wenn die Bridge aktiv ist; bei
   `enabled: off` ist der Rebind wirkungslos, aber harmlos.
-
-## [0.5.39] — 2026-11-18
-
-### 🔧 Das Coverage-Gate misst jetzt wirklich
-
-`check_coverage()` lief mit `--cov-config .coveragerc`, aber **ohne `--cov`**. pytest-cov
-berichtet dann nichts, es gibt keine TOTAL-Zeile — und der Hook meldete trotzdem
-„✅ Coverage >=90%". Das Gate war seit seiner Einführung wirkungslos.
-
-- `--cov` und `--cov-report=term` ergänzt; die Schwelle kommt aus `.coveragerc`
-  (`fail_under`, eine Quelle) und wird im Log angezeigt.
-- Fehlt die TOTAL-Zeile im Report oder fehlt `pytest-cov`, **bricht der Hook ab** statt
-  grün zu melden. Grün ohne Messung ist kein Gate.
-- Timeout wird als Timeout gemeldet, nicht als „Coverage zu niedrig".
-
-**Reale Quote (gemessen, 18.11.):** TOTAL **91,25 %** — 5735 Statements, 502 fehlend
-(vorher als „≥90 %" behauptet, tatsächlich nie geprüft). Schwelle 90 ist erreichbar und
-greift: mit `fail_under = 99` bricht der Hook mit
-„TOTAL … 91.25% — unter der Schwelle 99%" ab (verifiziert).
-
-### 🧪 Eigene neue Zeilen nachgetestet
 
 <!-- END README_AUTO -->
 

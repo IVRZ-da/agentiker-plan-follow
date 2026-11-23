@@ -53,6 +53,11 @@ PER_TOOL_SCHEMAS = {
             "skip_review": {"type": "boolean", "description": "Review-Gate überspringen (default: false)"},
             "auto_verify": {"type": "boolean", "description": "verify-Command automatisch ausführen (default: false)"},
             "auto_commit": {"type": "boolean", "description": "Git-Commit nach Abschluss (default: false)"},
+            "auto_retry": {
+                "type": "integer",
+                "description": "Auto-Verify bei Fehlschlag bis zu N-mal wiederholen (default: 0)",
+                "default": 0,
+            },
         },
         "required": ["task_id"],
     },
@@ -97,7 +102,11 @@ PER_TOOL_SCHEMAS = {
             "plan_id": {"type": "string", "description": "Optionale Plan-ID (default: aktiver Plan)"},
             "changes": {
                 "type": "object",
-                "description": "Zu ändernde Felder (files, verify, depends_on, name, review_profile)",
+                "description": (
+                    "Zu ändernde Felder (files, verify, depends_on, name, review_profile). "
+                    "parallel_groups ist eine PLANWEITE Änderung und arbeitet daher "
+                    "unabhängig von task_id."
+                ),
                 "properties": {
                     "files": {"type": "array", "items": {"type": "string"}},
                     "verify": {"type": "string"},
@@ -106,6 +115,11 @@ PER_TOOL_SCHEMAS = {
                     "review_profile": {
                         "type": "string",
                         "enum": VALID_REVIEW_PROFILES,
+                    },
+                    "parallel_groups": {
+                        "type": "object",
+                        "description": "{group_id: {tasks: [task_id, ...]}} — gilt für den ganzen Plan",
+                        "additionalProperties": True,
                     },
                 },
                 "additionalProperties": False,

@@ -57,7 +57,14 @@ def validate_plan(plan_id: str = "") -> dict:
 
         # verify command check
         verify = tdef.get("verify", "")
-        if verify and len(verify) < 3:
+        if not str(verify or "").strip():
+            # Bughunt 2026-11-22 (P2/B-10): ein Task ohne verify wird von
+            # auto_verify stillschweigend durchgewunken. Der Plan nennt die Luecke.
+            if tdef.get("kind") != "review":
+                warnings.append(
+                    f"Task '{tid}': kein verify-Command — Abschluss erfolgt ohne Prüfung."
+                )
+        elif len(verify) < 3:
             warnings.append(f"Task '{tid}': verify-Command '${verify}' seems too short.")
 
         # review profile check
@@ -81,6 +88,10 @@ def validate_plan(plan_id: str = "") -> dict:
                 adj[dep].append(tid)
                 in_degree[tid] = in_degree.get(tid, 0) + 1
 
+    # Wurzeln VOR dem Kahn-Lauf festhalten: Kahn setzt jeden verarbeiteten
+    # Knoten auf in_degree 0, danach ist die Wurzelmenge nicht mehr ablesbar.
+    initial_in_degree = dict(in_degree)
+
     # Kahn's algorithm
     queue = [tid for tid, deg in in_degree.items() if deg == 0]
     visited = 0
@@ -96,10 +107,14 @@ def validate_plan(plan_id: str = "") -> dict:
         cycle_tasks = [tid for tid, deg in in_degree.items() if deg > 0]
         errors.append(f"Circular dependencies detected between: {', '.join(cycle_tasks)}")
 
-    # 4. Orphan tasks (no incoming depends_on and not reachable)
+    # 4. Orphan tasks (nicht von einer Wurzel erreichbar)
     if len(all_task_ids) > 1:
+        # ACHTUNG: in_degree ist nach dem Kahn-Lauf oben mutiert (alle
+        # verarbeiteten Knoten stehen auf 0). Wer daraus die Wurzeln ableitet,
+        # bekommt ALLE Knoten — der Orphan-Check war dadurch immer leer
+        # (Bughunt 2026-11-22, P2/B-13). Deshalb die Kopie von vorher.
         reachable = set()
-        root_tasks = [tid for tid, deg in in_degree.items() if deg == 0]
+        root_tasks = [tid for tid, deg in initial_in_degree.items() if deg == 0]
         # BFS from roots
         stack = list(root_tasks)
         while stack:

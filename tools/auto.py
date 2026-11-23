@@ -650,40 +650,84 @@ def _get_repos(plan: dict, fallback_repo: str | None = None) -> list[str]:
     return []
 
 
-def check_drift() -> list:
-    """Compare git diff against current task's files."""
-    plan = _get_active_plan()
-    if not plan or not plan.get("current_task"):
-        return []
+def check_drift_report() -> dict:
+    """Drift-Bericht: welche Dateien sind geaendert, die der Task nicht nennt?
 
-    tid = plan["current_task"]
+    ``git status --porcelain`` statt ``git diff --name-only HEAD``: Letzteres
+    sieht neue (untracked) Dateien nicht — genau die entstehen aber, wenn ein
+    Task eine neue Datei anlegt (Bughunt 2026-11-22, P2/B-2).
+
+    Returns:
+        {"checked": bool, "files": [...], "reason": str, "repos": [...]}
+        ``checked=False`` heisst: es wurde NICHTS geprueft (kein Plan, kein
+        aktueller Task, kein Git-Repo). Frueher war das von "kein Drift"
+        ununterscheidbar, weil beide ``[]`` lieferten.
+    """
+    plan = _get_active_plan()
+    if not plan:
+        return {"checked": False, "files": [], "reason": "Kein aktiver Plan."}
+
+    tid = plan.get("current_task")
+    if not tid:
+        return {"checked": False, "files": [], "reason": "Kein aktueller Task im Plan."}
+
     task = plan["tasks"].get(tid)
     if not task:
-        return []
+        return {"checked": False, "files": [], "reason": f"Task '{tid}' nicht im Plan."}
 
-    allowed_files = set(task.get("files", []))
     repos = _get_repos(plan)
     if not repos:
-        return []
+        return {
+            "checked": False, "files": [], "repos": [],
+            "reason": "Kein Git-Repo (plan.repo/plan.repos leer, kein .git im cwd).",
+        }
 
     import subprocess
-    unplanned = []
+
+    allowed = set(task.get("files", []))
+    unplanned: list[str] = []
+    checked_repos: list[str] = []
     for repo in repos:
         if not os.path.isdir(os.path.join(repo, ".git")):
             continue
+        checked_repos.append(repo)
         try:
             result = subprocess.run(
-                ["git", "diff", "--name-only", "HEAD"],
+                ["git", "status", "--porcelain"],
                 cwd=repo, capture_output=True, text=True, timeout=10,
             )
-            if result.returncode == 0:
-                changed = [f.strip() for f in result.stdout.split("\n") if f.strip()]
-                unplanned.extend(f for f in changed if f not in allowed_files)
         except Exception as e:
             logger.warning("Drift check failed for repo %s: %s", repo, e)
             continue
+        if result.returncode != 0:
+            continue
+        for line in result.stdout.splitlines():
+            if len(line) < 4:
+                continue
+            path = line[3:].strip()
+            if " -> " in path:  # Rename: der neue Pfad zaehlt
+                path = path.split(" -> ")[-1]
+            path = path.strip('"')
+            if path and path not in allowed:
+                unplanned.append(path)
 
-    return unplanned
+    if not checked_repos:
+        return {
+            "checked": False, "files": [], "repos": [],
+            "reason": "Keines der konfigurierten Repos ist ein Git-Repository.",
+        }
+
+    return {
+        "checked": True,
+        "files": sorted(set(unplanned)),
+        "reason": "",
+        "repos": checked_repos,
+    }
+
+
+def check_drift() -> list:
+    """Compare git diff against current task's files (nur die Dateiliste)."""
+    return check_drift_report()["files"]
 
 
 # ─── Alias ─────────────────────────────────────────────────────────────────────

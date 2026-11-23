@@ -1121,3 +1121,55 @@ class TestExceptionHandlers:
             result = check_drift()
         # drift.txt is modified and not in allowed_files
         assert "drift.txt" in result
+
+
+class TestDriftReport:
+    """Drift muss untracked Dateien sehen und "nicht geprueft" benennen.
+
+    Bughunt 2026-11-22 (P2/B-2): ``git diff --name-only HEAD`` uebersieht neue
+    Dateien, und ohne Repo kam still ``[]`` zurueck — ununterscheidbar von
+    "kein Drift".
+    """
+
+    def test_untracked_file_is_drift(self, tmp_path, monkeypatch):
+        import subprocess
+        from unittest.mock import patch
+
+        from plan_follow.tools.auto import check_drift_report
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (repo / "geplant.py").write_text("x = 1\n")
+        subprocess.run(["git", "-C", str(repo), "add", "geplant.py"], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+             "commit", "-qm", "init"], check=True,
+        )
+        (repo / "neu.py").write_text("print('neu')\n")  # untracked
+
+        plan = {
+            "plan_id": "drift", "current_task": "t1",
+            "tasks": {"t1": {"id": "t1", "files": ["geplant.py"]}},
+            "repo": str(repo),
+        }
+        with patch("plan_follow.tools.auto._get_active_plan", return_value=plan):
+            report = check_drift_report()
+
+        assert report["checked"] is True, report
+        assert "neu.py" in report["files"], report
+
+    def test_no_repo_is_reported_as_unchecked(self):
+        from unittest.mock import patch
+
+        from plan_follow.tools.auto import check_drift_report
+
+        plan = {"plan_id": "x", "current_task": "t1",
+                "tasks": {"t1": {"id": "t1", "files": []}}, "repo": ""}
+        with patch("plan_follow.tools.auto._get_active_plan", return_value=plan), \
+             patch("plan_follow.tools.auto._get_repos", return_value=[]):
+            report = check_drift_report()
+
+        assert report["checked"] is False
+        assert report["files"] == []
+        assert report["reason"], "ohne Begruendung ist 'nicht geprueft' wieder unsichtbar"

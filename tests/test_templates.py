@@ -291,3 +291,33 @@ class TestP0OptOut:
         props = (schema.get("parameters") or schema)["properties"]
         assert "p0_review" in props
         assert props["p0_review"]["type"] == "boolean"
+
+
+class TestTemplateVerifyIsFailworthy:
+    """Jeder Template-Task braucht einen verify, der auch rot werden kann.
+
+    Bughunt 2026-11-22 (P2/B-1): 16 von 39 Tasks hatten ein leeres oder ein
+    strukturell immer-gruenes verify ('… || echo "⚠️ fehlt"').
+    """
+
+    def test_no_empty_or_always_green_verify(self):
+        import re
+
+        from plan_follow.plan_peer_review import is_review_task
+        from plan_follow.plan_templates import BUILTIN_TEMPLATES
+
+        always_green = re.compile(
+            r"\|\|\s*(?:echo|true|:)(?:\s|$)|\|\s*cat\b|;\s*exit\s+0\s*$"
+        )
+        problems = []
+        for tpl_name, tpl in BUILTIN_TEMPLATES.items():
+            for t in tpl.get("tasks", []):
+                if t.get("kind") == "review" or is_review_task(t):
+                    continue
+                verify = (t.get("verify") or "").strip()
+                if not verify:
+                    problems.append(f"{tpl_name}/{t['id']}: leer")
+                elif always_green.search(verify) and not re.search(r"&&\s*exit\s+1", verify):
+                    problems.append(f"{tpl_name}/{t['id']}: nie fehlschlagbar")
+
+        assert not problems, "Template-Verifies ohne Aussagekraft: " + "; ".join(problems)

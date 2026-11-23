@@ -1892,14 +1892,27 @@ class TestPlanValidate:
         assert any("does not exist" in e for e in result.get("errors", []))
 
     def test_validate_circular_deps(self):
-        from plan_follow.plan_core import create_plan, validate_plan
-        tasks = [
-            {"id": "p1", "name": "Task 1", "depends_on": ["p3"]},
-            {"id": "p2", "name": "Task 2", "depends_on": ["p1"]},
-            {"id": "p3", "name": "Task 3", "depends_on": ["p2"]},
-        ]
-        create_plan("Circular", tasks)
-        result = validate_plan()
+        """validate_plan meldet Zyklen in BESTEHENDEN Plaenen.
+
+        Seit 0.5.42 lehnt create_plan einen Zyklus schon beim Anlegen ab
+        (Bughunt 2026-11-22, P2/B-19); validate_plan bleibt der Waechter fuer
+        Plaene, die vorher entstanden sind oder von Hand editiert wurden.
+        """
+        import json
+
+        from plan_follow.plan_core import PLANS_DIR, validate_plan
+
+        plan = {
+            "plan_id": "circular", "goal": "Circular", "current_task": "p1",
+            "tasks": {
+                "p1": {"id": "p1", "name": "Task 1", "depends_on": ["p3"], "status": "pending"},
+                "p2": {"id": "p2", "name": "Task 2", "depends_on": ["p1"], "status": "pending"},
+                "p3": {"id": "p3", "name": "Task 3", "depends_on": ["p2"], "status": "pending"},
+            },
+        }
+        (PLANS_DIR / "circular.json").write_text(json.dumps(plan), encoding="utf-8")
+        validate_plan("circular")
+        result = validate_plan("circular")
         assert result["status"] == "invalid"
         assert "Circular" in str(result.get("errors", ""))
 
@@ -2383,9 +2396,11 @@ class TestAutoReviewTool:
                   "review_profile": "api-route"}]  # api-route: no coverage checks
         plan_create_tool({"goal": "Test", "tasks": tasks})
         result = _parse_result(plan_auto_review_tool({"task_id": "p1"}))
-        # test.py doesn't exist but the tool should not crash
+        # test.py existiert nicht: kein Crash, aber auch kein Review-Prompt.
+        # Seit 0.5.42 heisst das review_files_missing (vorher "ready" ohne Inhalt,
+        # Bughunt 2026-11-22, P2/B-4).
         assert "error" not in result
-        assert result["status"] in ("skipped", "ready")
+        assert result["status"] in ("skipped", "ready", "review_files_missing")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -3545,3 +3560,86 @@ class TestRoadmapDelete:
         lst = rm.plan_roadmap_handler({"cmd": "list"})
         assert "e2e-test-roadmap" in lst or len(lst) > 0
 
+
+
+class TestPeerReviewExceptionVisible:
+    """Eine Peer-Review-Ausnahme darf nicht wie "0 Findings" aussehen.
+
+    Bughunt 2026-11-22 (P2/B-5): bis 0.5.41 wurde der Plan mit gruener
+    Success-Box persistiert, ohne peer_review-Feld — ununterscheidbar von einem
+    sauberen Review.
+    """
+
+    def test_exception_is_reported_as_error(self, monkeypatch):
+        from plan_follow import plan_peer_review
+        from plan_follow.plan_tools import plan_create_tool
+
+        def boom(plan):
+            raise RuntimeError("review kaputt")
+
+        monkeypatch.setattr(plan_peer_review, "run_peer_review", boom)
+        result = _parse_result(plan_create_tool({
+            "goal": "Peer-Review-Ausnahme sichtbar",
+            "tasks": [{"id": "t1", "name": "Ein Task"}],
+        }))
+
+        assert result["status"] == "warning", f"kein Warnstatus: {result}"
+        assert result["peer_review"]["status"] == "error", result.get("peer_review")
+        assert "review kaputt" in result["peer_review"]["error"]
+        assert "UNGEPRUEFT" in result["peer_review_summary"]
+
+
+class TestNormalizeTasksDuplicateIds:
+    """Doppelte Task-IDs duerfen keinen Task verschlucken.
+
+    Bughunt 2026-11-22 (P1-11): ``['a', 'a', 'a-2']`` wurde zu ``['a', 'a-2']``;
+    der umbenannte zweite Task kollidierte mit der echten ID ``a-2`` und wurde im
+    tasks-dict still ueberschrieben.
+    """
+
+    def test_generated_id_does_not_collide_with_real_id(self):
+        from plan_follow.tools.task import normalize_tasks
+
+        tasks, notes = normalize_tasks([
+            {"id": "a", "name": "A"},
+            {"id": "a", "name": "A nochmal"},
+            {"id": "a-2", "name": "Der echte a-2"},
+        ])
+
+        ids = [t["id"] for t in tasks]
+        assert len(tasks) == 3, f"Task verloren: {ids}"
+        assert len(set(ids)) == 3, f"IDs nicht eindeutig: {ids}"
+        assert "a-2" in ids, ids
+        names = {t["id"]: t["name"] for t in tasks}
+        assert names["a-2"] == "Der echte a-2", names
+        assert "A nochmal" in names.values(), names
+        assert any("doppelte id" in n for n in notes), notes
+
+    def test_all_tasks_survive_in_plan(self):
+        from plan_follow import plan_core
+        from plan_follow.plan_tools import plan_create_tool
+
+        plan_create_tool({
+            "goal": "dedupe",
+            "tasks": [
+                {"id": "a", "name": "A"},
+                {"id": "a", "name": "A nochmal"},
+                {"id": "a-2", "name": "Der echte a-2"},
+            ],
+            "plan_id": "dedupe-probe",
+        })
+        plan = plan_core._load_plan("dedupe-probe")
+        assert len(plan["tasks"]) == 3, sorted(plan["tasks"])
+        assert "Der echte a-2" in [t["name"] for t in plan["tasks"].values()]
+
+    def test_create_plan_refuses_duplicate_ids(self):
+        """Der Guard greift auch fuer Aufrufer, die normalize_tasks umgehen."""
+        import pytest
+        from plan_follow import plan_core
+
+        with pytest.raises(ValueError, match="doppelte Task-IDs"):
+            plan_core.create_plan(
+                "roh",
+                [{"id": "dup", "name": "1"}, {"id": "dup", "name": "2"}],
+                plan_id_override="dup-probe",
+            )

@@ -338,6 +338,44 @@ class TestOrderingCheck:
         assert any(f["check"] == "ordering" for f in findings), \
             f"Expected ordering finding, got: {findings}"
 
+    def test_parallel_group_after_prerequisite_is_fine(self):
+        """Setup-Task vor der Gruppe ist legitim — kein Finding (Bughunt P1-7).
+
+        Bis 0.5.41 flaggte Check ④ jede Abhaengigkeit ausserhalb der Gruppe als
+        ``critical``, ohne die Position zu pruefen: der Normalfall
+        "T0 -> g1{T1,T2}" wurde abgelehnt, waehrend die echte Fehlstellung
+        (Gruppe vor ihrem Prerequisite) dasselbe Finding erzeugte.
+        """
+        from plan_follow.plan_peer_review import run_peer_review
+
+        plan = make_plan(
+            tasks=[
+                make_task("p1", name="Setup"),
+                make_task("p2", name="Child", depends_on=["p1"]),
+                make_task("p3", name="Other"),
+            ],
+            parallel_groups={"g1": {"tasks": ["p2", "p3"]}},
+        )
+        findings = run_peer_review(plan)
+        assert not any(f["check"] == "ordering" for f in findings), (
+            f"Legitimer Plan (Setup vor Gruppe) wurde geflaggt: {findings}"
+        )
+
+    def test_dependency_inside_same_group_is_fine(self):
+        """Abhaengigkeit innerhalb derselben Gruppe ist kein Reihenfolgefehler."""
+        from plan_follow.plan_peer_review import run_peer_review
+
+        plan = make_plan(
+            tasks=[
+                make_task("p1", name="Setup"),
+                make_task("p2", name="A", depends_on=["p1"]),
+                make_task("p3", name="B", depends_on=["p2"]),
+            ],
+            parallel_groups={"g1": {"tasks": ["p2", "p3"]}},
+        )
+        findings = run_peer_review(plan)
+        assert not any(f["check"] == "ordering" for f in findings), findings
+
 
 class TestReviewProfileCheck:
     """Check ⑤: review_profile — Is the right profile set?"""
@@ -669,3 +707,60 @@ class TestOrTrueMasking:
         masking = [f for f in findings if "|| true" in f["description"]]
         assert masking, "|| true ohne grep muss als Maskierung gemeldet werden"
         assert masking[0]["severity"] == "important"
+
+
+class TestVerifyExecutableCheck:
+    """Check ⑦: verify ist syntaktisch gueltig und kann fehlschlagen.
+
+    Stand bis 0.5.41 nur im Docstring — ein Plan mit kaputtem verify erzeugte
+    null Findings (Bughunt 2026-11-22, P1-8).
+    """
+
+    def test_always_green_or_echo_is_flagged(self):
+        from plan_follow.plan_peer_review import run_peer_review
+
+        plan = make_plan([
+            make_task("t1", files=["docs/x.md"],
+                      verify="test -f docs/x.md && echo '✅ da' || echo '⚠️ fehlt'"),
+        ])
+        findings = run_peer_review(plan)
+        assert any(
+            f["check"] == "verify_executable" and f["task_id"] == "t1" for f in findings
+        ), f"nicht fehlschlagbarer verify unentdeckt: {findings}"
+
+    def test_pipe_cat_and_exit_zero_are_flagged(self):
+        from plan_follow.plan_peer_review import run_peer_review
+
+        for cmd in ("pytest tests | cat", "make test; exit 0"):
+            plan = make_plan([make_task("t1", files=["a.py"], verify=cmd)])
+            findings = run_peer_review(plan)
+            assert any(f["check"] == "verify_executable" for f in findings), (
+                f"'{cmd}' wurde nicht geflaggt"
+            )
+
+    def test_broken_syntax_is_flagged(self):
+        from plan_follow.plan_peer_review import run_peer_review
+
+        plan = make_plan([
+            make_task("t1", files=["a.py"], verify="if [ -f a.py ]; then echo ok"),
+        ])
+        findings = run_peer_review(plan)
+        assert any(f["check"] == "verify_executable" for f in findings), (
+            f"Syntaxfehler unentdeckt: {findings}"
+        )
+
+    def test_sane_verify_is_not_flagged(self):
+        from plan_follow.plan_peer_review import run_peer_review
+
+        plan = make_plan([
+            make_task("t1", files=["docs/x.md"], verify="test -s docs/x.md"),
+            make_task("t2", files=["a.py"],
+                      verify="grep -q 'def main' a.py && echo found"),
+        ])
+        findings = run_peer_review(plan)
+        assert not any(f["check"] == "verify_executable" for f in findings), findings
+
+    def test_check_is_registered(self):
+        from plan_follow.plan_peer_review import PEER_REVIEW_CHECKS
+
+        assert any(c["id"] == "verify_executable" for c in PEER_REVIEW_CHECKS)

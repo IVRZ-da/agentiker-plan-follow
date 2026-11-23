@@ -20,9 +20,15 @@ logger = logging.getLogger("plan_follow")
 def save_review_result(task_id: str, result: dict) -> bool:
     """Persist review result for a task.
 
+    Das Ergebnis wird durch ``validate_review_result`` normalisiert, statt den
+    ``status`` des Aufrufers zu uebernehmen (Bughunt 2026-11-22, P1-9): bis
+    0.5.41 konnte ein Agent ``{"status": "passed", "issues": [error, …]}``
+    speichern — ``passed`` und ``status`` sagten dann Verschiedenes, und das
+    Gate glaubte dem Status.
+
     Args:
         task_id: Task ID
-        result: Dict with 'status', 'issues', 'summary' keys
+        result: Dict mit 'passed'/'status'/'issues'/'summary'
 
     Returns:
         True if saved successfully, False otherwise.
@@ -30,12 +36,35 @@ def save_review_result(task_id: str, result: dict) -> bool:
     plan = _get_active_plan()
     if not plan or task_id not in plan["tasks"]:
         return False
+
+    from ..plan_review import validate_review_result
+
+    normalized = validate_review_result(result)
     plan["tasks"][task_id]["review_result"] = {
-        "status": result.get("status", "failed"),
-        "issues": result.get("issues", []),
-        "summary": result.get("summary", ""),
+        "status": normalized["status"],
+        "passed": normalized["passed"],
+        "issues": normalized["issues"],
+        "summary": normalized["summary"],
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
     }
+    _save_plan(plan)
+    return True
+
+
+def invalidate_review_result(task_id: str) -> bool:
+    """Verwirft ein gespeichertes Review-Ergebnis.
+
+    Ein Review gilt fuer einen Code-Stand. Scheitert danach der Verify, hat sich
+    der Stand geaendert — das alte ``passed`` darf den Task nicht dauerhaft
+    freischalten (Bughunt 2026-11-22, P2/B-15).
+    """
+    plan = _get_active_plan()
+    if not plan or task_id not in plan["tasks"]:
+        return False
+    task = plan["tasks"][task_id]
+    if not task.get("review_result"):
+        return False
+    task.pop("review_result", None)
     _save_plan(plan)
     return True
 

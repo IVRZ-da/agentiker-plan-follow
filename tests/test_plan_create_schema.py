@@ -92,3 +92,46 @@ def test_missing_goal_reports_error():
 
     result = plan_create_tool({"tasks": [{"id": "T1", "name": "x"}]})
     assert "goal" in str(result).lower()
+
+
+class TestSchemaHandlerConsistency:
+    """Schema und Handler duerfen nicht auseinanderlaufen (P2/B-8).
+
+    ``plan_update.changes`` hatte ``additionalProperties: false`` und verbot
+    damit genau ``parallel_groups``, das der Handler verarbeitet. ``auto_retry``
+    war im Handler, aber nicht im Schema.
+    """
+
+    def test_plan_update_allows_parallel_groups(self):
+        from plan_follow.tools.schemas import PER_TOOL_SCHEMAS
+
+        changes = PER_TOOL_SCHEMAS["plan_update"]["properties"]["changes"]
+        assert "parallel_groups" in changes["properties"]
+        assert changes["additionalProperties"] is False, (
+            "additionalProperties muss False bleiben, sonst fallen Tippfehler nicht auf"
+        )
+
+    def test_plan_complete_documents_auto_retry(self):
+        from plan_follow.tools.schemas import PER_TOOL_SCHEMAS
+
+        assert "auto_retry" in PER_TOOL_SCHEMAS["plan_complete"]["properties"]
+
+    def test_parallel_groups_via_update_actually_applies(self):
+        from plan_follow import plan_core
+        from plan_follow.plan_tools import plan_update_tool
+
+        plan_core.create_plan(
+            "schema-drift",
+            [{"id": "x1", "name": "a"}, {"id": "x2", "name": "b"}],
+            plan_id_override="schema-drift",
+        )
+        plan_core.set_active_plan("schema-drift")
+
+        out = str(plan_update_tool({
+            "task_id": "x1",
+            "changes": {"parallel_groups": {"g1": {"tasks": ["x1", "x2"]}}},
+        }))
+
+        assert "updated" in out, out[:200]
+        plan = plan_core._load_plan("schema-drift")
+        assert plan["parallel_groups"]["g1"]["tasks"] == ["x1", "x2"]

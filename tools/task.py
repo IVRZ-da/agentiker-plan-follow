@@ -65,6 +65,43 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
     if not tasks:
         logger.warning("create_plan: keine Tasks angegeben — Plan wird nicht erstellt (goal=%r)", goal)
         return None
+
+    # Doppelte IDs wuerden sich beim Bau des tasks-dicts gegenseitig
+    # ueberschreiben — ein Task verschwindet still. normalize_tasks macht sie
+    # eindeutig; dieser Guard faengt alle Aufrufer, die es umgehen (MCP, direkt).
+    # Bughunt 2026-11-22, P1-11.
+    _ids = [str(t.get("id", "")) for t in tasks if isinstance(t, dict)]
+    if len(_ids) != len(set(_ids)):
+        dupes = sorted({i for i in _ids if _ids.count(i) > 1})
+        raise ValueError(
+            f"create_plan: doppelte Task-IDs {dupes} — ohne eindeutige IDs geht ein "
+            f"Task verloren. IDs korrigieren (normalize_tasks vergibt '-2'-Suffixe)."
+        )
+
+    # Abhaengigkeitszyklus = unvollendbarer Plan. Bis 0.5.41 wurde er
+    # persistiert und der Agent lief in eine Sackgasse (Bughunt P2/B-19).
+    _id_set = set(_ids)
+    _deps = {
+        str(t.get("id", "")): [str(d) for d in (t.get("depends_on") or []) if str(d) in _id_set]
+        for t in tasks if isinstance(t, dict)
+    }
+    _degree = {tid: len(deps) for tid, deps in _deps.items()}
+    _queue = [tid for tid, deg in _degree.items() if deg == 0]
+    _seen = 0
+    while _queue:
+        node = _queue.pop()
+        _seen += 1
+        for tid, deps in _deps.items():
+            if node in deps:
+                _degree[tid] -= 1
+                if _degree[tid] == 0:
+                    _queue.append(tid)
+    if _seen != len(_deps):
+        cycle = sorted(tid for tid, deg in _degree.items() if deg > 0)
+        raise ValueError(
+            f"create_plan: Abhaengigkeitszyklus zwischen {cycle} — dieser Plan kann nie "
+            f"fertig werden. depends_on aufloesen und erneut anlegen."
+        )
     # Zeitstempel immer UTC-aware speichern (v0.5.32): vorher war 'created' naiv
     # (lokal interpretierbar), waehrend plans_index['last_updated'] UTC-aware war
     # -> Vergleiche/Sortierung lagen 1-2h daneben bzw. warfen TypeError.
@@ -578,6 +615,18 @@ def normalize_tasks(raw) -> tuple[list, list]:
     tasks: list = []
     alias_keys = ("title", "task", "summary", "description")
     seen_ids: dict[str, int] = {}
+
+    # Alle explizit vergebenen IDs vorab einsammeln: eine generierte ID wie
+    # 'a-2' darf nicht mit einer echten Task-ID 'a-2' kollidieren, sonst
+    # ueberschreibt der spaetere Task den umbenannten im tasks-dict
+    # (Bughunt 2026-11-22, P1-11: ['a','a','a-2'] verlor den zweiten 'a').
+    reserved: set[str] = set()
+    for item in raw:
+        if isinstance(item, dict):
+            rid = item.get("id")
+            if rid is not None and str(rid).strip():
+                reserved.add(str(rid).strip())
+
     for index, item in enumerate(raw, 1):
         if isinstance(item, str):
             item = {"name": item}
@@ -598,10 +647,15 @@ def normalize_tasks(raw) -> tuple[list, list]:
         # Doppelte IDs wuerden sich im tasks-dict von create_plan still
         # gegenseitig ueberschreiben (Datenverlust) — eindeutig machen.
         if tid in seen_ids:
-            seen_ids[tid] += 1
-            unique_id = f"{tid}-{seen_ids[tid]}"
+            counter = seen_ids[tid] + 1
+            unique_id = f"{tid}-{counter}"
+            while unique_id in seen_ids or unique_id in reserved:
+                counter += 1
+                unique_id = f"{tid}-{counter}"
+            seen_ids[tid] = counter
             notes.append(f"Task #{index}: doppelte id '{tid}' -> '{unique_id}'")
             tid = unique_id
+            seen_ids.setdefault(tid, 1)
         else:
             seen_ids[tid] = 1
         task["id"] = tid
@@ -738,6 +792,7 @@ def plan_create_tool(args: dict, **kwargs) -> str:
     # geprueft; persistiert wird nur, was den Review ueberlebt.
     peer_review_findings = []
     applied_fixes = 0
+    peer_review_error = None
     draft = {
         "plan_id": plan_id_override or "draft",
         "goal": goal,
@@ -777,6 +832,10 @@ def plan_create_tool(args: dict, **kwargs) -> str:
                 and any(k in plan_peer_review.APPLYABLE_FIX_KEYS for k in (f.get("fix") or {}))
             )
     except Exception as e:
+        # Sichtbar machen statt verschlucken (Bughunt 2026-11-22, P2/B-5): der
+        # Plan wurde erstellt, aber ohne Peer-Review. Bis 0.5.41 sah die Antwort
+        # aus wie "0 Findings" — gruene Box, kein peer_review-Feld.
+        peer_review_error = f"{type(e).__name__}: {e}"
         logger.warning("Auto peer review failed (non-blocking): %s", e)
 
     plan_id = plan_core.create_plan(goal, tasks, repo, parallel_groups, plan_id_override=plan_id_override)
@@ -802,6 +861,14 @@ def plan_create_tool(args: dict, **kwargs) -> str:
         "plan_id": plan_id,
         "current_task": status["current_task"] if status else None,
     }
+    if peer_review_error:
+        response["status"] = "warning"
+        response["peer_review"] = {"status": "error", "error": peer_review_error}
+        response["peer_review_summary"] = (
+            "Peer-Review nicht gelaufen — Plan ist UNGEPRUEFT gespeichert. "
+            f"Fehler: {peer_review_error}. Prüfe die Task-Liste von Hand oder "
+            "wiederhole plan_create."
+        )
     if peer_review_findings:
         critical = [f for f in peer_review_findings if f.get("severity") == "critical"]
         important = [f for f in peer_review_findings if f.get("severity") == "important"]
@@ -883,31 +950,56 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     # Auto-Verify: execute the verify command
     if auto_verify:
         verify_cmd = current.get("verify", "")
-        max_retries = args.get("auto_retry", 0)
-        retry_count = 0
-        verify_result = plan_core.auto_verify_task(verify_cmd)
+        if not str(verify_cmd or "").strip():
+            # Kein verify hinterlegt: der Task darf fertig werden (Ops-Tasks ohne
+            # pruefbares Artefakt sind legitim), aber nicht STILL (Bughunt
+            # 2026-11-22, P2/B-10) — das Ergebnis nennt die Luecke.
+            verify_result = {
+                "status": "skipped",
+                "message": "Task hat keinen verify-Command — Abschluss ohne Prüfung.",
+                "no_verify_command": True,
+            }
+            max_retries = 0
+            retry_count = 0
+        else:
+            max_retries = args.get("auto_retry", 0)
+            retry_count = 0
+            verify_result = plan_core.auto_verify_task(verify_cmd)
         while verify_result["status"] == "failed" and retry_count < max_retries:
             retry_count += 1
             import time
             time.sleep(3)  # Kurze Pause vor Retry
             verify_result = plan_core.auto_verify_task(verify_cmd)
         if verify_result["status"] == "failed":
+            # Das Review-Ergebnis gehoert zum Stand VOR diesem Verify-Versuch.
+            # Scheitert der Verify, ist es wertlos und wuerde das Gate dauerhaft
+            # offen lassen (Bughunt 2026-11-22, P2/B-15).
+            from .review import invalidate_review_result
+
+            review_dropped = invalidate_review_result(task_id)
             return fmt_ok({
                 "error": "Auto-verify failed — task not completed.",
                 "task_id": task_id,
                 "verify_result": verify_result,
                 "retries": retry_count,
+                "review_invalidated": review_dropped,
                 "suggestion": "Fix das Problem und versuche plan_complete(task_id, auto_verify=true) erneut."
+                + (" Das Review-Ergebnis wurde verworfen — nach dem Fix erneut reviewen."
+                   if review_dropped else ""),
             })
     else:
         verify_result = {"status": "skipped", "message": "auto_verify nicht aktiviert"}
 
     # Drift check
-    drift = plan_core.check_drift()
+    drift_report = plan_core.check_drift_report()
     drift_info = {}
-    if drift:
-        drift_info["unplanned_files"] = drift
+    if drift_report.get("files"):
+        drift_info["unplanned_files"] = drift_report["files"]
         drift_info["drift_warning"] = "Ungeplante Änderungen gefunden. Entweder plan_update() oder revert."
+    elif not drift_report.get("checked"):
+        # "Nicht geprueft" ist nicht "kein Drift" (Bughunt 2026-11-22, P2/B-2).
+        drift_info["drift_checked"] = False
+        drift_info["drift_reason"] = drift_report.get("reason", "")
 
     # Complete the task
     result = plan_core.complete_task(task_id)

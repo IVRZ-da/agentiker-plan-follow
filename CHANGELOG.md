@@ -1,5 +1,99 @@
 # Changelog
 
+## [0.5.42] — 2026-11-23
+
+### 🐛 Bug-Hunt-Welle 2: Gates ehrlich machen
+
+Zweite Welle aus dem Bug-Hunt 2026-11-22 (`references/bughunt-2026-11-22.md`).
+Welle 1 (0.5.41) schloss die P0 und die P1-Kernbefunde; hier folgen die
+P1-Restposten und die Gates, die grün meldeten, ohne zu prüfen.
+
+**Peer-Review**
+
+- **P1-7 Check ④ (Reihenfolge) war blind:** Jede Abhängigkeit eines
+  Gruppen-Tasks auf einen Task außerhalb der Gruppe wurde als `critical`
+  gemeldet — ohne Positionsprüfung. Der Normalfall „Setup-Task T0 → g1{T1,T2}"
+  wurde abgelehnt; die echte Fehlstellung erzeugte dasselbe Finding. Jetzt wird
+  die Position im Task-Array verglichen (Gruppeneintritt = kleinster Index der
+  Mitglieder).
+- **P1-8 Check ⑦ existierte nur im Docstring:** Ein Plan mit kaputtem `verify`
+  erzeugte null Findings. Neu: `verify_executable` prüft `bash -n` und ob der
+  Befehl überhaupt fehlschlagen kann (`|| echo`, `|| true`, `| cat`,
+  `; exit 0`). Die RED-Form `… && exit 1 || echo …` ist ausgenommen.
+  Check ⑧ („Template geprüft") ist ehrlich als **nicht implementiert**
+  dokumentiert statt als vorhanden gezählt.
+- **P2/B-5 Peer-Review-Ausnahme war unsichtbar:** Warf `run_peer_review`, wurde
+  der Plan mit grüner Success-Box und ohne `peer_review`-Feld persistiert —
+  ununterscheidbar von „0 Findings". Jetzt `status=warning` plus
+  `peer_review: {status: error, error: …}`.
+
+**Review-Verdict**
+
+- **P1-9 Verdict war frei setzbar:** `save_review_result` übernahm den `status`
+  des Aufrufers. `{"status": "passed", "issues": [error]}` landete als „passed"
+  in der Plan-Datei. Jetzt läuft jedes Ergebnis durch `validate_review_result`;
+  `passed` und `status` können sich nicht mehr widersprechen (Priorität:
+  explizites `passed` > `status=failed|blocked|error|pending` > Issues).
+- **P2/B-15 Review überlebte einen gescheiterten Verify:** Das `passed` bezog
+  sich auf einen älteren Code-Stand und schaltete den Task beim nächsten Versuch
+  frei. Ein fehlgeschlagener Verify verwirft das Review-Ergebnis jetzt
+  (`review_invalidated`).
+
+**Verify**
+
+- **P2/B-10 `verify=""` wurde still durchgewunken:** `auto_verify=true` ohne
+  verify lieferte `skipped` und der Task galt als geprüft. Das Ergebnis nennt
+  die Lücke jetzt (`no_verify_command`), und `plan_validate` warnt bei Tasks
+  ohne verify.
+- **P2/B-1 Template-Katalog:** 16 von 39 Template-Tasks hatten ein leeres oder
+  strukturell immer-grünes verify (`… || echo "⚠️ fehlt"`). Alle Tasks haben
+  jetzt ein prüfbares Artefakt (`test -s <datei>`) im Namen und im verify; der
+  `p0`-Review-Task ist als `kind: review` deklariert statt mit `echo` zu lügen.
+
+**Drift, Review-Dateien, Schema, IDs, Validierung**
+
+- **P2/B-2 Drift-Check:** `git diff --name-only HEAD` sah neue Dateien nicht —
+  genau die entstehen, wenn ein Task eine Datei anlegt. Jetzt
+  `git status --porcelain` (inkl. untracked und Renames); ohne Repo kommt
+  `drift_checked: false` plus Begründung statt still `[]`.
+- **P2/B-4 Review ohne lesbaren Quelltext:** Waren alle Task-Dateien leer oder
+  fehlend, ging das als `ready` durch. Neu: `review_files_missing`, kein
+  Review-Prompt.
+- **P2/B-8 Schema-Drift:** `plan_update.changes` verbot per
+  `additionalProperties: false` genau `parallel_groups`, das der Handler
+  verarbeitet; `auto_retry` fehlte im Schema von `plan_complete`.
+- **P1-11 `normalize_tasks`:** `['a','a','a-2']` verlor den zweiten Task, weil
+  die generierte ID `a-2` mit der echten ID `a-2` kollidierte. Generierte IDs
+  weichen jetzt allen vorab vergebenen IDs aus; `create_plan` weist doppelte
+  IDs zusätzlich hart ab.
+- **P2/B-19 Abhängigkeitszyklen** wurden persistiert und der Plan war
+  unvollendbar. `create_plan` lehnt Zyklen jetzt ab (`ValueError` mit den
+  betroffenen IDs).
+- **P2/B-13 `validate_plan`-Orphan-Check war toter Code:** Er las `in_degree`
+  nach dem Kahn-Lauf (alle Knoten 0) und fand deshalb nie etwas. Die
+  Wurzelmenge wird jetzt vor dem Lauf festgehalten; Tasks außerhalb jedes
+  Wurzelbaums werden gemeldet.
+
+### ✅ Tests
+
+- Neue Regressionstests: `TestVerifyExecutableCheck` (5),
+  `TestPeerReviewExceptionVisible` (1), `TestVerdictNotFreeForm` (3),
+  `TestReviewInvalidatedByFailedVerify` (1), `TestVerifyMissingIsVisible` (1),
+  `TestVerifyMissingWarning` (2), `TestTemplateVerifyIsFailworthy` (1),
+  `TestDriftReport` (2), `TestReviewWithoutReadableFiles` (2),
+  `TestSchemaHandlerConsistency` (3), `TestNormalizeTasksDuplicateIds` (3),
+  `TestCycleAndOrphanDetection` (3).
+- 1723 passed, 2 skipped in 23,9 s.
+
+### ⚙️ Verhalten, das sich ändert
+
+- `plan_create` bricht bei doppelten Task-IDs oder Abhängigkeitszyklen mit
+  `ValueError` ab, statt einen kaputten Plan zu speichern.
+- `plan_auto_review` liefert `review_files_missing`, wenn keine Task-Datei
+  lesbaren Inhalt hat.
+- `plan_create` meldet `status="warning"`, wenn das Peer-Review geworfen hat.
+- Ein fehlgeschlagener `auto_verify` verwirft das gespeicherte Review-Ergebnis.
+
 ## [0.5.41] — 2026-11-22
 
 ### 🐛 Bug-Hunt-Welle 1: Gates, Hooks, Persistenz

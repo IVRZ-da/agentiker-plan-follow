@@ -206,14 +206,26 @@ def validate_review_result(result: dict) -> dict[str, Any]:
     has_errors = any(i["severity"] == "error" for i in normalized_issues)
 
     # ``passed`` und ``status`` duerfen sich nicht widersprechen (Bughunt
-    # 2026-11-22, P2): bis 0.5.40 wurden beide unabhaengig normalisiert, also
+    # 2026-11-22, P1-9): bis 0.5.41 wurden beide unabhaengig normalisiert, also
     # konnte {"passed": false, "status": "blocked"} als passed=False +
     # status="passed" zurueckkommen — je nach Leser ein anderes Urteil.
-    passed = result.get("passed") if isinstance(result.get("passed"), bool) else not has_errors
+    # Reihenfolge der Signale: explizites ``passed`` > explizites
+    # ``status="failed"`` > abgeleitete Issues. Errors gewinnen immer.
+    explicit_passed = result.get("passed")
+    raw_status = str(result.get("status") or "").strip().lower()
+    if isinstance(explicit_passed, bool):
+        passed = explicit_passed
+    elif raw_status in ("failed", "blocked", "error", "pending"):
+        passed = False
+    else:
+        passed = not has_errors
     if has_errors:
         passed = False
-    if result.get("status") == "skipped" and not passed:
+    if raw_status == "skipped" and not passed:
         status = "skipped"
+    elif raw_status == "pending":
+        status = "pending"  # Review laeuft noch — kein Urteil
+        passed = False
     else:
         status = "passed" if passed else "failed"
 
@@ -304,7 +316,7 @@ def auto_review(
 
     Returns:
         Dict mit:
-          - status: 'ready', 'coverage_failed', 'skipped', 'error'
+          - status: 'ready', 'coverage_failed', 'review_files_missing', 'skipped', 'error'
           - prompt: fertiger Prompt für delegate_task (nur bei 'ready')
           - coverage: Coverage-Messung (nur bei Profilen mit Coverage-Checks)
           - message: Beschreibung
@@ -326,6 +338,24 @@ def auto_review(
             return {
                 "status": "skipped",
                 "message": f"Task '{task.get('task_id', '?')}' has no readable files.",
+            }
+
+        # Datei existiert, Inhalt leer/Platzhalter: der Reviewer haette nichts zu
+        # lesen. Bis 0.5.41 ging das als status="ready" durch (Bughunt P2/B-4).
+        if not any(str(content or "").strip() for content in files_content.values()):
+            return {
+                "status": "review_files_missing",
+                "message": (
+                    f"Keine der {len(files_content)} Task-Dateien hat lesbaren Inhalt "
+                    f"({', '.join(sorted(files_content)[:3])} …)."
+                ),
+                "files": sorted(files_content)[:10],
+                "suggestion": (
+                    "Pfade in task.files prüfen oder den Task ohne review_profile "
+                    "abschließen (skip_review=true). Ein Review ohne Quelltext ist "
+                    "eine leere Zusage."
+                ),
+                "profile": profile_name,
             }
 
         # Coverage messen (wenn Profil Coverage-Checks enthält)

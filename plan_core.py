@@ -142,6 +142,7 @@ _SUBMODULE_ATTRS = {
     "git_tag": ".tools.auto",
     "auto_verify_task": ".tools.auto",
     "check_drift": ".tools.auto",
+    "check_drift_report": ".tools.auto",
     # tools/review
     "get_task_review_state": ".tools.review",
     "is_review_passed": ".tools.review",

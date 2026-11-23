@@ -350,7 +350,11 @@ class TestNormalizeTasksUnit:
 # ─── Review-Findings 2026-11-11 (P6): Fail-open + Fix-Persistenz ─────────────
 class TestReviewFailOpenAndPersistence:
     def test_fail_open_when_review_raises(self, temp_plans, monkeypatch):
-        """Wirft der Review, wird der Plan trotzdem erstellt (nur Log-Warnung)."""
+        """Wirft der Review, wird der Plan trotzdem erstellt — aber sichtbar.
+
+        Seit 0.5.42 ist das kein stiller Erfolg mehr (Bughunt P2/B-5): die
+        Antwort traegt status=warning und ein peer_review-Objekt mit dem Fehler.
+        """
         def _boom(_plan):
             raise RuntimeError("review exploded")
 
@@ -360,7 +364,9 @@ class TestReviewFailOpenAndPersistence:
         result = _parse(plan_create_tool({
             "goal": "Review wirft", "plan_id": plan_id, "tasks": SIMPLE_TASKS,
         }))
-        assert result.get("status") == "created", result
+        assert result.get("status") == "warning", result
+        assert result["peer_review"]["status"] == "error", result.get("peer_review")
+        assert "review exploded" in result["peer_review"]["error"]
         assert (temp_plans / f"{plan_id}.json").exists(), "Plan muss trotzdem existieren"
 
     def test_auto_fix_is_persisted(self, temp_plans, tmp_path):

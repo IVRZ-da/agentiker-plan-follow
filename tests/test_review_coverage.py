@@ -384,3 +384,31 @@ class TestAutoReviewCoveragePaths:
 
         assert result["status"] == "error"
         assert "Auto-review failed" in result["message"]
+
+
+class TestReviewWithoutReadableFiles:
+    """Ein Review ohne lesbaren Quelltext ist keine Pruefung (P2/B-4)."""
+
+    def test_all_files_empty_blocks_with_new_status(self):
+        from plan_follow.plan_review import auto_review
+
+        task = make_task(review_profile="unit-test", files=["fehlt.py", "auch_fehlt.py"])
+        with patch(f"{MODULE_PATH}.read_task_files",
+                   return_value={"fehlt.py": "", "auch_fehlt.py": "   "}):
+            result = auto_review(task, None, profile_name="unit-test")
+
+        assert result["status"] == "review_files_missing", result
+        assert result.get("files")
+        assert "prompt" not in result, "ohne Inhalt darf kein Review-Prompt entstehen"
+
+    def test_one_readable_file_is_enough(self):
+        from plan_follow.plan_review import auto_review
+
+        task = make_task(review_profile="unit-test", files=["ok.py", "leer.py"])
+        with patch(f"{MODULE_PATH}.read_task_files",
+                   return_value={"ok.py": "x = 1\n", "leer.py": ""}), \
+             patch(f"{MODULE_PATH}.has_coverage_checks", return_value=False):
+            result = auto_review(task, None, profile_name="unit-test")
+
+        assert result["status"] == "ready", result
+        assert "ok.py" in result["prompt"]

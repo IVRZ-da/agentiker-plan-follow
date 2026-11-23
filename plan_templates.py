@@ -246,19 +246,19 @@ BUILTIN_TEMPLATES: dict[str, dict[str, Any]] = {
     "research": {
         "description": "Recherche: Web-Suche → Analyse → Zusammenfassung",
         "tasks": [
-            {"id": "rs1", "name": "Web-Recherche durchführen", "files": [], "verify": "", "depends_on": []},
-            {"id": "rs2", "name": "Ergebnisse analysieren", "files": [], "verify": "test -f research/analysis.md -o -f research/findings.md", "depends_on": ["rs1"]},
-            {"id": "rs3", "name": "Zusammenfassung schreiben", "files": [], "verify": "test -f research/summary.md -o -f research/final.md", "depends_on": ["rs2"]},
+            {"id": "rs1", "name": "Web-Recherche durchführen (Ergebnisse in research/raw.md)", "files": ["research/"], "verify": "test -s research/raw.md", "depends_on": []},
+            {"id": "rs2", "name": "Ergebnisse analysieren", "files": ["research/"], "verify": "test -s research/analysis.md -o -s research/findings.md", "depends_on": ["rs1"]},
+            {"id": "rs3", "name": "Zusammenfassung schreiben", "files": ["research/"], "verify": "test -s research/summary.md -o -s research/final.md", "depends_on": ["rs2"]},
         ],
         "review_profile": "none",
     },
     "analysis": {
         "description": "Code-Analyse: Code scannen → Ergebnisse analysieren → Report schreiben → Review",
         "tasks": [
-            {"id": "a1", "name": "Code scannen und Daten sammeln", "files": [], "verify": "", "depends_on": []},
-            {"id": "a2", "name": "Ergebnisse analysieren und Muster erkennen", "files": [], "verify": "test -f analysis/findings.json -o -f analysis/patterns.md && echo '✅ Analyse-Ergebnisse gespeichert' || echo '⚠️ Keine Analyse-Datei gefunden'", "depends_on": ["a1"]},
-            {"id": "a3", "name": "Analyse-Report schreiben", "files": [], "verify": "test -f analysis/report.md && echo '✅ Report geschrieben' || echo '⚠️ Kein Report gefunden'", "depends_on": ["a2"]},
-            {"id": "a4", "name": "Review: Report auf Vollständigkeit prüfen", "files": [], "kind": "review", "verify": "", "depends_on": ["a3"], "review_profile": "unit-test"},
+            {"id": "a1", "name": "Code scannen und Daten sammeln (Rohergebnis in analysis/raw.json)", "files": ["analysis/"], "verify": "test -s analysis/raw.json", "depends_on": []},
+            {"id": "a2", "name": "Ergebnisse analysieren und Muster erkennen", "files": ["analysis/"], "verify": "test -s analysis/findings.json -o -s analysis/patterns.md", "depends_on": ["a1"]},
+            {"id": "a3", "name": "Analyse-Report schreiben", "files": ["analysis/"], "verify": "test -s analysis/report.md", "depends_on": ["a2"]},
+            {"id": "a4", "name": "Review: Report auf Vollständigkeit prüfen", "files": ["analysis/"], "kind": "review", "verify": "test -s analysis/report.md", "depends_on": ["a3"], "review_profile": "unit-test"},
         ],
         "review_profile": "unit-test",
     },
@@ -266,7 +266,7 @@ BUILTIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "description": "Schneller Bug-Fix mit TDD: RED → GREEN",
         "tasks": [
             {"id": "f1", "name": "RED: Test schreiben der den Bug zeigt", "files": ["*_test.go", "*spec.ts", "*test.py", "*_test.py"],
-             "verify": "{{test_command}} && exit 1 || echo '✅ RED: Test failed as expected'", "depends_on": []},
+             "verify": "bash -c 'if {{test_command}} 2>/dev/null; then echo \"❌ RED FAILED — Tests passes unexpectedly\"; exit 1; else echo \"✅ RED: Test failed as expected\"; exit 0; fi'", "depends_on": []},
             {"id": "f2", "name": "GREEN: Bug fixen bis Test grün", "files": ["src/"],
              "verify": "{{test_command}} || exit 1", "depends_on": ["f1"]},
         ],
@@ -275,20 +275,20 @@ BUILTIN_TEMPLATES: dict[str, dict[str, Any]] = {
     "docs": {
         "description": "Dokumentation: Research → Outline → Write → Review",
         "tasks": [
-            {"id": "dc1", "name": "Research: Quellen und Informationen sammeln", "files": [], "verify": "", "depends_on": []},
-            {"id": "dc2", "name": "Outline: Struktur und Gliederung erstellen", "files": [], "verify": "test -f docs/outline.md && echo '✅ Outline erstellt' || echo '⚠️ Kein Outline'", "depends_on": ["dc1"]},
-            {"id": "dc3", "name": "Write: Inhalt schreiben", "files": ["docs/"], "verify": "test -f docs/content.md -o -f README.md && echo '✅ Content geschrieben' || echo '⚠️ Kein Content'", "depends_on": ["dc2"]},
-            {"id": "dc4", "name": "Review: Inhalt gegen Checkliste prüfen", "files": [], "kind": "review", "verify": "", "depends_on": ["dc3"]},
+            {"id": "dc1", "name": "Research: Quellen und Informationen sammeln (docs/sources.md)", "files": ["docs/sources.md"], "verify": "test -s docs/sources.md", "depends_on": []},
+            {"id": "dc2", "name": "Outline: Struktur und Gliederung erstellen", "files": ["docs/"], "verify": "test -s docs/outline.md", "depends_on": ["dc1"]},
+            {"id": "dc3", "name": "Write: Inhalt schreiben", "files": ["docs/"], "verify": "test -s docs/content.md -o -s README.md", "depends_on": ["dc2"]},
+            {"id": "dc4", "name": "Review: Inhalt gegen Checkliste prüfen", "files": ["docs/"], "kind": "review", "verify": "test -s docs/content.md -o -s README.md", "depends_on": ["dc3"]},
         ],
         "review_profile": "none",
     },
     "infrastructure": {
         "description": "Infrastruktur: Plan → Umsetzung → Test → Apply",
         "tasks": [
-            {"id": "i1", "name": "Plan: Änderungen dokumentieren", "files": [], "verify": "", "depends_on": []},
-            {"id": "i2", "name": "Umsetzung: Konfiguration anpassen", "files": ["/etc/", "nginx/", "docker/", "*.yaml", "*.toml", "*.conf"], "verify": "", "depends_on": ["i1"]},
+            {"id": "i1", "name": "Plan: Änderungen dokumentieren (docs/changes.md)", "files": ["docs/changes.md"], "verify": "test -s docs/changes.md", "depends_on": []},
+            {"id": "i2", "name": "Umsetzung: Konfiguration anpassen", "files": ["/etc/", "nginx/", "docker/", "*.yaml", "*.toml", "*.conf"], "verify": "test -n \"$(git status --porcelain)\"", "depends_on": ["i1"]},
             {"id": "i3", "name": "Test: Konfiguration prüfen + Dry-Run", "files": [], "verify": "{{test_command}}", "depends_on": ["i2"]},
-            {"id": "i4", "name": "Apply + Health-Check", "files": [], "verify": "systemctl is-active --quiet {{service}} && curl -sf {{verify_url}} && echo '✅ Service healthy' || echo '⚠️ Health-Check fehlgeschlagen'", "depends_on": ["i3"]},
+            {"id": "i4", "name": "Apply + Health-Check", "files": [], "verify": "systemctl is-active --quiet {{service}} && curl -sf {{verify_url}}", "depends_on": ["i3"]},
         ],
         "review_profile": "api-route",
     },
@@ -304,10 +304,10 @@ BUILTIN_TEMPLATES: dict[str, dict[str, Any]] = {
     "security": {
         "description": "Security-Audit: Scan → Findings → Fix → Re-Scan",
         "tasks": [
-            {"id": "s1", "name": "Scan: Sicherheitslücken identifizieren", "files": [], "verify": "", "depends_on": []},
-            {"id": "s2", "name": "Analyse: Findings priorisieren", "files": [], "verify": "test -f security/findings.md && echo '✅ Findings priorisiert' || echo '⚠️ Keine Findings-Datei'", "depends_on": ["s1"]},
-            {"id": "s3", "name": "Fix: Schwachstellen beheben", "files": ["src/"], "verify": "", "depends_on": ["s2"]},
-            {"id": "s4", "name": "Re-Scan: Nachkontrolle", "files": [], "kind": "review", "verify": "", "depends_on": ["s3"]},
+            {"id": "s1", "name": "Scan: Sicherheitslücken identifizieren (Rohdaten in security/raw.txt)", "files": ["security/"], "verify": "test -s security/raw.txt", "depends_on": []},
+            {"id": "s2", "name": "Analyse: Findings priorisieren", "files": ["security/"], "verify": "test -s security/findings.md", "depends_on": ["s1"]},
+            {"id": "s3", "name": "Fix: Schwachstellen beheben", "files": ["src/"], "verify": "test -n \"$(git status --porcelain)\"", "depends_on": ["s2"]},
+            {"id": "s4", "name": "Re-Scan: Nachkontrolle", "files": ["security/"], "kind": "review", "verify": "test -s security/findings.md", "depends_on": ["s3"]},
         ],
         "review_profile": "security",
     },
@@ -553,7 +553,10 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
             "id": "p0",
             "name": "Peer Review: Plan prüfen + Korrekturen einarbeiten",
             "files": [],
-            "verify": "echo '✅ Plan reviewed and accepted'",
+            # Bewusst KEIN verify: der Task produziert kein pruefbares Artefakt,
+            # 'echo' waere ein Schein-Check (Bughunt 2026-11-22, P2/B-1).
+            "kind": "review",
+            "verify": "",
             "depends_on": [],
         }
         result["tasks"].insert(0, p0_task)

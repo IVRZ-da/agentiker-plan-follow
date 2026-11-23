@@ -11,13 +11,18 @@ Checks:
 ⑤ review_profile — Ist das passende Profil gesetzt?
 ⑥ parallel_groups — Greifen parallele Tasks auf unterschiedliche Dateien zu?
 ⑦ verify-Cmd korrekt — Funktioniert der verify-Command wirklich?
-⑧ Template geprüft — Passt eines der Templates?
+   (implementiert: bash -n + Fehlschlagbarkeit; Befund P1-8 aus dem Bug-Hunt
+   2026-11-22 war, dass dieser Check nur im Docstring stand)
+⑧ Template geprüft — NICHT implementiert: „passt eines der Templates?" ist
+   nicht entscheidbar (jeder Plan ist ein Sonderfall). Die Nummer bleibt hier
+   nur stehen, damit die Zählung zum plan-peer-review-Skill passt.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import subprocess
 from typing import Any
 
 logger = logging.getLogger("plan_follow")
@@ -65,6 +70,15 @@ PEER_REVIEW_CHECKS: list[dict[str, Any]] = [
         "severity": CRITICAL,
         "description": "Prüft ob parallele Tasks auf verschiedene Dateien zugreifen.",
     },
+    {
+        "id": "verify_executable",
+        "name": "verify command executable",
+        "severity": IMPORTANT,
+        "description": (
+            "Prüft ob der verify-Command syntaktisch gültig ist (bash -n) und "
+            "überhaupt fehlschlagen kann ('|| echo', '|| true', '| cat', '; exit 0')."
+        ),
+    },
 ]
 
 VALID_PROFILES = {"none", "unit-test", "api-route", "ui-component", "security", "full"}
@@ -87,6 +101,15 @@ DANGEROUS_GREP_PATTERN = re.compile(
 
 # Masking errors pattern: || true
 OR_TRUE_PATTERN = re.compile(r"\|\|\s*true")
+
+# Ein verify, der strukturell nie fehlschlagen kann: '|| echo …', '|| true',
+# '| cat', '; exit 0'. Der schlimmste Fall ist das Template-Muster
+# 'test -f x && echo ok || echo "⚠️ fehlt"' — Exit 0 in beiden Zweigen
+# (Bughunt 2026-11-22, P1-8/B-1).
+ALWAYS_GREEN_PATTERN = re.compile(
+    r"\|\|\s*(?:echo|true|:)(?:\s|$)|\|\s*cat\b|;\s*exit\s+0\s*$",
+    re.IGNORECASE,
+)
 
 # Review-Tasks (p0 aus dem Template bzw. selbst angelegte Peer-Review-Tasks) sind
 # keine Code-Aufgaben: ihr "verify" ist per Definition ein Selbst-Check. Sie duerfen
@@ -321,6 +344,46 @@ def run_peer_review(plan: dict) -> list[dict[str, Any]]:
                 fix={"verify": verify},
             )
 
+    # ─── Check ⑦: verify wirklich ausfuehrbar ─────────────────────────────
+    # Stand bis 0.5.41 nur im Docstring (Bughunt 2026-11-22, P1-8): ein Plan mit
+    # kaputtem verify erzeugte 0 Findings. Geprueft wird NICHT die Ausfuehrung
+    # (der Plan ist noch nicht umgesetzt, verify MUSS rot sein), sondern ob der
+    # Befehl lauffaehig ist und ueberhaupt fehlschlagen kann.
+    for t in task_list:
+        tid = t.get("id", "")
+        if is_review_task(t):
+            continue
+        verify = (t.get("verify") or "").strip()
+        if not verify:
+            continue
+
+        if ALWAYS_GREEN_PATTERN.search(verify) and not re.search(r"&&\s*exit\s+1", verify):
+            # '&& exit 1 || echo …' ist die RED-Test-Form: der Fehlschlag ist
+            # gewollt, der Befehl kann sehr wohl rot werden. Kein Schein-Check.
+            _add(
+                "verify_executable", IMPORTANT,
+                f"Task '{tid}' ('{t.get('name', '')}') verify kann nie fehlschlagen "
+                f"('|| echo' / '|| true' / '| cat' / '; exit 0') — der Exit-Code ist "
+                f"in jedem Zweig 0. Nutze 'test -s <datei>' ohne Fallback.",
+                task_id=tid,
+            )
+
+        try:
+            proc = subprocess.run(
+                ["bash", "-n", "-c", verify], capture_output=True, text=True, timeout=5
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.debug("verify-Syntaxcheck fuer '%s' nicht moeglich: %s", tid, exc)
+            continue
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip().splitlines()
+            _add(
+                "verify_executable", IMPORTANT,
+                f"Task '{tid}' ('{t.get('name', '')}') verify ist syntaktisch kaputt "
+                f"(bash -n): {err[-1] if err else 'unbekannter Fehler'}",
+                task_id=tid,
+            )
+
     # ─── Check ③: files declarations ──────────────────────────────────────
     for t in task_list:
         tid = t.get("id", "")
@@ -337,30 +400,38 @@ def run_peer_review(plan: dict) -> list[dict[str, Any]]:
             )
 
     # ─── Check ④: ordering ─────────────────────────────────────────────────
-    # Check if a parallel group contains tasks that depend on a task
-    # that appears AFTER the group in the task list.
+    # Eine Abhaengigkeit ausserhalb der Gruppe ist nur dann ein Fehler, wenn
+    # sie in der Task-Liste NICHT vor dem Gruppeneintritt steht. Bis 0.5.41
+    # wurde jede solche Abhaengigkeit als ``critical`` gemeldet — der Normalfall
+    # "Setup-Task T0 -> g1{T1,T2}" wurde damit abgelehnt, und die echte
+    # Fehlstellung (Gruppe vor ihrem Prerequisite) erzeugte dasselbe Finding,
+    # weil die Position nie geprueft wurde (Bughunt 2026-11-22, P1-7).
     parallel_groups = plan.get("parallel_groups", {}) or {}
     if parallel_groups:
-        # Build list of task IDs in the group
-        all_group_tasks = set()
-        for gid, gdata in parallel_groups.items():
-            if isinstance(gdata, dict):
-                for gtid in gdata.get("tasks", []):
-                    all_group_tasks.add(gtid)
+        position = {t.get("id", ""): i for i, t in enumerate(task_list)}
 
-        # Check if any group task depends on a task not in any group
-        for t in task_list:
-            tid = t.get("id", "")
-            if tid in all_group_tasks:
-                deps = t.get("depends_on", []) or []
-                for dep in deps:
-                    if dep not in all_group_tasks and dep in task_ids:
-                        # The prerequisite is outside the group — check it's before
+        for gid, gdata in parallel_groups.items():
+            if not isinstance(gdata, dict):
+                continue
+            members = [m for m in gdata.get("tasks", []) if m in position]
+            if not members:
+                continue
+            group_start = min(position[m] for m in members)
+            member_set = set(members)
+
+            for tid in members:
+                for dep in task_list[position[tid]].get("depends_on", []) or []:
+                    if dep in member_set:
+                        continue  # gleiche Gruppe: parallel oder intern geordnet
+                    dep_pos = position.get(dep)
+                    if dep_pos is None:
+                        continue  # Check ① meldet unbekannte Abhaengigkeiten
+                    if dep_pos >= group_start:
                         _add(
                             "ordering", CRITICAL,
-                            f"Task '{tid}' in parallel group depends on '{dep}', "
-                            f"but '{dep}' is outside the group. Ensure '{dep}' "
-                            f"runs before the parallel group.",
+                            f"Task '{tid}' (parallel group '{gid}') depends on "
+                            f"'{dep}', but '{dep}' is not scheduled before the group. "
+                            f"Move '{dep}' above the group's first task.",
                             task_id=tid,
                         )
 

@@ -250,3 +250,78 @@ class TestWarningsWithoutErrors:
             result = validate_plan()
         assert result["status"] == "valid"
         assert "warnings" in result
+
+
+class TestVerifyMissingWarning:
+    """Tasks ohne verify werden benannt, nicht stillschweigend durchgewunken.
+
+    Bughunt 2026-11-22 (P2/B-10): auto_verify meldete "skipped" und der Task galt
+    als geprueft.
+    """
+
+    def test_missing_verify_is_a_warning(self):
+        plan = _make_plan()
+        plan["tasks"]["T001"]["verify"] = ""
+        with patch("plan_follow.tools.validation._get_active_plan", return_value=plan):
+            result = validate_plan()
+        warnings = " ".join(result.get("warnings", []))
+        assert "T001" in warnings and "verify" in warnings.lower(), result
+
+    def test_review_task_is_exempt(self):
+        plan = _make_plan()
+        plan["tasks"]["T001"]["verify"] = ""
+        plan["tasks"]["T001"]["kind"] = "review"
+        with patch("plan_follow.tools.validation._get_active_plan", return_value=plan):
+            result = validate_plan()
+        warnings = " ".join(result.get("warnings", []))
+        assert "T001" not in warnings, result
+
+
+class TestCycleAndOrphanDetection:
+    """Zyklen duerfen nicht persistiert werden, Orphans muessen auffallen.
+
+    Bughunt 2026-11-22 (P2/B-13 + B-19): der Orphan-Check las ``in_degree``
+    NACH dem Kahn-Lauf (alle Knoten 0) und war damit immer leer; create_plan
+    speicherte Abhaengigkeitszyklen und lieferte einen unvollendbaren Plan.
+    """
+
+    def test_create_plan_refuses_cycle(self):
+        import pytest
+        from plan_follow import plan_core
+
+        with pytest.raises(ValueError, match="Abhaengigkeitszyklus"):
+            plan_core.create_plan(
+                "zyklus",
+                [
+                    {"id": "c1", "name": "1", "depends_on": ["c2"]},
+                    {"id": "c2", "name": "2", "depends_on": ["c1"]},
+                ],
+                plan_id_override="cycle-probe",
+            )
+
+    def test_validate_reports_cycle(self):
+        plan = _make_plan()
+        plan["tasks"]["T001"]["depends_on"] = ["T002"]
+        with patch("plan_follow.tools.validation._get_active_plan", return_value=plan):
+            result = validate_plan()
+        assert result["status"] == "invalid"
+        assert any("Circular" in e for e in result["errors"]), result
+
+    def test_orphan_detection_is_not_dead_code(self):
+        """Ein Task ausserhalb jedes Wurzelbaums wird als Orphan gemeldet."""
+        from plan_follow.tools.validation import validate_plan as vp
+
+        plan = {
+            "plan_id": "orphan", "goal": "x",
+            "tasks": {
+                "root": {"depends_on": [], "verify": "test -s a", "status": "pending"},
+                "child": {"depends_on": ["root"], "verify": "test -s b", "status": "pending"},
+                # verweist auf einen Task, der selbst im Zyklus haengt
+                "loop1": {"depends_on": ["loop2"], "verify": "test -s c", "status": "pending"},
+                "loop2": {"depends_on": ["loop1"], "verify": "test -s d", "status": "pending"},
+            },
+        }
+        with patch("plan_follow.tools.validation._get_active_plan", return_value=plan):
+            result = vp()
+        warnings = " ".join(result.get("warnings", []))
+        assert "loop1" in warnings or "loop2" in warnings, result
