@@ -239,3 +239,51 @@ class TestTTSMarkerFormat:
                 tts_count = result.count("[TTS:")
                 assert tts_count >= 1, \
                     f"Expected at least 1 TTS marker, found {tts_count} in: {result[:500]}"
+
+
+class TestWatermarkPerPlan:
+    """commit_watermark darf keine Events FREMDER Plaene loeschen (F8/P2)."""
+
+    def test_commit_does_not_delete_other_plans_events(self):
+        from plan_follow.tools import tts_queue
+
+        b = tts_queue.enqueue("plan_created", "plan-B", message="Plan B erstellt")
+        a1 = tts_queue.enqueue("task_completed", "plan-A", task_id="A1")
+        a2 = tts_queue.enqueue("task_completed", "plan-A", task_id="A2")
+        assert b < a1 < a2
+
+        tts_queue.commit_watermark(a2, "plan-A")
+
+        pending_b = tts_queue.read_events("plan-B")
+        assert [e["seq"] for e in pending_b] == [b], (
+            "Event von Plan B wurde von A's Watermark geloescht"
+        )
+        assert tts_queue.read_events("plan-A") == [], "eigene Events sind angesagt"
+
+    def test_watermarks_are_independent(self):
+        from plan_follow.tools import tts_queue
+
+        s1 = tts_queue.enqueue("task_completed", "plan-X", task_id="X1")
+        tts_queue.commit_watermark(s1, "plan-X")
+
+        s2 = tts_queue.enqueue("task_completed", "plan-Y", task_id="Y1")
+        assert [e["seq"] for e in tts_queue.read_events("plan-Y")] == [s2]
+
+    def test_legacy_int_watermark_does_not_block(self):
+        """Altformat (eine Zahl) darf neue Plaene nicht stumm schalten."""
+        import json
+
+        from plan_follow.tools import tts_queue
+
+        path = tts_queue.queue_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "seq": 9, "last_seq": 9,
+            "events": [{"seq": 9, "plan_id": "plan-Z", "kind": "task_completed"}],
+            "emitted": {},
+        }), encoding="utf-8")
+
+        events = tts_queue.read_events("plan-Z")
+        assert [e["seq"] for e in events] == [9], (
+            "ein globaler Alt-Watermark darf die Ansage nicht verschlucken"
+        )

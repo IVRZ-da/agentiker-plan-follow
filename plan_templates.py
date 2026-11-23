@@ -15,7 +15,6 @@ from __future__ import annotations
 import copy
 import logging
 import os
-from pathlib import Path
 from typing import Any, Optional
 
 try:  # PyYAML ist optional — User-Templates werden sonst uebersprungen
@@ -25,11 +24,13 @@ except ImportError:  # pragma: no cover
 
 from ._fmt import fmt_err, fmt_ok, fmt_table
 from .tools.paths import assert_writable
+from .tools.resolver import resolve_templates_dir
 
 logger = logging.getLogger("plan_follow")
 
-_TEMPLATES_ROOT = os.environ.get("PLAN_FOLLOW_PLANS_DIR")
-TEMPLATES_DIR = (Path(_TEMPLATES_ROOT) if _TEMPLATES_ROOT else Path.home() / ".hermes" / "plans") / "templates"
+# Pfad kommt aus dem Resolver (PLAN_FOLLOW_TEMPLATES_DIR → plan_core.TEMPLATES_DIR
+# → PLANS_DIR/templates), nicht aus einer eigenen ENV-Auswertung.
+TEMPLATES_DIR = resolve_templates_dir()
 
 # ─── Built-in Templates ───────────────────────────────────────────────────────
 
@@ -95,7 +96,6 @@ def detect_project_markers(base: str = "", *, fallback_cwd: bool = False, depth:
     ``depth`` prueft zusaetzlich direkte Unterordner (Monorepo ``backend/pyproject.toml``).
     """
     import glob
-    import os
 
     if not base:
         if not fallback_cwd:
@@ -132,7 +132,6 @@ def _auto_detect_project_defaults(repo: str = "") -> dict[str, str]:
     Checks for project marker files in the repo directory (or CWD).
     Returns a dict with test_command, lint_command, build_command, etc.
     """
-    import os
 
     base = os.path.expanduser(repo) if repo else os.getcwd()
 

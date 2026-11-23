@@ -38,6 +38,9 @@ class PlanState:
         self.session_id: Optional[str] = None
         self.tool_metrics: dict[str, Any] = {}
         self.drift_warnings: list[str] = []
+        # (Session:Task), dem die Warnungen gehoeren. None = Altbestand/Tests
+        # ohne Scope, dann bleibt die Liste ungefiltert lesbar.
+        self.drift_warnings_scope: Optional[str] = None
 
     # ─── intern ────────────────────────────────────────────────────────────────
     def _slot(self) -> dict[str, Any]:

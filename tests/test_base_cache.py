@@ -160,8 +160,13 @@ class TestLegacyAliase:
 
 
 class TestKaputteDateiImCache:
-    def test_signatur_geaendert_und_datei_unlesbar_leert_cache(self, base_mod):
-        """Signatur abweichend, ``_load_plan`` liefert None (kaputtes JSON) → Cache weg."""
+    def test_signatur_geaendert_und_datei_kaputt_behaelt_cache(self, base_mod):
+        """Kaputtes JSON → Cache-Stand bleibt, Schaden wird gemeldet.
+
+        Bis 0.5.42 leerte dieser Fall den Cache; der naechste ``_get_active_plan``
+        las dann irgendeinen anderen Plan von der Platte — stiller Planwechsel
+        (Bughunt 2026-11-22, P2/B-17).
+        """
         _write_plan(base_mod, "p1", "alt")
         sig = base_mod._plan_disk_signature("p1")
         base_mod.STATE.active_plan = {"plan_id": "p1", "goal": "alt"}
@@ -169,6 +174,21 @@ class TestKaputteDateiImCache:
         base_mod.STATE.active_plan_sig = sig
 
         base_mod._plan_path("p1").write_text("{kaputt", encoding="utf-8")
+
+        plan = base_mod._get_active_plan()
+        assert plan is not None, "Cache-Stand darf nicht verworfen werden"
+        assert plan["plan_id"] == "p1"
+        assert base_mod.plan_corrupt_info()["plan_id"] == "p1"
+
+    def test_verschwundene_datei_leert_cache(self, base_mod):
+        """Eine GELOESCHTE Datei bleibt ein Grund fuer den Cache-Reset."""
+        _write_plan(base_mod, "p1", "alt")
+        sig = base_mod._plan_disk_signature("p1")
+        base_mod.STATE.active_plan = {"plan_id": "p1", "goal": "alt"}
+        base_mod.STATE.active_plan_id = "p1"
+        base_mod.STATE.active_plan_sig = sig
+
+        base_mod._plan_path("p1").unlink()
 
         assert base_mod._get_active_plan() is None
         assert base_mod.STATE.active_plan is None

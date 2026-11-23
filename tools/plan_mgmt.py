@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -100,6 +101,25 @@ def delete_plan(plan_id: str) -> dict:
     assert_writable(path)
     path.unlink()
 
+    # Sicherungsdateien mitloeschen: bis 0.5.42 blieben die Konfliktkopie und
+    # das .bak liegen und der "geloeschte" Plan tauchte weiter in plan_list auf
+    # (Bughunt 2026-11-22, P2/B-18).
+    removed_extras: list[str] = []
+    for pattern in (f"{glob.escape(plan_id)}.conflict-*.json",):
+        for extra in sorted(path.parent.glob(pattern)):
+            try:
+                extra.unlink()
+                removed_extras.append(extra.name)
+            except OSError as exc:
+                logger.warning("Konfliktkopie %s nicht loeschbar: %s", extra.name, exc)
+    bak = path.with_suffix(path.suffix + ".bak")
+    if bak.exists():
+        try:
+            bak.unlink()
+            removed_extras.append(bak.name)
+        except OSError as exc:
+            logger.warning("Backup %s nicht loeschbar: %s", bak.name, exc)
+
     # Clear index if deleted plan was the active one
     if was_active:
         try:
@@ -115,7 +135,12 @@ def delete_plan(plan_id: str) -> dict:
     except Exception as exc:
         logger.warning("Session-Deregistrierung fehlgeschlagen: %s", exc)
 
-    return {"status": "deleted", "plan_id": plan_id, "message": f"Plan '{plan_id}' deleted."}
+    return {
+        "status": "deleted",
+        "plan_id": plan_id,
+        "message": f"Plan '{plan_id}' deleted.",
+        "removed_backups": removed_extras,
+    }
 
 
 def select_plan(plan_id: str) -> dict:

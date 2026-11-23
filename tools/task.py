@@ -26,6 +26,7 @@ from .coordination import (
     _auto_unlock_task_files,
     _save_plan_state_to_honcho,
 )
+from .naming import plan_id_from_goal
 from .state import STATE
 from .status import _format_progress
 
@@ -109,7 +110,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
     if plan_id_override:
         plan_id = plan_id_override
     else:
-        plan_id = f"{now[:10]}-{goal.lower().replace(' ', '-')[:40]}"
+        plan_id = plan_id_from_goal(now[:10], goal)
 
     tasks_dict = {}
     for t in tasks:
@@ -824,13 +825,21 @@ def plan_create_tool(args: dict, **kwargs) -> str:
             # Auto-Fixes uebernehmen: die korrigierten Tasks werden persistiert.
             tasks = list(updated.get("tasks", {}).values()) or tasks
             # Zaehlen, wie viele Findings wirklich einen anwendbaren Fix hatten —
-            # sonst behauptet die Response "auto-fixes applied", obwohl alles offen blieb.
-            applied_fixes = sum(
-                1
-                for f in findings
-                if f.get("task_id")
-                and any(k in plan_peer_review.APPLYABLE_FIX_KEYS for k in (f.get("fix") or {}))
-            )
+            # und ob der Fix den Task tatsaechlich VERAENDERT hat. Ein Fix wie
+            # {"depends_on": []} auf einen Task, der schon [] hat, ist keine
+            # Anwendung; bis 0.5.42 zaehlte er trotzdem mit und die Response
+            # behauptete "N auto-fixes angewendet" (Bughunt 2026-11-22, P3-18).
+            applied_fixes = 0
+            for f in findings:
+                tid = f.get("task_id")
+                fix = f.get("fix") or {}
+                keys = [k for k in fix if k in plan_peer_review.APPLYABLE_FIX_KEYS]
+                if not tid or not keys:
+                    continue
+                before = draft["tasks"].get(tid) or {}
+                after = updated.get("tasks", {}).get(tid) or {}
+                if any(before.get(k) != after.get(k) for k in keys):
+                    applied_fixes += 1
     except Exception as e:
         # Sichtbar machen statt verschlucken (Bughunt 2026-11-22, P2/B-5): der
         # Plan wurde erstellt, aber ohne Peer-Review. Bis 0.5.41 sah die Antwort
@@ -935,17 +944,17 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
         # hier selbst {"status": "passed"} und schloss ab — das Gate blockierte
         # nur noch den Fall "Review lief und fiel durch", und die Plan-Datei
         # behauptete danach ein Review, das nie stattfand.
-        return fmt_ok({
-            "error": "Review not passed — task cannot be completed.",
-            "task_id": task_id,
-            "review_required": True,
-            "review_state": review_state,
-            "suggestion": (
-                "Führe plan_review(task_id) aus um den Review zu starten, dann "
-                "plan_review_save_result(status='passed'). "
-                "Mit skip_review=true in plan_complete() überspringen (nicht empfohlen)."
-            ),
-        })
+        # Als FEHLER melden (P3-16): eine gruene Success-Box mit dem Feld
+        # "error" liest sich wie ein Erfolg.
+        return fmt_err(
+            "Review not passed — task cannot be completed.\n"
+            f"task_id: {task_id}\n"
+            f"review_state: {review_state}\n"
+            "Suggestion: Führe plan_review(task_id) aus um den Review zu starten, dann "
+            "plan_review_save_result(status='passed'). "
+            "Mit skip_review=true in plan_complete() überspringen (nicht empfohlen).",
+            title="⛔ Review verweigert",
+        )
 
     # Auto-Verify: execute the verify command
     if auto_verify:
@@ -977,16 +986,20 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
             from .review import invalidate_review_result
 
             review_dropped = invalidate_review_result(task_id)
-            return fmt_ok({
-                "error": "Auto-verify failed — task not completed.",
-                "task_id": task_id,
-                "verify_result": verify_result,
-                "retries": retry_count,
-                "review_invalidated": review_dropped,
-                "suggestion": "Fix das Problem und versuche plan_complete(task_id, auto_verify=true) erneut."
+            stdout_tail = (verify_result.get("stdout") or "").strip().splitlines()
+            tail = "\n".join(stdout_tail[-12:])
+            return fmt_err(
+                "Auto-verify failed — task not completed.\n"
+                f"task_id: {task_id}  exit_code: {verify_result.get('exit_code')}  "
+                f"retries: {retry_count}\n"
+                f"review_invalidated: {review_dropped}\n"
+                "Suggestion: Fix das Problem und versuche "
+                "plan_complete(task_id, auto_verify=true) erneut."
                 + (" Das Review-Ergebnis wurde verworfen — nach dem Fix erneut reviewen."
-                   if review_dropped else ""),
-            })
+                   if review_dropped else "")
+                + (f"\n\n{tail}" if tail else ""),
+                title="⛔ Verify rot",
+            )
     else:
         verify_result = {"status": "skipped", "message": "auto_verify nicht aktiviert"}
 

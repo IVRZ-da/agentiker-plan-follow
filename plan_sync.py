@@ -268,7 +268,7 @@ def import_from_markdown(markdown: str) -> Optional[dict]:
         return None
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-    plan_id = f"{now[:10]}-{goal.lower().replace(' ', '-')[:40]}" if goal else f"{now[:10]}-imported"
+    plan_id = plan_id_from_goal(now[:10], goal) if goal else f"{now[:10]}-imported"
 
     return {
         "plan_id": plan_id,
@@ -283,6 +283,7 @@ def import_from_markdown(markdown: str) -> Optional[dict]:
 
 from . import plan_core  # noqa: E402
 from ._fmt import fmt_err, fmt_ok  # noqa: E402
+from .tools.naming import plan_id_from_goal  # noqa: E402
 
 
 def plan_sync_tool(args: dict, **kwargs) -> str:

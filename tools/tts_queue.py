@@ -79,7 +79,37 @@ def _locked():
 
 
 def _empty_state() -> dict:
-    return {"seq": 0, "events": [], "last_seq": 0, "emitted": {}}
+    return {"seq": 0, "events": [], "last_seq": {}, "emitted": {}}
+
+
+def _normalize_watermarks(value) -> dict:
+    """``last_seq`` als Pro-Plan-Map.
+
+    Altformat war eine einzelne Zahl — ein Watermark fuer ALLE Plaene. Sie wird
+    bewusst NICHT uebernommen: sie sagt nur „irgendwann wurde bis seq N
+    angesagt" und wuerde nach dem Upgrade jedem neuen Plan die Ansage
+    blockieren. Folge: die in der Datei stehenden Events (max. 200, real 0-2)
+    werden einmalig erneut angesagt (Bughunt 2026-11-22, P2/F8).
+    """
+    if isinstance(value, dict):
+        out: dict[str, int] = {}
+        for k, v in value.items():
+            try:
+                out[str(k)] = int(v or 0)
+            except (TypeError, ValueError):
+                continue
+        return out
+    return {}
+
+
+def _watermark_for(state: dict, plan_id: str) -> int:
+    marks = state.get("last_seq") or {}
+    if not isinstance(marks, dict):
+        marks = _normalize_watermarks(marks)
+    try:
+        return int(marks.get(plan_id, 0) or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _read_unlocked() -> dict:
@@ -100,7 +130,7 @@ def _read_unlocked() -> dict:
     state = _empty_state()
     state.update(
         seq=int(data.get("seq") or 0),
-        last_seq=int(data.get("last_seq") or 0),
+        last_seq=_normalize_watermarks(data.get("last_seq")),
         events=[e for e in data.get("events") or [] if isinstance(e, dict)],
         emitted=dict(data.get("emitted") or {}),
     )
@@ -168,7 +198,7 @@ def read_state() -> dict:
 def read_events(plan_id: str, session_id: str = "", since_seq: int = 0) -> list[dict]:
     """Events fuer diesen Plan seit ``since_seq`` — rein lesend."""
     state = _read_unlocked()
-    floor = max(since_seq, state["last_seq"])
+    floor = max(since_seq, _watermark_for(state, plan_id))
     result = []
     for event in state["events"]:
         if int(event.get("seq") or 0) <= floor:
@@ -182,16 +212,30 @@ def read_events(plan_id: str, session_id: str = "", since_seq: int = 0) -> list[
     return result
 
 
-def commit_watermark(seq: int) -> None:
-    """Water mark setzen — ausschliesslich aus Observer-Hooks aufrufen."""
+def commit_watermark(seq: int, plan_id: str = "") -> None:
+    """Water mark setzen — ausschliesslich aus Observer-Hooks aufrufen.
+
+    Der Watermark gilt PRO PLAN (Bughunt 2026-11-22, P2/F8): bis 0.5.42 war er
+    global, und ``commit_watermark(3)`` loeschte die Events von Plan B mit, die
+    eine andere Session noch nicht gehoert hatte. Ohne ``plan_id`` wird der
+    globale Altbestands-Schluessel ``*`` gesetzt (Kompatibilitaet).
+    """
     if seq <= 0:
         return
+    key = plan_id or "*"
     with _locked():
         state = _read_unlocked()
-        if seq > state["last_seq"]:
-            state["last_seq"] = seq
-            # Angesagte Events duerfen weg (die Datei bleibt klein)
-            state["events"] = [e for e in state["events"] if int(e.get("seq") or 0) > seq]
+        marks = state["last_seq"]
+        if seq > int(marks.get(key, 0) or 0):
+            marks[key] = seq
+            state["last_seq"] = marks
+            # Angesagte Events duerfen weg (die Datei bleibt klein) — aber nur
+            # die des eigenen Plans. Ein Watermark ohne plan_id (`*`) laesst
+            # fremde Events stehen.
+            state["events"] = [
+                e for e in state["events"]
+                if not (int(e.get("seq") or 0) <= seq and e.get("plan_id") == plan_id)
+            ]
             _write_unlocked(state)
 
 

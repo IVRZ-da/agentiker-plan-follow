@@ -764,3 +764,36 @@ class TestVerifyExecutableCheck:
         from plan_follow.plan_peer_review import PEER_REVIEW_CHECKS
 
         assert any(c["id"] == "verify_executable" for c in PEER_REVIEW_CHECKS)
+
+
+class TestAppliedFixesCounting:
+    """Ein Fix, der nichts aendert, ist keine Anwendung (P3-18)."""
+
+    def test_noop_fix_is_not_counted(self, monkeypatch, tmp_path):
+        from plan_follow import plan_peer_review
+        from plan_follow.tools import task as task_mod
+
+        calls = {"n": 0}
+
+        def fake_review(plan):
+            calls["n"] += 1
+            if calls["n"] > 1:  # nach dem Auto-Fix ist alles sauber
+                return []
+            return [{
+                "severity": "important", "check": "noop", "task_id": "t1",
+                "description": "Fix ohne Wirkung",
+                # t1 hat bereits depends_on=[] -> keine Aenderung
+                "fix": {"depends_on": []},
+            }]
+
+        monkeypatch.setattr(plan_peer_review, "run_peer_review", fake_review)
+
+        out = task_mod.create_plan(
+            "Noop-Fix", [{"id": "t1", "name": "T1", "verify": "true",
+                          "depends_on": []}],
+        )
+        text = str(out)
+        assert "1 auto-fixes angewendet" not in text, (
+            f"Fix ohne Wirkung wurde als angewandt gezaehlt: {text[:400]}"
+        )
+        assert "0 auto-fixes angewendet" in text or "auto-fixes" not in text, text[:400]

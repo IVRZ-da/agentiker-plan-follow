@@ -108,16 +108,15 @@ def mock_plan_core():
 
 
 @pytest.fixture(autouse=True)
-def _patch_get_core(request, mock_plan_core):
-    """Replace mcp._get_core() with a mock for every test in this module."""
-    original = mcp._get_core
+def _patch_get_core(monkeypatch, mock_plan_core):
+    """Replace mcp._get_core() with a mock for every test in this module.
 
-    def fake_get_core():
-        return mock_plan_core
-
-    mcp._get_core = fake_get_core
-    yield
-    mcp._get_core = original
+    Ueber ``monkeypatch`` statt direkter Zuweisung: eine harte Zuweisung
+    restauriert in falscher Reihenfolge, wenn der Test selbst ``_get_core``
+    patcht — dann bleibt der Mock fuer die nachfolgende Testdatei stehen
+    (Bughunt 2026-11-22, Testleck).
+    """
+    monkeypatch.setattr(mcp, "_get_core", lambda: mock_plan_core)
 
 
 @pytest.fixture
@@ -497,12 +496,16 @@ class TestRunFunctions:
         assert content["success"] is True
 
     def test_run_stdio_call_unknown_tool(self):
-        """run_stdio returns an error for unknown tools."""
+        """run_stdio antwortet auf unbekannte Tools mit einem JSON-RPC-Fehler.
+
+        Seit 0.5.43 nach Spec (Bughunt 2026-11-22, P2-6): Fehler gehoeren ins
+        ``error``-Feld, nicht als Erfolgs-Content mit ``success: false``.
+        """
         import io
 
         stdin = io.StringIO(
             json.dumps({
-                "method": "call_tool",
+                "method": "tools/call",
                 "id": 4,
                 "params": {"name": "unknown_tool", "arguments": {}},
             })
@@ -513,12 +516,26 @@ class TestRunFunctions:
             mcp.run_stdio()
         output = stdout.getvalue()
         response = json.loads(output.strip())
-        content = json.loads(response["result"]["content"][0]["text"])
-        assert content["success"] is False
-        assert "Unknown tool" in content["error"]
+        assert response["jsonrpc"] == "2.0"
+        assert response["error"]["code"] == -32602
+        assert "Unknown tool" in response["error"]["message"]
+
+    def test_run_stdio_legacy_method_names_still_work(self):
+        """Die alten Namen list_tools/call_tool bleiben als Alias bedienbar."""
+        import io
+
+        stdin = io.StringIO(
+            json.dumps({"method": "list_tools", "id": 9}) + "\n"
+        )
+        stdout = io.StringIO()
+        with patch.object(sys, "stdin", stdin), patch.object(sys, "stdout", stdout):
+            mcp.run_stdio()
+        response = json.loads(stdout.getvalue().strip())
+        assert response["jsonrpc"] == "2.0"
+        assert response["result"]["tools"], "Alias lieferte keine Tool-Liste"
 
     def test_run_stdio_unknown_method(self):
-        """run_stdio returns empty result for unknown methods."""
+        """run_stdio antwortet auf unbekannte Methoden mit -32601."""
         import io
 
         stdin = io.StringIO(
@@ -530,7 +547,10 @@ class TestRunFunctions:
         output = stdout.getvalue()
         response = json.loads(output.strip())
         assert response["id"] == 5
-        assert response["result"] == {}
+        assert response["error"]["code"] == -32601, (
+            "unbekannte Methoden muessen einen JSON-RPC-Fehler liefern, "
+            "kein leeres result"
+        )
 
     def test_run_stdio_bad_json_skips(self):
         """run_stdio skips lines that are not valid JSON."""
@@ -898,3 +918,107 @@ def test_summarize_mixed():
                            "p2": {"status": "completed", "name":"T2"}})
     assert r is not None
     assert r.get("pending", 0) >= 1
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# MCP-Protokoll-Konformität (Bughunt 2026-11-22, P2-6/P2-7/P3-4)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestProtocolConformance:
+    """Spec-Namen, jsonrpc-Feld, eine Tool-Liste, Version aus VERSION."""
+
+    def test_tools_list_uses_spec_method_name(self):
+        r = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert r["jsonrpc"] == "2.0"
+        assert r["id"] == 1
+        names = {t["name"] for t in r["result"]["tools"]}
+        assert names == set(mcp._TOOL_HANDLERS), (
+            "Tool-Liste und Handler-Map muessen deckungsgleich sein — sonst "
+            "listet der Server Tools, die er nicht bedient (oder umgekehrt)"
+        )
+        assert len(names) == 5
+
+    def test_legacy_list_tools_alias(self):
+        r = mcp.handle_request({"method": "list_tools", "id": 2})
+        assert r["result"]["tools"], "Alias list_tools lieferte keine Tools"
+
+    def test_initialize_reports_real_plugin_version(self):
+        from pathlib import Path
+
+        expected = (Path(mcp.__file__).parent / "VERSION").read_text(encoding="utf-8").strip()
+        r = mcp.handle_request({"method": "initialize", "id": 3})
+        info = r["result"]["serverInfo"]
+        assert info["version"] == expected, "Version darf nicht hartkodiert sein"
+        assert info["name"] == "plan-follow-mcp"
+        assert r["result"]["capabilities"]["tools"] == {}
+
+    def test_both_transports_share_one_tool_list(self):
+        """stdio und HTTP muessen dieselbe Quelle nutzen."""
+        via_protocol = mcp.handle_request({"method": "tools/list", "id": 9})["result"]["tools"]
+        assert via_protocol == mcp.tool_definitions()
+        # Die HTTP-Klasse dispatchert durch dieselbe Funktion.
+        assert "handle_request" in mcp._handler_class().do_POST.__code__.co_names
+
+    def test_set_plan_status_works_in_named_plan(self, monkeypatch):
+        """P2-7: complete_task lief bis 0.5.42 immer im AKTIVEN Plan."""
+
+        class FakePC:
+            def __init__(self):
+                self.activated = []
+                self.completed = []
+                self.active = {"plan_id": "A", "tasks": {"t1": {"status": "pending"}}}
+                self.plans = {
+                    "A": {"plan_id": "A", "tasks": {"t1": {"status": "pending"}}},
+                    "B": {"plan_id": "B", "tasks": {"t1": {"status": "pending"}}},
+                }
+
+            def _get_active_plan(self):
+                return self.active
+
+            def _load_plan(self, pid):
+                return self.plans.get(pid)
+
+            def set_active_plan(self, pid):
+                self.activated.append(pid)
+                self.active = self.plans[pid]
+                return True
+
+            def complete_task(self, tid):
+                self.completed.append((self.active["plan_id"], tid))
+                return f"completed {tid}"
+
+            def _save_plan(self, plan):
+                self.plans[plan["plan_id"]] = plan
+
+        fake = FakePC()
+        monkeypatch.setattr(mcp, "_get_core", lambda: fake)
+
+        out = json.loads(mcp.set_plan_status("t1", "completed", plan_id="B"))
+
+        assert out["success"] is True
+        assert out["plan_id"] == "B"
+        assert fake.activated == ["B"], "genannter Plan muss aktiviert werden"
+        assert fake.completed == [("B", "t1")], "Task muss im genannten Plan vollendet werden"
+
+    def test_set_plan_status_without_plan_id_uses_active(self, monkeypatch):
+        class FakePC:
+            def __init__(self):
+                self.completed = []
+                self.active = {"plan_id": "A", "tasks": {"t1": {"status": "pending"}}}
+
+            def _get_active_plan(self):
+                return self.active
+
+            def _load_plan(self, pid):
+                return None
+
+            def complete_task(self, tid):
+                self.completed.append((self.active["plan_id"], tid))
+                return "ok"
+
+        fake = FakePC()
+        monkeypatch.setattr(mcp, "_get_core", lambda: fake)
+        out = json.loads(mcp.set_plan_status("t1", "completed"))
+        assert out["success"] is True
+        assert fake.completed == [("A", "t1")]

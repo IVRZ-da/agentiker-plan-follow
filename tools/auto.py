@@ -163,28 +163,69 @@ def auto_advance(plan: dict, completed_task_id: str) -> dict[str, Any]:
 # ─── Auto-Verify & Auto-Commit ─────────────────────────────────────────────────
 
 
+def _kill_process_group(proc) -> None:
+    """Toetet die ganze Prozessgruppe eines verify-Laufs.
+
+    ``subprocess.run(timeout=...)`` killt nur den direkten ``bash``; Kinder
+    (pytest, npm, sleep) laufen weiter, halten Ports und Pipes offen und
+    blockieren den naechsten Lauf (Bughunt 2026-11-22, P3-2).
+    """
+    import os
+    import signal
+
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001 — best effort
+            pass
+
+
 def auto_verify_task(verify_cmd: str, timeout: int = 120) -> dict:
-    """Run a verify command as a subprocess and return results."""
+    """Run a verify command as a subprocess and return results.
+
+    Der Befehl laeuft in einer EIGENEN Prozessgruppe (``start_new_session``),
+    damit ein Timeout wirklich alle Kinder erwischt.
+    """
     if not verify_cmd or not verify_cmd.strip():
         return {"status": "skipped", "message": "No verify command configured."}
 
     import subprocess
     try:
-        result = subprocess.run(
-            ["bash", "-c", verify_cmd], capture_output=True, text=True, timeout=timeout,
+        proc = subprocess.Popen(
+            ["bash", "-c", verify_cmd],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True,
         )
-        std_out = result.stdout[-1000:] if result.stdout else ""
-        std_err = result.stderr[-1000:] if result.stderr else ""
-        return {
-            "status": "passed" if result.returncode == 0 else "failed",
-            "exit_code": result.returncode,
-            "stdout": std_out,
-            "stderr": std_err,
-        }
+    except Exception as e:  # noqa: BLE001 — Startfehler = Verify fehlgeschlagen
+        return {"status": "failed", "message": str(e), "exit_code": None}
+
+    try:
+        out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"status": "failed", "message": f"verify-Command timeout ({timeout}s)"}
-    except Exception as e:
-        return {"status": "failed", "message": str(e)}
+        _kill_process_group(proc)
+        try:
+            out, err = proc.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, ValueError):
+            out, err = "", ""
+        return {
+            "status": "failed",
+            "message": f"verify-Command timeout ({timeout}s)",
+            "exit_code": None,
+            "stdout": (out or "")[-1000:],
+            "stderr": (err or "")[-1000:],
+            "killed_process_group": True,
+        }
+
+    std_out = out[-1000:] if out else ""
+    std_err = err[-1000:] if err else ""
+    return {
+        "status": "passed" if proc.returncode == 0 else "failed",
+        "exit_code": proc.returncode,
+        "stdout": std_out,
+        "stderr": std_err,
+    }
 
 
 def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:

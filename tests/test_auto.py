@@ -976,7 +976,7 @@ class TestExceptionHandlers:
         """auto_verify_task: subprocess.run raises → failed with error message."""
         from plan_follow.tools.auto import auto_verify_task
 
-        with patch("subprocess.run", side_effect=OSError("mock error")):
+        with patch("subprocess.Popen", side_effect=OSError("mock error")):
             result = auto_verify_task("echo hi", timeout=5)
         assert result["status"] == "failed"
         assert "mock error" in result["message"]
@@ -1173,3 +1173,48 @@ class TestDriftReport:
         assert report["checked"] is False
         assert report["files"] == []
         assert report["reason"], "ohne Begruendung ist 'nicht geprueft' wieder unsichtbar"
+
+
+class TestVerifyKillsProcessGroup:
+    """Ein Timeout muss auch die Kinder des verify-Befehls beenden (P3-2)."""
+
+    def test_timeout_kills_grandchild(self, tmp_path):
+        import os
+        import time
+
+        from plan_follow.tools.auto import auto_verify_task
+
+        pidfile = tmp_path / "child.pid"
+        cmd = f"sleep 30 & echo $! > {pidfile}; wait"
+
+        result = auto_verify_task(cmd, timeout=1)
+
+        assert result["status"] == "failed"
+        assert "timeout" in result["message"].lower()
+        assert result.get("killed_process_group") is True
+
+        # Warten, bis der SIGKILL greift, dann pruefen.
+        child_pid = int(pidfile.read_text().strip())
+        gone = False
+        for _ in range(50):
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                gone = True
+                break
+            except PermissionError:
+                gone = True
+                break
+            time.sleep(0.05)
+        assert gone, f"Kindprozess {child_pid} laeuft nach dem Timeout weiter"
+
+    def test_success_still_reports_exit_code(self):
+        from plan_follow.tools.auto import auto_verify_task
+
+        ok = auto_verify_task("true")
+        assert ok["status"] == "passed"
+        assert ok["exit_code"] == 0
+
+        bad = auto_verify_task("exit 7")
+        assert bad["status"] == "failed"
+        assert bad["exit_code"] == 7

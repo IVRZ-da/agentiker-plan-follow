@@ -14,6 +14,14 @@ Tools:
     - get_active_plan: Aktiven Plan mit aktuellem Task abrufen
     - create_plan_from_mcp: Neuen Plan erstellen (minimal)
     - set_plan_status: Task-Status setzen
+
+Protokoll (Bughunt 2026-11-22, P2-6/P3-4): Die Methodennamen sind
+``tools/list`` und ``tools/call`` nach MCP-Spec, jede Antwort trägt
+``"jsonrpc": "2.0"``, und **beide Transporte** nutzen dieselbe
+Tool-Liste und denselben Dispatcher — bis 0.5.42 listete stdio 5 Tools,
+HTTP nur 3, und beide antworteten nur auf die Nicht-Spec-Namen
+``list_tools``/``call_tool`` (ein echter Client sah 0 Tools). Die alten
+Namen bleiben als Alias akzeptiert.
 """
 
 from __future__ import annotations
@@ -21,15 +29,33 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from pathlib import Path
 
 logging.basicConfig(level=logging.INFO, format="%(name)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("plan-mcp")
+
+MCP_PROTOCOL_VERSION = "2025-03-26"
+
+# Nicht-Spec-Namen aus <= 0.5.42 weiter bedienen, damit bestehende Clients
+# nicht mit einem Schlag nichts mehr sehen.
+METHOD_ALIASES = {
+    "list_tools": "tools/list",
+    "call_tool": "tools/call",
+}
 
 
 def _get_core():
     """Lazy import plan_core to avoid circular imports on plugin load."""
     from . import plan_core  # noqa: F811
     return plan_core
+
+
+def _plugin_version() -> str:
+    """Version aus der VERSION-Datei — kein hartkodierter Drift zum Plugin."""
+    try:
+        return (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "unknown"
 
 
 # ─── MCP Tool Implementations ─────────────────────────────────────────────────
@@ -130,6 +156,11 @@ def create_plan_from_mcp(goal: str, template: str = "fix", tasks: list = None) -
 def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
     """Set a task's status.
 
+    Mit ``plan_id`` wird in GENAU diesem Plan gearbeitet (Bughunt 2026-11-22,
+    P2-7): bis 0.5.42 prüfte der Aufruf den genannten Plan, rief aber
+    ``complete_task`` auf dem aktiven — der falsche Plan wurde vollendet. Der
+    genannte Plan wird dafür aktiviert.
+
     Args:
         task_id: Task ID.
         status: New status (completed, aborted, pending).
@@ -147,16 +178,30 @@ def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
             return json.dumps({"success": False, "error": f"Task '{task_id}' not found in plan"})
 
         if status == "completed":
+            if plan_id:
+                active = pc._get_active_plan()
+                if not active or str(active.get("plan_id")) != str(plan.get("plan_id")):
+                    if not pc.set_active_plan(plan_id):
+                        return json.dumps({
+                            "success": False,
+                            "error": f"Plan '{plan_id}' konnte nicht aktiviert werden",
+                        })
             result = pc.complete_task(task_id)
-            return json.dumps({"success": True, "result": str(result)}, indent=2)
+            return json.dumps({
+                "success": True,
+                "plan_id": plan.get("plan_id"),
+                "result": str(result),
+            }, indent=2)
         elif status == "aborted":
             plan["tasks"][task_id]["status"] = "aborted"
             pc._save_plan(plan)
-            return json.dumps({"success": True, "result": f"Task '{task_id}' aborted"})
+            return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
+                               "result": f"Task '{task_id}' aborted"})
         else:
             plan["tasks"][task_id]["status"] = status
             pc._save_plan(plan)
-            return json.dumps({"success": True, "result": f"Task '{task_id}' set to '{status}'"})
+            return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
+                               "result": f"Task '{task_id}' set to '{status}'"})
     except Exception as e:
         return json.dumps({"success": False, "error": str(e)})
 
@@ -168,6 +213,117 @@ def _summarize_status(tasks: dict) -> dict:
         s = t.get("status", "unknown")
         counts[s] = counts.get(s, 0) + 1
     return counts
+
+
+# ─── Protocol layer (ein Dispatcher für beide Transporte) ─────────────────────
+
+
+def tool_definitions() -> list[dict]:
+    """Die EINE Tool-Liste für stdio und HTTP."""
+    return [
+        {
+            "name": "list_plans",
+            "description": "List all plans",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"include_archived": {"type": "boolean", "default": False}},
+            },
+        },
+        {
+            "name": "get_plan",
+            "description": "Get plan details by ID",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"plan_id": {"type": "string"}},
+                "required": ["plan_id"],
+            },
+        },
+        {
+            "name": "get_active_plan",
+            "description": "Get active plan with current task",
+            "inputSchema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "create_plan_from_mcp",
+            "description": "Create a new plan",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string"},
+                    "template": {"type": "string", "default": "fix"},
+                    "tasks": {"type": "array", "items": {"type": "object"}},
+                },
+                "required": ["goal"],
+            },
+        },
+        {
+            "name": "set_plan_status",
+            "description": "Set a task's status (completed, aborted, pending)",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task_id": {"type": "string"},
+                    "status": {"type": "string", "enum": ["completed", "aborted", "pending"]},
+                    "plan_id": {"type": "string"},
+                },
+                "required": ["task_id", "status"],
+            },
+        },
+    ]
+
+
+_TOOL_HANDLERS = {
+    "list_plans": lambda a: list_plans(**a),
+    "get_plan": lambda a: get_plan(**a),
+    "get_active_plan": lambda a: get_active_plan(),
+    "create_plan_from_mcp": lambda a: create_plan_from_mcp(**a),
+    "set_plan_status": lambda a: set_plan_status(**a),
+}
+
+
+def handle_request(request: dict) -> dict:
+    """JSON-RPC-Dispatch für beide Transporte.
+
+    Antwortet auf ``initialize``, ``tools/list``, ``tools/call`` (Spec-Namen)
+    und — als Alias — auf ``list_tools``/``call_tool``. Jede Antwort trägt
+    ``jsonrpc: "2.0"``; ein Client, der das Feld nicht findet, wertet die
+    Antwort sonst als ungültig und sieht 0 Tools.
+    """
+    method = str(request.get("method", "") or "")
+    method = METHOD_ALIASES.get(method, method)
+    params = request.get("params") or {}
+    req_id = request.get("id", 0)
+
+    if method == "initialize":
+        result = {
+            "protocolVersion": MCP_PROTOCOL_VERSION,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "plan-follow-mcp", "version": _plugin_version()},
+        }
+    elif method == "tools/list":
+        result = {"tools": tool_definitions()}
+    elif method == "tools/call":
+        tool_name = str(params.get("name", "") or "")
+        tool_args = params.get("arguments") or {}
+        handler = _TOOL_HANDLERS.get(tool_name)
+        if handler is None:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
+            }
+        text = handler(tool_args)
+        result = {"content": [{"type": "text", "text": text}]}
+    elif method in ("notifications/initialized", "initialized", "ping"):
+        result = {}
+    else:
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
 # ─── CLI / MCP Entry Point ────────────────────────────────────────────────────
@@ -184,111 +340,8 @@ def run_stdio():
             if not line:
                 break
             request = json.loads(line)
-            method = request.get("method", "")
-            params = request.get("params", {})
-            req_id = request.get("id", 0)
-
-            if method == "list_tools":
-                response = {
-                    "id": req_id,
-                    "result": {
-                        "tools": [
-                            {
-                                "name": "list_plans",
-                                "description": "List all plans",
-                                "inputSchema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "include_archived": {"type": "boolean", "default": False}
-                                    }
-                                }
-                            },
-                            {
-                                "name": "get_plan",
-                                "description": "Get plan details by ID",
-                                "inputSchema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "plan_id": {"type": "string"}
-                                    },
-                                    "required": ["plan_id"]
-                                }
-                            },
-                            {
-                                "name": "get_active_plan",
-                                "description": "Get active plan with current task",
-                                "inputSchema": {"type": "object", "properties": {}}
-                            },
-                            {
-                                "name": "create_plan_from_mcp",
-                                "description": "Create a new plan",
-                                "inputSchema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "goal": {"type": "string"},
-                                        "template": {"type": "string", "default": "fix"},
-                                        "tasks": {"type": "array", "items": {"type": "object"}}
-                                    },
-                                    "required": ["goal"]
-                                }
-                            },
-                            {
-                                "name": "set_plan_status",
-                                "description": "Set a task's status",
-                                "inputSchema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "task_id": {"type": "string"},
-                                        "status": {"type": "string", "enum": ["completed", "aborted", "pending"]},
-                                        "plan_id": {"type": "string"}
-                                    },
-                                    "required": ["task_id", "status"]
-                                }
-                            },
-                        ]
-                    }
-                }
-            elif method == "call_tool":
-                tool_name = params.get("name", "")
-                tool_args = params.get("arguments", {})
-                if tool_name == "list_plans":
-                    result_text = list_plans(**tool_args)
-                elif tool_name == "get_plan":
-                    result_text = get_plan(**tool_args)
-                elif tool_name == "get_active_plan":
-                    result_text = get_active_plan()
-                elif tool_name == "create_plan_from_mcp":
-                    result_text = create_plan_from_mcp(**tool_args)
-                elif tool_name == "set_plan_status":
-                    result_text = set_plan_status(**tool_args)
-                else:
-                    result_text = json.dumps({"success": False, "error": f"Unknown tool: {tool_name}"})
-                response = {
-                    "id": req_id,
-                    "result": {
-                        "content": [{"type": "text", "text": result_text}]
-                    }
-                }
-            elif method == "initialize":
-                response = {
-                    "id": req_id,
-                    "result": {
-                        "protocolVersion": "2025-03-26",
-                        "capabilities": {
-                            "tools": {}
-                        },
-                        "serverInfo": {
-                            "name": "plan-follow-mcp",
-                            "version": "0.1.0"
-                        }
-                    }
-                }
-            else:
-                response = {"id": req_id, "result": {}}
-
-            sys.stdout.write(json.dumps(response) + "\n")
+            sys.stdout.write(json.dumps(handle_request(request)) + "\n")
             sys.stdout.flush()
-
         except json.JSONDecodeError:
             continue
         except EOFError:
@@ -299,6 +352,44 @@ def run_stdio():
     logger.info("plan-mcp: Server stopped.")
 
 
+def _handler_class():
+    """HTTP-Handler-Klasse (Modul-Ebene statt Nested).
+
+    Bis 0.5.42 war die Klasse lokal in ``run_http`` definiert; die Tests
+    extrahierten sie per Zeilen-Slicing aus dem Quelltext — ein Test, der bei
+    jeder Verschiebung bricht (Bughunt 2026-11-22, P3-4).
+    """
+    from http.server import BaseHTTPRequestHandler
+
+    class MCPHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            content_length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(content_length)
+            status = 200
+            try:
+                response = handle_request(json.loads(body))
+            except json.JSONDecodeError as e:
+                response = {
+                    "jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32700, "message": f"Parse error: {e}"},
+                }
+            except Exception as e:  # noqa: BLE001 — Server darf nie abstürzen
+                status = 500
+                response = {
+                    "jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32603, "message": f"Internal error: {e}"},
+                }
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(response).encode())
+
+        def log_message(self, format, *args):
+            logger.debug("HTTP %s", format % args)
+
+    return MCPHandler
+
+
 def run_http(host: str = "127.0.0.1", port: int = 8123):
     """Run MCP server via HTTP transport (JSON-RPC over HTTP).
 
@@ -306,59 +397,9 @@ def run_http(host: str = "127.0.0.1", port: int = 8123):
         host: Bind address.
         port: Port number.
     """
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from http.server import HTTPServer
 
-    class MCPHandler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            content_length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(content_length)
-            try:
-                request = json.loads(body)
-                method = request.get("method", "")
-                params = request.get("params", {})
-                req_id = request.get("id", 0)
-
-                if method == "list_tools":
-                    # Return tool list
-                    result = {"tools": [
-                        {"name": "list_plans", "description": "List all plans",
-                         "inputSchema": {"type": "object", "properties": {}}},
-                        {"name": "get_plan", "description": "Get plan details",
-                         "inputSchema": {"type": "object", "properties": {"plan_id": {"type": "string"}},
-                          "required": ["plan_id"]}},
-                        {"name": "get_active_plan", "description": "Get active plan",
-                         "inputSchema": {"type": "object", "properties": {}}},
-                    ]}
-                    response = {"id": req_id, "result": result}
-                elif method == "call_tool":
-                    tool_name = params.get("name", "")
-                    tool_args = params.get("arguments", {})
-                    if tool_name == "list_plans":
-                        text = list_plans(**tool_args)
-                    elif tool_name == "get_plan":
-                        text = get_plan(**tool_args)
-                    elif tool_name == "get_active_plan":
-                        text = get_active_plan()
-                    else:
-                        text = json.dumps({"error": f"Unknown: {tool_name}"})
-                    response = {"id": req_id, "result": {"content": [{"type": "text", "text": text}]}}
-                else:
-                    response = {"id": req_id, "result": {}}
-
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps(response).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode())
-
-        def log_message(self, format, *args):
-            logger.debug("HTTP %s", format % args)
-
-    server = HTTPServer((host, port), MCPHandler)
+    server = HTTPServer((host, port), _handler_class())
     logger.info("plan-mcp: HTTP server on http://%s:%d", host, port)
     try:
         server.serve_forever()

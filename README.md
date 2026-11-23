@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.42-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1725%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.43-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1738%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.42
+**Version:** 0.5.43
 
-**Tests:** 1725 tests
+**Tests:** 1738 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.43] — 2026-11-23
+
+### 🐛 Bug-Hunt-Welle 3: Härtung
+
+Dritte und letzte Welle aus dem Bug-Hunt 2026-11-22
+(`references/bughunt-2026-11-22.md`). Welle 1 (0.5.41) schloss die P0 und die
+P1-Kernbefunde, Welle 2 (0.5.42) die restlichen P1/P2-Gates. Hier folgen die
+P2-Protokoll- und Persistenzbefunde sowie die P3.
+
+**MCP-Server (P2-6, P2-7, P3-4)**
+
+- Der Server antwortete auf `list_tools`/`call_tool` — **nicht** auf die
+  Spec-Namen `tools/list`/`tools/call`. Jeder echte Client sah 0 Tools. Beide
+  Namen werden bedient (Altnamen als Alias), Antworten tragen `"jsonrpc": "2.0"`.
+- stdio listete 5 Tools, HTTP nur 3 — jetzt **eine** `tool_definitions()` und
+  **ein** `handle_request()` für beide Transporte.
+- `serverInfo.version` war hartkodiert `0.1.0`; jetzt aus `VERSION`.
+- `set_plan_status(plan_id=X)` prüfte X, rief `complete_task` aber auf dem
+  aktiven Plan — der **falsche** Plan wurde vollendet. Der genannte Plan wird
+  aktiviert. (Beim Abarbeiten dieser Welle selbst aufgetreten: `plan_complete`
+
 ## [0.5.42] — 2026-11-23
 
 ### 🐛 Bug-Hunt-Welle 2: Gates ehrlich machen
@@ -234,22 +255,6 @@ P1-Kernbefunde; Wellen 2/3 folgen.
   Check `test_coverage_90` meldete grün, ohne etwas zu messen. Jetzt fail-closed.
 - **P1 rotes Test-Gate:** Der pytest-Returncode wurde ignoriert; „rote Suite +
   100 % Coverage" galt grün. `tests_passed`/`exit_code` sind Teil des Ergebnisses.
-
-## [0.5.40] — 2026-11-19
-
-### 🔌 Nudge nennt keinen toten Bridge-Weg mehr
-
-`tools.tool_search.enabled: off` setzt alle Plugin-Tools eager — dann existiert
-`tool_call` nicht. Der Nudge („Kein aktiver Plan") nannte trotzdem
-`tool_call(name='plan_create', …)`; das ist bei jedem dritten Turn ein toter
-Tool-Name im Prompt.
-
-- `_tool_search_active()` fragt `should_activate(load_config_readonly(), …)`; die
-  Bridge-Zeile erscheint nur, wenn Hermes die Tools wirklich deferrt.
-- Test `test_nudge_omits_bridge_hint_when_tools_are_eager` deckt den eager-Fall ab,
-  der bestehende Nudge-Test mockt den Bridge-Status explizit.
-- `_mark_tools_eager()` bleibt unverändert nötig, wenn die Bridge aktiv ist; bei
-  `enabled: off` ist der Rebind wirkungslos, aber harmlos.
 
 <!-- END README_AUTO -->
 

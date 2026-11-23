@@ -76,7 +76,12 @@ def get_project_path(task: dict, plan: Optional[dict] = None) -> Optional[str]:
     3. plan['repo'] (einzelnes Repo)
     4. plan['repos'][0] (erstes von mehreren)
     5. Abgeleitet aus task['files']
-    6. Aktuelles Arbeitsverzeichnis (letzter Fallback)
+
+    Kein CWD-Fallback: ``os.getcwd()`` ist der Ort, an dem der Agent gerade
+    steht (oft ~ oder das Plugin selbst), nicht das Projekt des Tasks. Bis
+    0.5.42 wurde dort gemessen und die Zahl eines FREMDEN Projekts als
+    Coverage des Tasks verbucht (Bughunt 2026-11-22, P2/B-12). Ohne
+    ermittelbaren Pfad gibt es keine Messung — der Aufrufer meldet das.
     """
     # Explizite Angabe
     cov_path = task.get("coverage_path") or task.get("project")
@@ -102,11 +107,7 @@ def get_project_path(task: dict, plan: Optional[dict] = None) -> Optional[str]:
         if result:
             return result
 
-    # Letzter Fallback: CWD
-    try:
-        return os.getcwd()
-    except Exception:
-        return None
+    return None
 
 
 def measure_coverage(

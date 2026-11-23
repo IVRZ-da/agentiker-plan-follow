@@ -1,5 +1,108 @@
 # Changelog
 
+## [0.5.43] — 2026-11-23
+
+### 🐛 Bug-Hunt-Welle 3: Härtung
+
+Dritte und letzte Welle aus dem Bug-Hunt 2026-11-22
+(`references/bughunt-2026-11-22.md`). Welle 1 (0.5.41) schloss die P0 und die
+P1-Kernbefunde, Welle 2 (0.5.42) die restlichen P1/P2-Gates. Hier folgen die
+P2-Protokoll- und Persistenzbefunde sowie die P3.
+
+**MCP-Server (P2-6, P2-7, P3-4)**
+
+- Der Server antwortete auf `list_tools`/`call_tool` — **nicht** auf die
+  Spec-Namen `tools/list`/`tools/call`. Jeder echte Client sah 0 Tools. Beide
+  Namen werden bedient (Altnamen als Alias), Antworten tragen `"jsonrpc": "2.0"`.
+- stdio listete 5 Tools, HTTP nur 3 — jetzt **eine** `tool_definitions()` und
+  **ein** `handle_request()` für beide Transporte.
+- `serverInfo.version` war hartkodiert `0.1.0`; jetzt aus `VERSION`.
+- `set_plan_status(plan_id=X)` prüfte X, rief `complete_task` aber auf dem
+  aktiven Plan — der **falsche** Plan wurde vollendet. Der genannte Plan wird
+  aktiviert. (Beim Abarbeiten dieser Welle selbst aufgetreten: `plan_complete`
+  schloss in einem fremden Plan ab.)
+- Unbekannte Tools → JSON-RPC `-32602`, unbekannte Methoden → `-32601`,
+  kaputtes JSON → `-32700` mit HTTP 200 (Protokollfehler ≠ Transportfehler),
+  Ausnahmen im Tool → HTTP 500 + `-32603`.
+- Die HTTP-Handler-Klasse liegt in `_handler_class()`; die Tests fischten sie
+  per Zeilenslicing (`all_lines[370:382]`) aus dem Quelltext und brachen bei
+  jeder Verschiebung.
+
+**Persistenz**
+
+- **P2/B-17 korrupte Plan-JSON:** `_load_plan` liest jetzt die `.bak` (wurde
+  immer geschrieben, nie gelesen) und meldet den Schaden über
+  `plan_corrupt_info()`. `_get_active_plan` behält bei Korruption den
+  Cache-Stand, statt auf irgendeinen anderen Plan der Platte zu wechseln —
+  genau dieser stille Wechsel war der Schaden.
+- **P2/B-18 Konfliktkopien:** `<plan_id>.conflict-<ts>.json` erschien als
+  eigener Plan in `plan_list` und überlebte `plan_delete`. Jetzt gefiltert, beim
+  Löschen mitentfernt (`removed_backups`).
+- **P2/B-16 `plan_id` aus Goal:** „Fix API/Client" erzeugte
+  `2026-11-23-fix-api/client` → `FileNotFoundError` beim ersten Schreiben.
+  Neues `tools/naming.py` (`slugify_goal`, nur `[a-z0-9-]`), genutzt in
+  `create_plan` und `plan_import`.
+
+**Coverage (P2/B-12)**
+
+- `get_project_path` hatte als letzten Fallback `os.getcwd()`. Dort steht der
+  Agent (oft `~` oder das Plugin), nicht das Projekt des Tasks — die Zahl eines
+  **fremden** Projekts wurde als Coverage verbucht. Ohne Belege gibt es jetzt
+  keine Messung: `plan_auto_review` antwortet `status=coverage_unmeasured` mit
+  Begründung und Vorschlag.
+
+**Gate-Antworten**
+
+- **P3-16** Ein abgelehntes Review und ein roter Verify meldeten sich als
+  **grüne Success-Box** mit einem Feld `error`. Jetzt `fmt_err` mit eigenem
+  Titel („⛔ Review verweigert", „⛔ Verify rot") und dem Tail der Testausgabe.
+- **P3-18** `applied_fixes` zählte jeden Fix mit passendem Key, auch wenn er
+  nichts änderte (`{"depends_on": []}` auf einen Task, der schon `[]` hat).
+  Jetzt wird der Task-Zustand vor/nach verglichen.
+
+**Prozesse (P3-2)**
+
+- `auto_verify_task` nutzt `start_new_session=True` + `killpg`. Vorher killte
+  `subprocess.run(timeout=…)` nur den `bash`, während pytest/npm/sleep
+  weiterliefen, Ports und Pipes hielten und den nächsten Lauf blockierten.
+
+**Eine Pfadquelle (P3-3, P3-5)**
+
+- `tools/config.py` gelöscht: kein Produktionsnutzer, ignorierte
+  `PLAN_FOLLOW_PLANS_DIR` und war der zweite Ort für dieselben Pfade.
+- `TEMPLATES_DIR` kommt aus `resolve_templates_dir()` statt aus einer eigenen
+  ENV-Auswertung — vorher schrieben Tests, die `PLANS_DIR` umbogen, ihre
+  Templates weiter in die Produktion.
+
+**Banner-Hygiene (P2/F8, P3-1)**
+
+- `drift_warnings` sind an `(Session, Task)` gebunden: der Banner zeigt keine
+  Drift-Meldungen einer fremden Session mehr.
+- TTS-Watermark ist **pro Plan**: `commit_watermark(seq, plan_id)` löschte
+  vorher die Events **aller** Pläne — Session B verlor „Plan B erstellt", weil
+  Session A ihre Ansagen quittierte. Altformat (eine Zahl) wird nicht
+  übernommen, damit ein Upgrade keine Ansagen verschluckt.
+
+### ✅ Tests
+
+- Neu: `TestProtocolConformance` (6), `TestWatermarkPerPlan` (3),
+  `TestDriftWarningsSessionScoped` (3), `TestCycleAndOrphanDetection` (3),
+  `TestLoadPlanCorrupt` (6), `TestConflictCopies` (3),
+  `TestPlanIdSanitizing` (3), `TestNoCwdFallback` (3),
+  `TestReviewDefaultOwnership` (3), `TestAppliedFixesCounting` (1),
+  `TestVerifyKillsProcessGroup` (2), `TestTemplatesDirSingleSource` (3).
+- 1734 passed, 1 skipped in 32,7 s.
+
+### ⚙️ Verhalten, das sich ändert
+
+- `plan_auto_review` liefert `coverage_unmeasured`, wenn kein Projektpfad
+  belegbar ist (vorher: Messung im CWD).
+- MCP-Clients müssen nichts anpassen, wenn sie die Spec-Namen nutzen; die alten
+  Namen funktionieren weiter.
+- Nach dem Upgrade kann ein TTS-Event einmalig erneut angesagt werden
+  (Alt-Watermark wird ignoriert).
+- `plan_delete` entfernt Konfliktkopien und `.bak` des Plans mit.
+
 ## [0.5.42] — 2026-11-23
 
 ### 🐛 Bug-Hunt-Welle 2: Gates ehrlich machen

@@ -344,9 +344,11 @@ class TestAutoReviewCoveragePaths:
              patch("plan_follow.plan_coverage.get_project_path", return_value=None):
             result = auto_review(task, None, profile_name="unit-test")
 
-        assert result["status"] == "coverage_failed"  # ohne Messung kein Review (fail-closed)
-        assert result["coverage"] is not None
-        assert result["coverage"]["success"] is False
+        assert result["status"] == "coverage_unmeasured", (
+            "ohne Messort kein Review (fail-closed) — der Status sagt, WARUM"
+        )
+        assert result["coverage"] is None
+        assert "Projektpfad" in result["message"]
 
     def test_profile_auto_resolves_from_task(self):
         """profile_name='auto' uses task's review_profile."""

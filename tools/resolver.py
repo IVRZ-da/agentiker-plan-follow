@@ -43,6 +43,18 @@ def resolve_roadmaps_dir() -> Path:
     return _resolve("ROADMAPS_DIR", Path.home() / ".hermes" / "roadmaps")
 
 
+def resolve_templates_dir() -> Path:
+    """Templates-Verzeichnis — EINE Quelle statt drei.
+
+    Bis 0.5.42 baute ``plan_templates`` den Pfad selbst aus
+    ``PLAN_FOLLOW_PLANS_DIR`` (oder ``~/.hermes/plans``) und ignorierte damit
+    sowohl ``plan_core.PLANS_DIR`` als auch eine andere ENV-Konfiguration:
+    ein Test, der ``PLANS_DIR`` umbog, schrieb seine Templates weiter in die
+    Produktion (Bughunt 2026-11-22, P3-5).
+    """
+    return Path(_resolve("TEMPLATES_DIR", Path(resolve_plans_dir()) / "templates"))
+
+
 def resolve_honcho_url() -> str:
     return _resolve("HONCHO_URL", "http://127.0.0.1:8001")
 

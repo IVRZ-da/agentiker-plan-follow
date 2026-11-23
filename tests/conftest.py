@@ -224,9 +224,9 @@ def reset_shared_state():
     hooks._banner_turn_counter = 0
     hooks._last_task_id = None
     # v0.5.33: Renderpfad-State (TTS-Dedupe, Snapshots, Epilog)
-    hooks._tts_announced_seq = 0
+    hooks._tts_announced_seq.clear()
     hooks._tts_announced_legacy.clear()
-    hooks._tts_pending_watermark = 0
+    hooks._tts_pending_watermark.clear()
     hooks._tts_pending_emitted.clear()
     hooks._epilogue_shown.clear()
     hooks._git_snapshot = {}

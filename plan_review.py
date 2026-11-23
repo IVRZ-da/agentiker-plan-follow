@@ -364,6 +364,24 @@ def auto_review(
             from .plan_coverage import get_project_path, measure_coverage
 
             project_path = get_project_path(task, plan)
+            if not project_path:
+                return {
+                    "status": "coverage_unmeasured",
+                    "coverage": None,
+                    "message": (
+                        "Kein Projektpfad fuer die Coverage-Messung bestimmbar — "
+                        "weder coverage_path/project am Task, noch repo am Plan, "
+                        "noch ableitbar aus den Task-Dateien (die muessen dafuer "
+                        "existieren). Bis 0.5.42 wurde ersatzweise im aktuellen "
+                        "Arbeitsverzeichnis gemessen; die Zahl gehoerte dann zu "
+                        "einem fremden Projekt."
+                    ),
+                    "suggestion": (
+                        "Plan mit 'repo' anlegen oder am Task 'coverage_path' "
+                        "setzen, dann erneut plan_auto_review() aufrufen."
+                    ),
+                    "profile": profile_name,
+                }
             if project_path:
                 try:
                     coverage_result = measure_coverage(project_path)

@@ -83,6 +83,12 @@ def _list_plans_from_dir(directory: Path, is_active: bool = False) -> list[dict]
     for f in directory.glob("*.json"):
         if f.name == "plans_index.json":
             continue
+        # Konfliktkopien (``<plan_id>.conflict-<ts>.json``) sind Sicherungen des
+        # eigenen Standes, keine eigenstaendigen Plaene. Ohne diesen Filter
+        # listete plan_list denselben Plan mehrfach und plan_delete liess die
+        # Kopie zurueck (Bughunt 2026-11-22, P2/B-18).
+        if ".conflict-" in f.name or f.name.endswith(".json.bak"):
+            continue
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):

@@ -71,28 +71,13 @@ from plan_follow import mcp_server as mcp  # noqa: E402
 
 @pytest.fixture(scope="session")
 def mcp_handler_class():
-    """Return the MCPHandler class defined inside run_http()."""
-    from http.server import HTTPServer
+    """Return the MCPHandler class via the module-level factory.
 
-    captured: dict = {}
-
-    def capturing_init(self, addr, cls):
-        captured["cls"] = cls
-        # Call real __init__ so no AttributeError on server.server_close()
-        return HTTPServer.__init__(self, addr, cls)
-
-    with patch.object(HTTPServer, "__init__", capturing_init):
-        with patch.object(HTTPServer, "serve_forever", side_effect=KeyboardInterrupt()):
-            with patch.object(mcp.logger, "info"), patch.object(mcp.logger, "debug"):
-                try:
-                    mcp.run_http("127.0.0.1", 0)
-                except Exception:
-                    pass
-
-    cls = captured.get("cls")
-    if cls is None:
-        raise RuntimeError("Could not extract MCPHandler class")
-    return cls
+    Seit 0.5.43 liegt die Klasse in ``_handler_class()``. Vorher wurde sie per
+    ``HTTPServer.__init__``-Patch aus ``run_http`` gefischt — das brach, sobald
+    der Quelltext umzog (Bughunt 2026-11-22, P3-4).
+    """
+    return mcp._handler_class()
 
 
 def _make_handler(cls, body: bytes, **kwargs):
@@ -250,8 +235,9 @@ class TestMCPHandlerDoPOST:
 
         handler.send_response.assert_called_once_with(200)
         response = json.loads(handler.wfile.getvalue())
-        result_text = response["result"]["content"][0]["text"]
-        assert "Unknown: bogus_tool" in result_text
+        assert response["jsonrpc"] == "2.0"
+        assert response["error"]["code"] == -32602
+        assert "bogus_tool" in response["error"]["message"]
 
     # ── unknown method (line 348-349) ────────────────────────────────────
 
@@ -265,28 +251,32 @@ class TestMCPHandlerDoPOST:
         handler.send_response.assert_called_once_with(200)
         response = json.loads(handler.wfile.getvalue())
         assert response["id"] == 6
-        assert response["result"] == {}
+        assert response["error"]["code"] == -32601
 
     # ── error path — bad JSON (line 355-359) ─────────────────────────────
 
     def test_do_POST_bad_json(self, mcp_handler_class):
-        """do_POST returns 500 when request body is not valid JSON (covers 355-359)."""
+        """do_POST antwortet auf kaputtes JSON mit -32700 und HTTP 200.
+
+        JSON-RPC-Fehler sind Protokoll-Antworten, keine Transportfehler —
+        ein 500 zwingt Clients, den Body zu verwerfen.
+        """
         body = b"this is not json"
         handler = _make_handler(mcp_handler_class, body)
 
         handler.do_POST()
 
-        handler.send_response.assert_called_once_with(500)
+        handler.send_response.assert_called_once_with(200)
         handler.send_header.assert_any_call("Content-Type", "application/json")
         assert handler.end_headers.called
         response = json.loads(handler.wfile.getvalue())
-        assert "error" in response
+        assert response["error"]["code"] == -32700
 
     def test_do_POST_exception_in_tool(self, mcp_handler_class):
-        """do_POST returns 500 when a tool function raises (covers 355-359)."""
+        """do_POST antwortet mit HTTP 500 und -32603, wenn ein Tool wirft."""
         with patch.object(mcp, "list_plans", side_effect=RuntimeError("boom")):
             body = json.dumps({
-                "method": "call_tool", "id": 7,
+                "method": "tools/call", "id": 7,
                 "params": {"name": "list_plans", "arguments": {}},
             }).encode()
             handler = _make_handler(mcp_handler_class, body)
@@ -295,7 +285,7 @@ class TestMCPHandlerDoPOST:
 
         handler.send_response.assert_called_once_with(500)
         response = json.loads(handler.wfile.getvalue())
-        assert "error" in response
+        assert response["error"]["code"] == -32603
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -338,9 +328,14 @@ class TestMainBlock:
         with open(filepath) as f:
             all_lines = f.readlines()
 
-        # Lines 371-382 (1-indexed) → indices 370-382 (0-indexed)
-        # Include the 'if __name__ == "__main__":' guard + block body
-        block_code = "".join(all_lines[370:382])
+        # Block suchen statt Zeilennummern zu raten: die frueheren harten
+        # Indizes (370:382) brachen bei jeder Aenderung oberhalb.
+        block_start = next(
+            (i for i, line in enumerate(all_lines) if line.startswith('if __name__')),
+            None,
+        )
+        assert block_start is not None, "if __name__-Block nicht gefunden"
+        block_code = "".join(all_lines[block_start:])
 
         with patch.object(sys, "argv", list(argv)):
             p1 = patch("plan_follow.mcp_server.run_stdio")
@@ -358,8 +353,8 @@ class TestMainBlock:
                 dedented = textwrap.dedent(block_code)
                 code_obj = compile(dedented, filepath, "exec")
                 # Adjust co_firstlineno so that coverage.py records the
-                # correct absolute line numbers (line 0 of snippet → line 371)
-                code_obj = code_obj.replace(co_firstlineno=371)
+                # correct absolute line numbers
+                code_obj = code_obj.replace(co_firstlineno=block_start + 1)
 
                 exec(code_obj, globals_dict)
             finally:

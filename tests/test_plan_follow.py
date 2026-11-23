@@ -1519,9 +1519,16 @@ class TestReviewGate:
                   "review_profile": "unit-test"}]
         plan_create_tool({"goal": "Test", "tasks": tasks})
         save_review_result("p1", {"status": "failed", "issues": [{"check": "test"}]})
-        result = _parse_result(plan_complete_tool({"task_id": "p1"}))
-        assert "error" in result
-        assert result["review_state"] == "failed"
+        output = plan_complete_tool({"task_id": "p1"})
+
+        # Seit 0.5.43 antwortet ein verweigertes Gate als Fehler (P3-16),
+        # nicht als gruene Success-Box mit "error"-Feld.
+        assert "✅" not in output and "Success" not in output, (
+            "abgelehntes Gate darf nicht gruen sein"
+        )
+        assert "Review not passed" in output
+        assert "failed" in output, "review_state muss sichtbar sein"
+        assert '"status": "error"' in output or "❌" in output or "⛔" in output
 
     def test_complete_normal_flow_still_works(self, sample_tasks):
         """Alle bestehenden Verhalten müssen weitergehen."""
@@ -2433,12 +2440,12 @@ class TestCoverageCore:
         path = get_project_path(task, plan)
         assert path == "/tmp"
 
-    def test_get_project_path_fallback_cwd(self):
+    def test_get_project_path_no_cwd_fallback(self):
+        """Ohne Belege kein Pfad — CWD ist nicht das Projekt des Tasks (P2/B-12)."""
         from plan_follow.plan_coverage import get_project_path
         task = {"files": []}
         plan = {}
-        path = get_project_path(task, plan)
-        assert path == os.getcwd()
+        assert get_project_path(task, plan) is None
 
     def test_get_check_description_coverage(self):
         from plan_follow.review_profiles import get_check_description
@@ -2562,15 +2569,15 @@ class TestAutoVerifyEdgeCases:
     """Tests for auto_verify_task exception handling (lines 898-899)."""
 
     def test_auto_verify_generic_exception(self, monkeypatch):
-        """When subprocess.run raises a generic Exception, return failed status."""
+        """When subprocess.Popen raises a generic Exception, return failed status."""
         import subprocess
 
         from plan_follow.plan_core import auto_verify_task
 
-        def mock_run(*args, **kwargs):
+        def mock_popen(*args, **kwargs):
             raise Exception("Mock subprocess failure")
 
-        monkeypatch.setattr(subprocess, "run", mock_run)
+        monkeypatch.setattr(subprocess, "Popen", mock_popen)
         result = auto_verify_task("echo hello")
         assert result["status"] == "failed"
         assert "Mock subprocess failure" in result["message"]
@@ -3364,9 +3371,8 @@ class TestCoverageFast:
     def test_get_project_path_no_plan_no_files(self):
         from plan_follow.plan_coverage import get_project_path
         task = {"files": []}
-        result = get_project_path(task)
-        # Should fallback to cwd
-        assert result == os.getcwd()
+        # Kein CWD-Fallback mehr (Bughunt P2/B-12)
+        assert get_project_path(task) is None
 
     def test_measure_coverage_nonexistent_path_no_subprocess(self):
         """measure_coverage with nonexistent path returns error without subprocess."""
@@ -3643,3 +3649,36 @@ class TestNormalizeTasksDuplicateIds:
                 [{"id": "dup", "name": "1"}, {"id": "dup", "name": "2"}],
                 plan_id_override="dup-probe",
             )
+
+
+class TestPlanIdSanitizing:
+    """Ein '/' im Goal darf keinen unschreibbaren Pfad erzeugen (Bughunt P2/B-16)."""
+
+    def test_slugify_strips_path_separators(self):
+        from plan_follow.tools.naming import slugify_goal
+
+        assert "/" not in slugify_goal("Fix API/Client")
+        assert slugify_goal("Fix API/Client") == "fix-api-client"
+        for bad in ("a\\b", "a:b", "a?b", "a*b", "a|b", 'a"b', "a<b>c"):
+            out = slugify_goal(bad)
+            assert all(c.isalnum() or c == "-" for c in out), (bad, out)
+
+    def test_slugify_handles_umlauts_and_empties(self):
+        from plan_follow.tools.naming import slugify_goal
+
+        assert slugify_goal("Prüfung Größe") == "prufung-grosse"
+        assert slugify_goal("") == "plan"
+        assert slugify_goal("///") == "plan"
+        assert len(slugify_goal("x" * 200)) <= 40
+
+    def test_create_plan_with_slash_in_goal_writes_file(self, tmp_path, monkeypatch):
+        from plan_follow import plan_core
+
+        monkeypatch.setattr(plan_core, "PLANS_DIR", tmp_path)
+        pid = plan_core.create_plan(
+            "Fix API/Client: kaputt?",
+            [{"id": "t1", "name": "T1", "verify": "true"}],
+        )
+
+        assert "/" not in pid and ":" not in pid
+        assert (tmp_path / f"{pid}.json").exists(), "Datei muss am erwarteten Ort liegen"

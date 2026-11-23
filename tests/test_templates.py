@@ -321,3 +321,32 @@ class TestTemplateVerifyIsFailworthy:
                     problems.append(f"{tpl_name}/{t['id']}: nie fehlschlagbar")
 
         assert not problems, "Template-Verifies ohne Aussagekraft: " + "; ".join(problems)
+
+
+class TestTemplatesDirSingleSource:
+    """Templates liegen unter demselben PLANS_DIR wie die Plaene (P3-5)."""
+
+    def test_config_module_is_gone(self):
+        import importlib
+
+        import pytest
+
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module("plan_follow.tools.config")
+
+    def test_templates_dir_follows_plans_dir(self, monkeypatch, tmp_path):
+        from plan_follow import plan_core
+        from plan_follow.tools.resolver import resolve_templates_dir
+
+        monkeypatch.setattr(plan_core, "PLANS_DIR", tmp_path)
+        monkeypatch.delattr(plan_core, "TEMPLATES_DIR", raising=False)
+
+        assert resolve_templates_dir() == tmp_path / "templates"
+
+    def test_explicit_templates_dir_wins(self, monkeypatch, tmp_path):
+        from plan_follow import plan_core
+        from plan_follow.tools.resolver import resolve_templates_dir
+
+        custom = tmp_path / "meine-templates"
+        monkeypatch.setattr(plan_core, "TEMPLATES_DIR", custom, raising=False)
+        assert resolve_templates_dir() == custom

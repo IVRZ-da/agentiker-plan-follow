@@ -91,6 +91,20 @@ def reset_tool_metrics():
     """Reset metrics and drift warnings for a new task."""
     STATE.tool_metrics = {}
     STATE.drift_warnings = []
+    STATE.drift_warnings_scope = _drift_scope()
+
+
+def _drift_scope() -> str:
+    """Zuordnung einer Drift-Warnung: (Session, Task).
+
+    ``STATE`` ist prozessweit; mehrere Sessions koennen sich einen Prozess
+    teilen (Gateway). Ohne Scope zeigte der Banner einer Session die
+    Drift-Meldungen einer fremden (Bughunt 2026-11-22, P3-1).
+    """
+    tid = ""
+    if STATE.active_plan:
+        tid = str(STATE.active_plan.get("current_task") or "")
+    return f"{get_session_id() or '-'}:{tid}"
 
 
 def record_tool_call(tool_name: str, duration_ms: int, status: str):
@@ -109,6 +123,12 @@ def record_tool_call(tool_name: str, duration_ms: int, status: str):
 
 def record_drift_warning(message: str):
     """Record a proactive drift warning from the post_tool_call hook."""
+    scope = _drift_scope()
+    if STATE.drift_warnings_scope != scope:
+        # Fremder Scope: die alten Meldungen gehoeren einer anderen
+        # Session/Task und duerfen hier nicht weiterleben.
+        STATE.drift_warnings = []
+        STATE.drift_warnings_scope = scope
     if message not in STATE.drift_warnings:
         STATE.drift_warnings.append(message)
         logger.info("Drift warning recorded: %s", message)
@@ -123,7 +143,13 @@ def get_tool_metrics() -> dict:
 
 
 def get_drift_warnings() -> list[str]:
-    """Get drift warnings from the current session."""
+    """Get drift warnings der EIGENEN Session/Task.
+
+    Warnungen einer fremden Session werden nicht angezeigt; eine Warnung ohne
+    gesetzten Scope (Altbestand) bleibt sichtbar.
+    """
+    if STATE.drift_warnings_scope is not None and STATE.drift_warnings_scope != _drift_scope():
+        return []
     return list(STATE.drift_warnings)
 
 
@@ -545,16 +571,56 @@ def _save_plan_locked(plan: dict) -> None:
     _git_commit_if_active(plan)
 
 
+# Plaene, deren Datei existiert, aber nicht parsebar ist. Ein solcher Plan
+# darf NICHT still durch einen anderen ersetzt werden (Bughunt 2026-11-22,
+# P2/B-17): der Nutzer arbeitet sonst unwissentlich in einem fremden Plan.
+_CORRUPT_PLANS: dict[str, str] = {}
+
+
+def plan_corrupt_info() -> Optional[dict]:
+    """Zuletzt erkannte Beschaedigung melden (oder None).
+
+    Der Banner/Hook fragt das ab, statt eine JSONDecodeError-Exception zu
+    schlucken und mit dem naechsten Plan weiterzumachen.
+    """
+    if not _CORRUPT_PLANS:
+        return None
+    pid, reason = next(iter(_CORRUPT_PLANS.items()))
+    return {"plan_id": pid, "reason": reason}
+
+
+def _keep_cache_on_corruption(plan_id: str) -> bool:
+    """True, wenn die Datei existiert, aber kaputt ist.
+
+    In dem Fall bleibt der zuletzt bekannte Stand im Cache und wird
+    zurueckgegeben, statt die Kette zum naechsten Plan auf der Platte
+    weiterzulaufen — der stille Planwechsel war der eigentliche Schaden
+    (Bughunt 2026-11-22, P2/B-17).
+    """
+    if plan_id not in _CORRUPT_PLANS:
+        return False
+    logger.error(
+        "Plan '%s' ist beschaedigt (%s) — Cache-Stand bleibt aktiv, "
+        "kein Wechsel in einen anderen Plan. Siehe plan_corrupt_info().",
+        plan_id, _CORRUPT_PLANS[plan_id],
+    )
+    return True
+
+
 def _load_plan(plan_id: str) -> Optional[dict]:
     """Plan von der Platte lesen. Kaputte/unlesbare Dateien liefern None.
 
     Bewusst tolerant: ein gleichzeitiger Writer darf den Banner nicht mit einer
-    JSONDecodeError-Exception aus dem Hook katapultieren.
+    JSONDecodeError-Exception aus dem Hook katapultieren. Ist die Datei
+    nachweislich beschaedigt, wird der Grund in ``_CORRUPT_PLANS`` vermerkt und
+    — falls vorhanden — die ``.bak`` gelesen (die bis 0.5.42 zwar geschrieben,
+    aber nie benutzt wurde).
     """
     path = _plan_path(plan_id)
     try:
         raw = path.read_text(encoding="utf-8")
     except (FileNotFoundError, NotADirectoryError):
+        _CORRUPT_PLANS.pop(plan_id, None)
         return None
     except OSError as exc:
         logger.warning("Plan '%s' nicht lesbar: %s", plan_id, exc)
@@ -562,8 +628,21 @@ def _load_plan(plan_id: str) -> Optional[dict]:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
+        _CORRUPT_PLANS[plan_id] = f"JSON beschaedigt: {exc}"
         logger.warning("Plan '%s' ist beschaedigt (JSON): %s", plan_id, exc)
+        bak = path.with_suffix(path.suffix + ".bak")
+        try:
+            backup = json.loads(bak.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if isinstance(backup, dict):
+            logger.warning(
+                "Plan '%s': Stand aus %s gelesen (unbestaetigt — Datei ist kaputt)",
+                plan_id, bak.name,
+            )
+            return backup
         return None
+    _CORRUPT_PLANS.pop(plan_id, None)
     return data if isinstance(data, dict) else None
 
 
@@ -591,6 +670,8 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
             # Kein Signatur-Anker (Altbestand, Test-Setup, Restart): Platte gewinnt.
             fresh = _load_plan(pid)
             if fresh is None:
+                if _keep_cache_on_corruption(pid):
+                    return STATE.active_plan
                 logger.info("Plan '%s' nicht auf der Platte — Cache geleert", pid)
                 _reset_cache()
                 return None
@@ -610,6 +691,8 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
 
         fresh = _load_plan(pid)
         if fresh is None:
+            if _keep_cache_on_corruption(pid):
+                return STATE.active_plan
             _reset_cache()
             return None
         logger.info("Plan '%s' hat sich auf der Platte geaendert — neu geladen", pid)

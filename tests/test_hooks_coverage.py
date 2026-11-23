@@ -1166,3 +1166,42 @@ class TestRepoConflictEdgeCases:
         # Should not crash despite corrupt JSON
         lines = _build_coordination_banner()
         assert isinstance(lines, list)
+
+
+class TestDriftWarningsSessionScoped:
+    """Der Banner zeigt keine Drift-Meldungen fremder Sessions (P3-1)."""
+
+    def test_foreign_scope_hides_warnings(self, monkeypatch):
+        from plan_follow.tools import base
+
+        monkeypatch.setattr(base, "get_session_id", lambda: "sessionA")
+        base.STATE.active_plan = {"plan_id": "p", "current_task": "t1"}
+        base.record_drift_warning("A hat ausserhalb der Dateien gepatcht")
+        assert base.get_drift_warnings() == ["A hat ausserhalb der Dateien gepatcht"]
+
+        # Andere Session, gleicher Prozess
+        monkeypatch.setattr(base, "get_session_id", lambda: "sessionB")
+        assert base.get_drift_warnings() == [], (
+            "fremde Drift-Meldung darf im Banner nicht erscheinen"
+        )
+
+    def test_new_scope_drops_old_messages_on_record(self, monkeypatch):
+        from plan_follow.tools import base
+
+        monkeypatch.setattr(base, "get_session_id", lambda: "A")
+        base.STATE.active_plan = {"plan_id": "p", "current_task": "t1"}
+        base.record_drift_warning("alt")
+
+        monkeypatch.setattr(base, "get_session_id", lambda: "B")
+        base.record_drift_warning("neu")
+
+        assert base.get_drift_warnings() == ["neu"]
+        assert base.STATE.drift_warnings == ["neu"]
+
+    def test_reset_sets_scope(self, monkeypatch):
+        from plan_follow.tools import base
+
+        monkeypatch.setattr(base, "get_session_id", lambda: "A")
+        base.STATE.active_plan = {"plan_id": "p", "current_task": "t2"}
+        base.reset_tool_metrics()
+        assert base.STATE.drift_warnings_scope == "A:t2"

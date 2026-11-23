@@ -6,6 +6,10 @@ Gate blockierte damit nur noch den Fall „Review lief und fiel durch", und der
 Audit-Trail behauptete ein Review, das nie stattfand.
 """
 
+from __future__ import annotations
+
+import json
+
 from plan_follow import plan_core
 from plan_follow.tools import task
 
@@ -140,3 +144,41 @@ class TestVerifyMissingIsVisible:
         assert result["status"] == "completed"
         # Der Hinweis steht im Tool-Output, nicht in der Plan-Datei.
         assert "keinen verify-Command" in str(out), str(out)[:300]
+
+
+class TestReviewDefaultOwnership:
+    """Der Default gehoert in create_plan, nicht in is_review_passed (P3-17)."""
+
+    def test_is_review_passed_has_no_side_effect(self):
+        from plan_follow.tools.review import is_review_passed
+
+        task = {"id": "t1", "review_profile": "unit-test"}
+        before = json.dumps(task, sort_keys=True)
+
+        assert is_review_passed(task) is False
+        assert json.dumps(task, sort_keys=True) == before, (
+            "is_review_passed darf den Task nicht veraendern"
+        )
+
+    def test_is_review_passed_none_profile_is_true(self):
+        from plan_follow.tools.review import is_review_passed
+
+        assert is_review_passed({"review_profile": "none"}) is True
+        assert is_review_passed({"review_profile": "unit-test",
+                                 "review_result": {"status": "passed"}}) is True
+        assert is_review_passed({"review_profile": "unit-test",
+                                 "review_result": {"status": "failed"}}) is False
+
+    def test_create_plan_writes_default_review_profile(self, monkeypatch, tmp_path):
+        from plan_follow import plan_core
+
+        monkeypatch.setattr(plan_core, "PLANS_DIR", tmp_path)
+        pid = plan_core.create_plan(
+            "Default-Profil", [{"id": "t1", "name": "T1", "verify": "true"}],
+        )
+        plan = json.loads((tmp_path / f"{pid}.json").read_text(encoding="utf-8"))
+
+        assert plan["tasks"]["t1"]["review_profile"], (
+            "create_plan muss das Profil explizit setzen — sonst haengt das "
+            "Gate an einer Pruefungsheuristik"
+        )

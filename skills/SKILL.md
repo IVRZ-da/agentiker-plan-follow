@@ -141,7 +141,17 @@ Bei erledigtem Plan ist der Banner stumm, bis auf zwei Zeilen, genau einmal pro 
 - **Cross-Session Koordination:** Sessions, Locks, Notifications via `coord_state.py` (atomic JSON)
 - **Roadmap-Management:** YAML-basierte Phasen mit Abhängigkeiten und Prioritäten
 - **plan_todo ersetzt built-in todo:** `registry.deregister("todo")` beim Plugin-Start
-- **Coverage Enforcement:** `plan_coverage.py` misst pytest-cov Coverage + Mutation Testing (mutmut)
+- **Coverage Enforcement:** `plan_coverage.py` misst pytest-cov Coverage + Mutation Testing (mutmut),
+  Schwellwert 90 %. Ohne belegbaren Projektpfad (kein `repo` am Plan, kein `coverage_path` am Task,
+  keine existierende Task-Datei) wird **nicht** im CWD gemessen — `plan_auto_review` antwortet
+  `status=coverage_unmeasured`, statt die Zahl eines fremden Projekts zu verbuchen.
+- **Gate-Status, die wie eine Störung aussehen, aber Entscheidungen sind:** `coverage_failed`
+  (Messung gescheitert oder Suite rot), `coverage_unmeasured` (kein Messort), `review_files_missing`
+  (alle Task-Dateien leer/fehlend), `status=warning` bei `plan_create` (das Peer-Review warf eine
+  Ausnahme — der Plan existiert, ist aber ungeprüft; Feld `peer_review.error`). `plan_create`
+  bricht mit `ValueError` ab bei doppelten Task-IDs und bei Abhängigkeitszyklen — gewollt, kein
+  Tool-Defekt. Ein fehlgeschlagener `auto_verify` verwirft das gespeicherte Review-Ergebnis
+  (`review_invalidated`).
 - **Git-Integration:** Auto-Commit in PLANS_DIR `.git`, plan_history zeigt Git-Log
 
 ## Architektur (seit v1.4.2)
@@ -173,11 +183,31 @@ plan_follow/
 │   ├── validation.py    — Plan-Validierung (DAG, orphan, profiles)
 │   ├── roadmap_data.py  — Roadmap-Datenfunktionen
 │   ├── state.py         — Shared mutable STATE (Singleton)
-│   ├── resolver.py      — Monkeypatch-safe Config-Resolution
-│   └── config.py        — Mutable Config (ersetzt module-level Konstanten)
+│   ├── naming.py        — Plan-ID aus dem `goal` (nur `[a-z0-9-]`, kein Pfad)
+│   └── resolver.py      — Monkeypatch-safe Config-Resolution (einzige Pfadquelle)
 └── skills/
     └── plan-follow.md   — Dieser Companion-Skill
 ```
+
+## MCP-Server
+
+`mcp_server.py` spricht die Spec-Namen `tools/list` / `tools/call` (die alten
+`list_tools` / `call_tool` funktionieren als Alias), jede Antwort trägt
+`"jsonrpc": "2.0"`, und stdio wie HTTP nutzen **dieselbe** `tool_definitions()`
+und **denselben** `handle_request()`. `set_plan_status(task_id, status, plan_id=X)`
+arbeitet in X — der genannte Plan wird dafür aktiviert, sonst vollendete der
+Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
+
+## Prozess- und Wasserzeichen-Semantik
+
+- `auto_verify_task` startet `bash` in einer **eigenen Prozessgruppe**
+  (`start_new_session=True`) und tötet bei Timeout die Gruppe (`killpg`), nicht
+  nur den direkten Prozess — sonst laufen pytest/npm/sleep weiter.
+- TTS-Watermarks gelten **pro Plan** (`commit_watermark(seq, plan_id)`); ein
+  Quittieren in Plan A löscht keine Events von Plan B. Das Altformat (eine Zahl)
+  wird ignoriert, damit ein Upgrade keine Ansage verschluckt.
+- `drift_warnings` sind an `(Session, Task)` gebunden — der Banner einer Session
+  zeigt keine Drift-Meldungen einer fremden.
 
 ## Ops-/Infra-Pläne ohne Code
 

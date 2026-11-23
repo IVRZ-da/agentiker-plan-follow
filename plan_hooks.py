@@ -41,9 +41,9 @@ _LAST_LOCKED_TASK: Optional[str] = None
 # ─── TTS / Snapshot-State (v0.5.33) ───────────────────────────────────────────
 # Der Renderpfad darf nichts schreiben. Angezeigte Events werden hier im Prozess
 # gemerkt; den persistenten Water mark setzt post_tool_call (Observer).
-_tts_announced_seq: int = 0
+_tts_announced_seq: dict[str, int] = {}
 _tts_announced_legacy: set[str] = set()
-_tts_pending_watermark: int = 0
+_tts_pending_watermark: dict[str, int] = {}
 _tts_pending_emitted: set[str] = set()
 _epilogue_shown: set[str] = set()
 
@@ -225,11 +225,12 @@ def _commit_tts_state() -> None:
         return
 
     if _tts_pending_watermark:
-        try:
-            tts_queue.commit_watermark(_tts_pending_watermark)
-            _tts_pending_watermark = 0
-        except Exception:
-            logger.debug("tts watermark commit failed", exc_info=True)
+        for pid, seq in list(_tts_pending_watermark.items()):
+            try:
+                tts_queue.commit_watermark(seq, pid)
+                _tts_pending_watermark.pop(pid, None)
+            except Exception:
+                logger.debug("tts watermark commit failed", exc_info=True)
 
     for key in list(_tts_pending_emitted):
         try:
@@ -748,7 +749,9 @@ def _build_tts_banner(session_id: str = "") -> list[str]:
         # ─── Neue Events aus der Queue ────────────────────────────────────
         if plan_id:
             try:
-                events = tts_queue.read_events(plan_id, session_id, _tts_announced_seq)
+                events = tts_queue.read_events(
+                    plan_id, session_id, _tts_announced_seq.get(plan_id, 0)
+                )
             except Exception as exc:
                 logger.warning("tts_queue nicht lesbar: %s", exc)
                 events = []
@@ -767,10 +770,11 @@ def _build_tts_banner(session_id: str = "") -> list[str]:
                     )
 
             if events:
-                _tts_announced_seq = max(
-                    _tts_announced_seq, max(int(e.get("seq") or 0) for e in events)
+                _tts_announced_seq[plan_id] = max(
+                    _tts_announced_seq.get(plan_id, 0),
+                    max(int(e.get("seq") or 0) for e in events),
                 )
-                _tts_pending_watermark = _tts_announced_seq
+                _tts_pending_watermark[plan_id] = _tts_announced_seq[plan_id]
 
         # ─── Legacy-Flags im Plan (nur lesen) ─────────────────────────────
         flags = active_plan.get("tts_flags") or {}

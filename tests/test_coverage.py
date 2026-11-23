@@ -106,10 +106,10 @@ class TestGetProjectPath:
         assert result == str(tmp_path.resolve())
 
     def test_coverage_path_not_exists(self):
+        """Ein nicht existierender Pfad fuehrt NICHT zum CWD-Fallback (P2/B-12)."""
         from plan_follow.plan_coverage import get_project_path
-        task = {"coverage_path": "/nonexistent"}
-        result = get_project_path(task)
-        assert result is not None
+        task = {"coverage_path": "/nonexistent", "files": []}
+        assert get_project_path(task, {}) is None
 
 
 # ─── measure_coverage ─────────────────────────────────────────────────────────
@@ -484,3 +484,39 @@ class TestCoverageGateHardening:
         }
         self._run(tmp_path, fake, existing='{"vorher": true}')
         assert (tmp_path / "coverage.json").read_text() == '{"vorher": true}'
+
+
+class TestNoCwdFallback:
+    """Ohne ermittelbaren Projektpfad wird NICHT im CWD gemessen (P2/B-12)."""
+
+    def test_get_project_path_returns_none_without_evidence(self, monkeypatch, tmp_path):
+        from plan_follow.plan_coverage import get_project_path
+
+        # CWD auf ein fremdes Projekt zeigen lassen — darf nicht durchschlagen.
+        monkeypatch.chdir(tmp_path)
+        assert get_project_path({"files": [], "name": "x"}, {}) is None
+
+    def test_get_project_path_ignores_nonexistent_paths(self, tmp_path, monkeypatch):
+        from plan_follow.plan_coverage import get_project_path
+
+        monkeypatch.chdir(tmp_path)
+        task = {"coverage_path": str(tmp_path / "gibtsnicht"), "files": []}
+        assert get_project_path(task, {"repo": str(tmp_path / "auchnicht")}) is None
+
+    def test_auto_review_reports_coverage_unmeasured(self, monkeypatch, tmp_path):
+        from plan_follow import plan_coverage, plan_review
+
+        # Datei existiert (sonst greift vorher der Datei-Gate), aber es gibt
+        # keinen ermittelbaren Projektpfad.
+        src = tmp_path / "modul.py"
+        src.write_text("x = 1\n", encoding="utf-8")
+        monkeypatch.setattr(plan_coverage, "get_project_path", lambda *a, **k: None)
+
+        task = {"id": "t1", "name": "T1", "files": [str(src)],
+                "review_profile": "unit-test", "status": "pending", "verify": "true"}
+        plan = {"plan_id": "p", "goal": "g", "repo": "", "tasks": {"t1": task}}
+
+        result = plan_review.auto_review(task, plan, profile_name="unit-test")
+
+        assert result["status"] == "coverage_unmeasured", result
+        assert "Projektpfad" in result["message"]
