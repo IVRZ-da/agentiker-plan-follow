@@ -131,6 +131,18 @@ REVIEW_ACTION_EXCLUDE = re.compile(
     re.IGNORECASE,
 )
 
+# Namensmuster fuer die depends_on-Heuristik. Wortgrenzen sind Pflicht: die
+# fruehere Variante war `word in name` und traf "because" (use), "runner" (run),
+# "rebuild" (build) — quasi jeder Task wurde gemeldet (Bughunt 2026-11-22, P3-19).
+SETUP_NAME_RE = re.compile(
+    r"\b(set[\s-]?up|init|initiali[sz]e?|migrat\w*|install\w*|bootstrap|seed)\b",
+    re.IGNORECASE,
+)
+CONSUME_NAME_RE = re.compile(
+    r"\b(use|run|test|deploy|build|update)\w*\b",
+    re.IGNORECASE,
+)
+
 
 def is_review_task(task: dict) -> bool:
     """True, wenn der Task ein Review-/Selbstpruef-Task ist (kein Code-Task).
@@ -224,16 +236,28 @@ def run_peer_review(plan: dict) -> list[dict[str, Any]]:
 
     finding_counter = [0]  # mutable counter for finding IDs
 
-    def _add(check: str, severity: str, description: str, task_id: str = "", fix: dict | None = None):
+    def _add(
+        check: str,
+        severity: str,
+        description: str,
+        task_id: str = "",
+        fix: dict | None = None,
+        suggestion: dict | None = None,
+    ):
         finding_counter[0] += 1
-        findings.append({
+        finding = {
             "id": f"F{finding_counter[0]}",
             "severity": severity,
             "check": check,
             "description": description,
             "task_id": task_id,
             "fix": fix or {},
-        })
+        }
+        # ``suggestion`` ist bewusst KEIN ``fix``: apply_findings setzt nur
+        # APPLYABLE_FIX_KEYS, ein Vorschlag ohne Gewissheit darf nichts schreiben.
+        if suggestion:
+            finding["suggestion"] = suggestion
+        findings.append(finding)
 
     # Lookup tasks both as list and dict
     def get_task(tid: str) -> dict | None:
@@ -265,21 +289,41 @@ def run_peer_review(plan: dict) -> list[dict[str, Any]]:
                     fix={"depends_on": [d for d in deps if d != dep]},
                 )
 
-        # Heuristic: if a task has a name matching "setup|init|migrate|install"
-        # and a later task has a name matching "use|run|test|deploy", the later
-        # task likely depends on the former. Only flag if no depends_on set.
-        if not deps:
-            # Simple heuristic: check if any earlier task could be a prerequisite
-            t_name_lower = t.get("name", "").lower()
-            consumption_words = {"use", "run", "test", "deploy", "migrate", "update", "build"}
-            if any(word in t_name_lower for word in consumption_words):
-                _add(
-                    "depends_on", IMPORTANT,
-                    f"Task '{tid}' ('{t.get('name', '')}') has no depends_on, "
-                    f"but its name suggests it may depend on an earlier task.",
-                    task_id=tid,
-                    fix={"depends_on": []},  # placeholder — agent should decide
-                )
+        # Heuristik: klingt der Name nach „setzt auf etwas auf" (use/run/test/…)
+        # UND gibt es einen FRUEHEREN Task, der nach Vorarbeit klingt
+        # (setup/init/migrate/install) und im selben Bereich arbeitet? Nur dann
+        # gibt es eine Aussage. Wortgrenzen statt Substring, konkreter Kandidat
+        # in der Meldung, Severity cosmetic, und KEIN fix/Platzhalter: die
+        # Entscheidung gehoert dem Agenten (Bughunt 2026-11-22, P3-19).
+        if not deps and len(task_list) > 1:
+            t_name = str(t.get("name", "") or "")
+            if CONSUME_NAME_RE.search(t_name):
+                try:
+                    pos = next(i for i, item in enumerate(task_list) if item is t)
+                except StopIteration:
+                    pos = len(task_list)
+                t_files = set(t.get("files") or [])
+                candidates = []
+                for earlier in task_list[:pos]:
+                    e_name = str(earlier.get("name", "") or "")
+                    if not SETUP_NAME_RE.search(e_name):
+                        continue
+                    e_files = set(earlier.get("files") or [])
+                    if t_files and e_files and not (t_files & e_files):
+                        continue  # verschiedene Baustellen: kein Beleg
+                    eid = earlier.get("id") or ""
+                    if eid:
+                        candidates.append(eid)
+                if candidates:
+                    _add(
+                        "depends_on", COSMETIC,
+                        f"Task '{tid}' ('{t_name}') hat kein depends_on, aber "
+                        f"'{candidates[0]}' klingt nach Vorarbeit fuer denselben "
+                        f"Bereich. Hinweis, kein Befund: depends_on setzen, wenn "
+                        f"es inhaltlich stimmt.",
+                        task_id=tid,
+                        suggestion={"depends_on": candidates[:1]},
+                    )
 
     # ─── Check ② + ⑦: verify command validity ─────────────────────────────
     # Review-Tasks ausgenommen (ihr verify ist ein Selbst-Check), und bei Plaenen
@@ -322,15 +366,19 @@ def run_peer_review(plan: dict) -> list[dict[str, Any]]:
                 )
             continue
 
-        # Check for grep without fallback (exit 1 when nothing found)
+        # Ein blankes ``grep`` ist ein LEGITIMER Verify: Exit 1 bei fehlendem
+        # Treffer ist genau das, was das Gate braucht. Bis 0.5.43 wurde es als
+        # CRITICAL gemeldet und mit "&& echo '✅ found'" "gefixt" — funktional
+        # identisch, nur lauter, und der Auto-Fix schrieb in fremde Verify-
+        # Befehle (Bughunt 2026-11-22, P3-20).
         if DANGEROUS_GREP_PATTERN.search(verify) and "&&" not in verify:
             _add(
-                "verify", CRITICAL,
-                f"Task '{tid}' ('{t.get('name', '')}') uses bare grep "
-                f"without '&& echo' fallback — exits with 1 when nothing matches, "
-                f"blocking auto-verify.",
+                "verify", COSMETIC,
+                f"Task '{tid}' ('{t.get('name', '')}') verify nutzt grep ohne "
+                f"Negation. Der Exit-Code entscheidet das Gate: rot bei fehlendem "
+                f"Treffer. Soll ein Fehlen GRUEN sein, '! grep -q …' schreiben — "
+                f"sonst ist hier nichts zu tun.",
                 task_id=tid,
-                fix={"verify": verify + " && echo '✅ found'"},
             )
 
         # Check for || true masking — unabhaengig vom grep-Fall (vorher lag dieser

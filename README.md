@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.43-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1738%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.44-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.43
+**Version:** 0.5.44
 
-**Tests:** 1738 tests
+**Tests:** 1743 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.44] — 2026-11-23
+
+### 🔇 Welle 4: Peer-Review-Rauschen entfernen
+
+Beim Anlegen des Welle-3-Plans meldete der Peer Review zwei „important"-Befunde
+für Tasks, die nichts falsch gemacht hatten. Beide Meldungen stammten aus
+Namensheuristiken mit Substring-Matching — und beide brachten einen
+Auto-Fix mit, der nichts veränderte. Genau dieses Rauschen lässt echte Befunde
+untergehen.
+
+**P3-19 — `depends_on`-Heuristik**
+
+- Die Prüfung war `word in task_name` gegen
+  `{use, run, test, deploy, migrate, update, build}`. „Ände**run**gen" traf
+  `run`, „because" traf `use`, „Runner" traf `run`. Ergebnis: fast jeder
+  Code-Task bekam einen Befund.
+- Jetzt `\b`-Wortgrenzen, und gemeldet wird nur, wenn es tatsächlich einen
+  **früheren** Task gibt, dessen Name nach Vorarbeit klingt
+  (setup/init/migrate/install/bootstrap/seed) **und** der dieselben Dateien
+  anfasst. Ohne Kandidat gibt es keine Aussage — also keine Meldung.
+
 ## [0.5.43] — 2026-11-23
 
 ### 🐛 Bug-Hunt-Welle 3: Härtung
@@ -234,27 +255,6 @@ P1-Restposten und die Gates, die grün meldeten, ohne zu prüfen.
   erzeugte null Findings. Neu: `verify_executable` prüft `bash -n` und ob der
   Befehl überhaupt fehlschlagen kann (`|| echo`, `|| true`, `| cat`,
   `; exit 0`). Die RED-Form `… && exit 1 || echo …` ist ausgenommen.
-
-## [0.5.41] — 2026-11-22
-
-### 🐛 Bug-Hunt-Welle 1: Gates, Hooks, Persistenz
-
-Ergebnis eines vollständigen Bug-Hunts (46 Befunde: 3 P0, 11 P1, 20 P2, 12 P3,
-`references/bughunt-2026-11-22.md`). Beigelegt sind die drei P0 und die
-P1-Kernbefunde; Wellen 2/3 folgen.
-
-**Gates**
-
-- **P0 Review-Gate:** `plan_complete` schrieb bei fehlendem Review-Ergebnis
-  selbst `{"status": "passed"}` in den Plan und schloss ab. Das Gate blockierte
-  damit nur noch „Review lief und fiel durch" — und der Audit-Trail behauptete
-  ein Review, das nie stattfand. Jetzt blockiert der Task mit Anleitung.
-- **P0 Coverage fail-open:** `auto_review` blockierte nur bei *erfolgreicher*
-  Messung mit zu wenig Prozent. Jeder Messfehler (kein `tests/`, kein
-  `pytest-cov`, kaputter Fallback, kein Projektpfad) landete in `ready` — der
-  Check `test_coverage_90` meldete grün, ohne etwas zu messen. Jetzt fail-closed.
-- **P1 rotes Test-Gate:** Der pytest-Returncode wurde ignoriert; „rote Suite +
-  100 % Coverage" galt grün. `tests_passed`/`exit_code` sind Teil des Ergebnisses.
 
 <!-- END README_AUTO -->
 

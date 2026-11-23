@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.5.44] — 2026-11-23
+
+### 🔇 Welle 4: Peer-Review-Rauschen entfernen
+
+Beim Anlegen des Welle-3-Plans meldete der Peer Review zwei „important"-Befunde
+für Tasks, die nichts falsch gemacht hatten. Beide Meldungen stammten aus
+Namensheuristiken mit Substring-Matching — und beide brachten einen
+Auto-Fix mit, der nichts veränderte. Genau dieses Rauschen lässt echte Befunde
+untergehen.
+
+**P3-19 — `depends_on`-Heuristik**
+
+- Die Prüfung war `word in task_name` gegen
+  `{use, run, test, deploy, migrate, update, build}`. „Ände**run**gen" traf
+  `run`, „because" traf `use`, „Runner" traf `run`. Ergebnis: fast jeder
+  Code-Task bekam einen Befund.
+- Jetzt `\b`-Wortgrenzen, und gemeldet wird nur, wenn es tatsächlich einen
+  **früheren** Task gibt, dessen Name nach Vorarbeit klingt
+  (setup/init/migrate/install/bootstrap/seed) **und** der dieselben Dateien
+  anfasst. Ohne Kandidat gibt es keine Aussage — also keine Meldung.
+- Die Meldung nennt den Kandidaten (`p1`) und ist `cosmetic` statt `important`.
+- Der Vorschlag liegt in `suggestion`, **nicht** in `fix`:
+  `apply_findings` setzt nur `APPLYABLE_FIX_KEYS`, und der bisherige
+  Platzhalter `{"depends_on": []}` änderte nie etwas (dieselbe Klasse wie
+  P3-18 in 0.5.43).
+
+**P3-20 — `grep` als verify**
+
+- `grep -q 'x' datei` wurde als **CRITICAL** gemeldet mit dem Auto-Fix
+  `&& echo '✅ found'`. Ein Exit 1 bei fehlendem Treffer ist aber genau das
+  gewünschte Gate-Verhalten; der „Fix" schrieb in fremde Verify-Befehle, ohne
+  die Semantik zu ändern.
+- Jetzt `cosmetic` und ohne `fix`, mit korrigierter Begründung: der Exit-Code
+  entscheidet; soll ein Fehlen grün sein, gehört `! grep -q …` hin.
+
+**Messung.** Der Welle-3-Plan (12 Tasks) erzeugte mit der alten Logik zwei
+Fehlmeldungen (`w3-09` wegen „Ände**run**gen", `w3-10` durch einen
+Substring-Treffer), mit der neuen null.
+
+### ✅ Tests
+
+- Neu: `TestDependsOnHeuristicNoise` (5) — Substring-Treffer feuern nicht,
+  Setup-Task in fremdem Dateibereich zählt nicht, realer Kandidat wird benannt,
+  `suggestion` wird von `apply_findings` nicht angewendet.
+- `test_verify_grep_without_fallback_flags` prüft jetzt Severity `cosmetic`,
+  leeren `fix` und den Hinweis auf `! grep`.
+- 1742 passed, 1 skipped.
+
+### ⚙️ Verhalten, das sich ändert
+
+- `plan_create` meldet deutlich weniger Peer-Review-Befunde (nur noch bei
+  belegbarem Kandidaten), und diese sind `cosmetic` — sie blockieren nie.
+- Verify-Befehle werden nicht mehr automatisch umgeschrieben.
+
 ## [0.5.43] — 2026-11-23
 
 ### 🐛 Bug-Hunt-Welle 3: Härtung

@@ -164,17 +164,25 @@ class TestVerifyCheck:
         ), f"Expected verify finding for empty verify, got: {findings}"
 
     def test_verify_grep_without_fallback_flags(self):
-        """`grep -q 'pattern' file` without && fallback should flag (exit 1 if not found)."""
+        """`grep -q 'pattern' file` ist ein korrekter Verify — nur ein Hinweis.
+
+        Exit 1 bei fehlendem Treffer ist gewollt. Bis 0.5.43 kam dafuer ein
+        CRITICAL mit Auto-Fix "&& echo '✅ found'", der den Befehl nur lauter
+        machte (Bughunt 2026-11-22, P3-20).
+        """
         from plan_follow.plan_peer_review import run_peer_review
 
         plan = make_plan([
             make_task("p1", verify="grep -q 'pattern' file.txt"),
         ])
-        findings = run_peer_review(plan)
-        assert any(
-            f["check"] == "verify" and f["task_id"] == "p1"
-            for f in findings
-        ), f"Expected verify finding for bare grep, got: {findings}"
+        findings = [
+            f for f in run_peer_review(plan)
+            if f["check"] == "verify" and f["task_id"] == "p1"
+        ]
+        assert len(findings) == 1, findings
+        assert findings[0]["severity"] == "cosmetic"
+        assert findings[0]["fix"] == {}, "der Verify darf nicht umgeschrieben werden"
+        assert "! grep" in findings[0]["description"], "Hinweis muss den Weg nennen"
 
     def test_verify_grep_with_fallback_ok(self):
         """`grep -q ... && echo '✅'` is safe — should not flag."""
@@ -797,3 +805,73 @@ class TestAppliedFixesCounting:
             f"Fix ohne Wirkung wurde als angewandt gezaehlt: {text[:400]}"
         )
         assert "0 auto-fixes angewendet" in text or "auto-fixes" not in text, text[:400]
+
+
+class TestDependsOnHeuristicNoise:
+    """Die depends_on-Heuristik darf nicht bei jedem Task Alarm schlagen (P3-19).
+
+    Bis 0.5.43 pruefte sie ``word in task_name`` gegen {use,run,test,deploy,
+    migrate,update,build} und meldete damit jeden Task mit "Tests", "Runner"
+    oder "because" — Severity IMPORTANT, mit einem Fix-Platzhalter
+    ``{"depends_on": []}``, der nichts aenderte.
+    """
+
+    @staticmethod
+    def _dep_findings(plan):
+        from plan_follow.plan_peer_review import run_peer_review
+
+        return [f for f in run_peer_review(plan) if f["check"] == "depends_on"]
+
+    def test_substring_hits_do_not_fire(self):
+        plan = make_plan([
+            make_task("p1", name="Because of the cache",
+                      files=["a.py"], verify="pytest"),
+            make_task("p2", name="Add runner helper",
+                      files=["a.py"], verify="pytest"),
+            make_task("p3", name="Rebuild the index",
+                      files=["a.py"], verify="pytest"),
+        ])
+        assert self._dep_findings(plan) == []
+
+    def test_no_setup_task_means_no_finding(self):
+        """Ohne Vorgaenger, auf den man sich beziehen koennte, gibt es nichts zu sagen."""
+        plan = make_plan([
+            make_task("p1", name="Use the API", files=["a.py"], verify="pytest"),
+            make_task("p2", name="Test the client", files=["b.py"], verify="pytest"),
+        ])
+        assert self._dep_findings(plan) == []
+
+    def test_setup_task_in_other_area_does_not_fire(self):
+        plan = make_plan([
+            make_task("p1", name="Setup database", files=["db.py"], verify="pytest"),
+            make_task("p2", name="Use the API", files=["api.py"], verify="pytest"),
+        ])
+        assert self._dep_findings(plan) == [], (
+            "verschiedene Dateibereiche sind kein Beleg fuer eine Abhaengigkeit"
+        )
+
+    def test_real_candidate_is_named_and_not_applied(self):
+        plan = make_plan([
+            make_task("p1", name="Setup DB", files=["db.py"], verify="pytest"),
+            make_task("p2", name="Run migration", files=["db.py"], verify="pytest"),
+        ])
+        findings = self._dep_findings(plan)
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding["task_id"] == "p2"
+        assert "p1" in finding["description"], "Kandidat muss benannt sein"
+        assert finding["severity"] == "cosmetic"
+        assert finding["fix"] == {}, "kein Platzhalter-Fix, der nichts aendert"
+        assert finding["suggestion"] == {"depends_on": ["p1"]}
+
+    def test_suggestion_is_not_applied_by_apply_findings(self):
+        from plan_follow.plan_peer_review import apply_findings
+
+        plan = make_plan([
+            make_task("p1", name="Setup DB", files=["db.py"], verify="pytest"),
+            make_task("p2", name="Run migration", files=["db.py"], verify="pytest"),
+        ])
+        updated = apply_findings(plan, self._dep_findings(plan))
+        assert updated["tasks"]["p2"]["depends_on"] == [], (
+            "ein Hinweis darf die Abhaengigkeiten nicht setzen"
+        )

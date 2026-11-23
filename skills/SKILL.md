@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 39 Tools, 3 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.7.0
+version: 1.8.0
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.7.0
+# Plan-Follow Skill v1.8.0
 
-**Plugin-provided skill (plan_follow plugin, v0.5.34).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.5.43).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
@@ -326,6 +326,16 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     Entscheidung, und auf einer Installation unter 0.5.38 läuft das alte Verhalten weiter.
     Die Prüfung „zeigt `plan_current` meine `plan_id`?" bleibt deshalb Pflicht, direkt vor
     dem `plan_complete` — sie kostet einen Call und fängt genau diesen Versionsfall.
+    **Den Index nach der Arbeit zurückgeben.** Wer `plan_select(<eigene plan_id>)` nur benutzt
+    hat, um die eigenen Tasks abzuschließen, stellt am Ende den vorher aktiven Plan der
+    anderen Session wieder her. Sonst erbt sie deinen Plan und läuft in dieselbe Kette aus
+    „not the current task" — du hast ihr den Anker genommen, den sie nicht mehr prüfen kann.
+    Ein Satz im Abschlussbericht genügt.
+    **Der `depends_on`-Verdacht des Auto-Reviews ist Heuristik, kein Befund.** Er wird aus
+    Task-Namen geraten und meldet auch eigenständige Tasks; er ist non-blocking. Nicht als
+    Finding behandeln und die Gliederung nicht danach verbiegen — relevant ist er nur, wenn
+    zwei Tasks dieselbe Datei anfassen (dann serialisiert `depends_on`, siehe
+    `bug-hunt-ivory-green` Punkt 46).
 11. **`auto_verify` läuft in einer Subprocess-Shell mit der Env des Hermes-Prozesses.**
     Verify-Strings mit Kommandosubstitution oder Pipes (`test $(find … | wc -l) -le 5`) können dort
     fehlschlagen, obwohl derselbe String im Terminal grün ist — dann bleibt der Task auf
