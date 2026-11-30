@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.5.46] — 2026-11-25
+
+### Nudge nennt den Aufruf, der wirklich funktioniert
+
+Der `pre_llm_call`-Hinweis bei fehlendem Plan war unter Tool Search unbrauchbar: er
+nannte `tool_call(name='plan_create', arguments={...})`, was kein gültiger Aufruf ist
+(der Sanitizer repariert das nur manchmal), und behauptete zugleich, `plan_create`
+liege eager im Set — stimmt nur ohne Bridge.
+
+Jetzt zustandsabhängig: ohne Bridge der direkte Tool-Name, mit Bridge der kopierbare
+Block `tool_call({"calls":[{"name":"plan_create","arguments":{...}}]})`, auf zwei
+Zeilen unter der 96-Zeichen-Kappung von `_build_banner`. Neu:
+`tests/test_nudge_lines.py` (12 Tests, davon einer rot ohne den Fix) — einmal pro
+Session, Plattform-Skip (cron/webhook/headless/kanban/api), Zeilenlänge in beiden
+Zweigen.
+
+README: Abschnitt „Tools under `tool_search` (deferral)" mit dem `calls`-Format,
+Batching mehrerer Kontroll-Tools in einem Aufruf, und was `enabled: off` kostet.
+
+### Review-Profil `code-intel`
+
+Neues Profil für Umbauten an bestehendem Code. Es prüft, was ein Kompilierlauf
+nicht sieht:
+
+- `code_intel_diagnostics` — `code_lsp op=diagnostics` auf den geänderten
+  Dateien ist leer (statt auf den Build zu warten)
+- `code_intel_impact_checked` — `code_graph op=impact` wurde vor Symbol-
+  Änderungen bemüht (Blast-Radius bekannt)
+- `no_unused_symbols` — `code_review op=unused_finder` meldet keine neuen
+  verwaisten Symbole
+- `no_structural_drift` — Umbenennungen liefen über `code_edit op=rename`
+
+Registriert in `VALID_REVIEW_PROFILES` und `VALID_PROFILES` (Peer-Review),
+Beschreibungen in `get_check_description`. Aufruf:
+`review_profile: "code-intel"` im Task.
+
 ## [0.5.44] — 2026-11-23
 
 ### 🔇 Welle 4: Peer-Review-Rauschen entfernen

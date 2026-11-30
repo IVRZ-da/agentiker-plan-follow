@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.44-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.46-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1755%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.44
+**Version:** 0.5.46
 
-**Tests:** 1743 tests
+**Tests:** 1755 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.46] — 2026-11-25
+
+### Nudge nennt den Aufruf, der wirklich funktioniert
+
+Der `pre_llm_call`-Hinweis bei fehlendem Plan war unter Tool Search unbrauchbar: er
+nannte `tool_call(name='plan_create', arguments={...})`, was kein gültiger Aufruf ist
+(der Sanitizer repariert das nur manchmal), und behauptete zugleich, `plan_create`
+liege eager im Set — stimmt nur ohne Bridge.
+
+Jetzt zustandsabhängig: ohne Bridge der direkte Tool-Name, mit Bridge der kopierbare
+Block `tool_call({"calls":[{"name":"plan_create","arguments":{...}}]})`, auf zwei
+Zeilen unter der 96-Zeichen-Kappung von `_build_banner`. Neu:
+`tests/test_nudge_lines.py` (12 Tests, davon einer rot ohne den Fix) — einmal pro
+Session, Plattform-Skip (cron/webhook/headless/kanban/api), Zeilenlänge in beiden
+Zweigen.
+
+README: Abschnitt „Tools under `tool_search` (deferral)" mit dem `calls`-Format,
+Batching mehrerer Kontroll-Tools in einem Aufruf, und was `enabled: off` kostet.
+
+### Review-Profil `code-intel`
+
 ## [0.5.44] — 2026-11-23
 
 ### 🔇 Welle 4: Peer-Review-Rauschen entfernen
@@ -234,27 +255,6 @@ P2-Protokoll- und Persistenzbefunde sowie die P3.
 - `set_plan_status(plan_id=X)` prüfte X, rief `complete_task` aber auf dem
   aktiven Plan — der **falsche** Plan wurde vollendet. Der genannte Plan wird
   aktiviert. (Beim Abarbeiten dieser Welle selbst aufgetreten: `plan_complete`
-
-## [0.5.42] — 2026-11-23
-
-### 🐛 Bug-Hunt-Welle 2: Gates ehrlich machen
-
-Zweite Welle aus dem Bug-Hunt 2026-11-22 (`references/bughunt-2026-11-22.md`).
-Welle 1 (0.5.41) schloss die P0 und die P1-Kernbefunde; hier folgen die
-P1-Restposten und die Gates, die grün meldeten, ohne zu prüfen.
-
-**Peer-Review**
-
-- **P1-7 Check ④ (Reihenfolge) war blind:** Jede Abhängigkeit eines
-  Gruppen-Tasks auf einen Task außerhalb der Gruppe wurde als `critical`
-  gemeldet — ohne Positionsprüfung. Der Normalfall „Setup-Task T0 → g1{T1,T2}"
-  wurde abgelehnt; die echte Fehlstellung erzeugte dasselbe Finding. Jetzt wird
-  die Position im Task-Array verglichen (Gruppeneintritt = kleinster Index der
-  Mitglieder).
-- **P1-8 Check ⑦ existierte nur im Docstring:** Ein Plan mit kaputtem `verify`
-  erzeugte null Findings. Neu: `verify_executable` prüft `bash -n` und ob der
-  Befehl überhaupt fehlschlagen kann (`|| echo`, `|| true`, `| cat`,
-  `; exit 0`). Die RED-Form `… && exit 1 || echo …` ist ausgenommen.
 
 <!-- END README_AUTO -->
 
@@ -316,6 +316,41 @@ CHANGELOG.md         — Release history
 | **Due Dates** | Soft enforcement (banner warnings only) | Agent must self-enforce via `plan_verify` |
 | **Drift Detection** | Only compares git state against task scope | Not a full audit trail |
 | **Templates** | Free-form plans not supported | Task structure must match template format (by design) |
+
+## 🔍 Tools under `tool_search` (deferral)
+
+When Hermes' Tool Search is active (`tools.tool_search.enabled` is not `off`), plugin
+tools are not in the prompt. Only `tool_search`, `tool_describe` and `tool_call` are
+visible; every `plan_*` tool sits behind that bridge. Calling it directly then fails with
+"not a directly-listed tool".
+
+The bridge takes a **`calls` array**, not named arguments:
+
+```json
+tool_call({"calls":[{"name":"plan_create",
+  "arguments":{"goal":"...","tasks":[...]}}]})
+```
+
+Batch related controls in one call — `plan_current` before `plan_complete`, for example —
+so the extra round trip is paid once instead of per tool:
+
+```json
+tool_call({"calls":[{"name":"plan_current","arguments":{}},
+                    {"name":"plan_complete","arguments":{"task_id":"n1"}}]})
+```
+
+The `pre_llm_call` nudge names the correct form for the current state: the direct tool
+name when no bridge is active, the copyable `calls` block when there is one.
+
+**Cost of turning it off.** `hermes config set tools.tool_search.enabled off` puts all 39
+schemas into every prompt (~11k tokens). If you only need the control path, keep the
+bridge: `plan_create`, `plan_current` and `plan_complete` are the three tools a plan loop
+actually calls, and they cost ~4.8k characters (~1.2k tokens) without the bridge.
+
+**Catalog note.** `hermes plugins validate` reports `no core override` for this plugin
+because it marks those three tools eager by way of `toolsets._HERMES_CORE_TOOLS`, which
+catalog rule 9 forbids. That rebind is the local-only path until Hermes offers a public
+eager seam.
 
 ## 🤖 Subagent-Integration
 

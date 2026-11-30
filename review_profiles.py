@@ -73,6 +73,18 @@ PROFILES: dict[str, dict[str, Any]] = {
             "no_path_traversal",
         ],
     },
+    "code-intel": {
+        "description": "Struktur-Review mit code_intel: LSP-Diagnostics nach dem Edit, "
+                       "Impact vor Symbol-Änderungen, ungenutzter Code und kein "
+                       "Structural-Drift. Für Refactorings und Umbauten an bestehendem Code.",
+        "checks": [
+            "code_compiles",
+            "code_intel_diagnostics",
+            "code_intel_impact_checked",
+            "no_unused_symbols",
+            "no_structural_drift",
+        ],
+    },
     "full": {
         "description": "Alle Checks: Kombination aller Profile — für kritische Tasks.",
         "checks": [
@@ -149,5 +161,13 @@ def get_check_description(check_name: str) -> str:
         "data_validation": "Daten-Validierung (type-checking, bounds-checking)",
         "no_eval": "Keine eval() / exec() / new Function()",
         "no_path_traversal": "Keine Path-Traversal in File-Operationen",
+        "code_intel_diagnostics": "code_lsp op=diagnostics auf allen geänderten Dateien "
+                                  "ist leer (0 Errors), statt auf den Build zu warten",
+        "code_intel_impact_checked": "Bei geänderten Symbolen wurde code_graph op=impact "
+                                     "geprüft (Blast-Radius bekannt, Aufrufer angepasst)",
+        "no_unused_symbols": "code_review op=unused_finder meldet keine neuen "
+                             "verwaisten Symbole/Imports",
+        "no_structural_drift": "Keine Umbenennung ohne code_edit op=rename (Struktur und "
+                               "Aufrufer bleiben konsistent)",
     }
     return descriptions.get(check_name, f"Unbekannter Check: {check_name}")

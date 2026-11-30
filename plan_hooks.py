@@ -1067,14 +1067,17 @@ def _nudge_lines(session_id: str, platform: str = "") -> list:
     if _nudge_turns[key] < _NUDGE_AFTER_TURNS:
         return []
     _NUDGE_SESSIONS.add(key)
-    lines = [
-        "ℹ️ Kein aktiver Plan — Aufgabe > 2 Min?",
-        "→ plan_create(goal=..., tasks=[...]) liegt eager im Set.",
-    ]
-    # Der Bridge-Hinweis gilt nur, solange Hermes die Tools wirklich deferrt
-    # (tools.tool_search.enabled != off). Sonst nennt er ein Tool, das es nicht gibt.
+    lines = ["ℹ️ Kein aktiver Plan — Aufgabe > 2 Min?"]
+    # Der Hinweis nennt genau den Weg, der in diesem Zustand funktioniert: ohne Bridge
+    # der direkte Tool-Name, mit Bridge der fertige tool_call-Block. Ein blosses
+    # "tool_call(name=...)" ist kein gueltiger Aufruf (der Sanitizer repariert ihn nur
+    # manchmal) und ein direkter Name waere hinter der Bridge ein toter Verweis.
     if _tool_search_active():
-        lines.append("→ sonst: tool_call(name='plan_create', arguments={...})")
+        lines.append('→ deferred, so geht es in einem Schritt:')
+        lines.append('   tool_call({"calls":[{"name":"plan_create",')
+        lines.append('   "arguments":{"goal":"...","tasks":[...]}}]})')
+    else:
+        lines.append("→ plan_create(goal=..., tasks=[...]) direkt aufrufbar.")
     lines.append("Kein Ad-hoc-Markdown-Plan.")
     return lines
 

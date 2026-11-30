@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 39 Tools, 3 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.8.0
+version: 1.8.1
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.8.0
+# Plan-Follow Skill v1.8.1
 
-**Plugin-provided skill (plan_follow plugin, v0.5.43).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.5.44).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
@@ -137,6 +137,18 @@ Bei erledigtem Plan ist der Banner stumm, bis auf zwei Zeilen, genau einmal pro 
 - **Auto-Verify:** `plan_complete(task_id, auto_verify=true)` führt verify-Command aus
 - **Auto-Commit:** `plan_complete(task_id, auto_commit=true)` committed Task-Files via Git
 - **Auto Peer Review:** VOR dem Persistieren auf einem Draft — `run_peer_review()` (8-Punkte-Checkliste) + `apply_findings()`; auto-fixbare Findings werden übernommen, verbleibende critical Findings verhindern das Speichern (`status=error`, keine Plan-Datei). Review-Tasks (`kind: review`, p0) sind von verify/files/profile ausgenommen.
+  - **Findings tragen `severity`, `fix` und `suggestion`.** Geschrieben wird nur `fix`
+    (über `APPLYABLE_FIX_KEYS`); ein Hinweis ohne Gewissheit gehört in `suggestion` — sonst
+    schreibt der Auto-Fix in fremde Befehle, ohne etwas zu ändern. `applied_fixes` zählt nur
+    echte Vorher/Nachher-Differenzen eines Tasks, nicht die Zahl der Schreibversuche.
+  - **Namensheuristiken brauchen `\b`-Wortgrenzen und einen Beleg.** `word in task_name`
+    erfasst „Ände**run**gen", „because" (`use`) und „Runner" (`run`) — fast jeder Code-Task
+    bekam einen Befund. Ohne nachweisbaren Kandidaten (früherer Task mit Vorarbeits-Namen im
+    selben Dateibereich) gibt es keine Meldung, und eine Empfehlung ist `cosmetic` statt
+    `important`: sie soll nie blockieren.
+  - **Ein `grep -q …` als verify ist korrekt.** Exit 1 bei fehlendem Treffer ist genau das
+    gewünschte Gate; nur wenn Fehlen grün sein soll, gehört `! grep -q …` hin. Ein Auto-Fix,
+    der `&& echo '✅ found'` anhängt, ändert die Semantik nicht und schreibt in fremde Befehle.
 - **TTS Marker:** `[TTS:event=plan_created]` bei create, `[TTS:event=task_completed]` bei complete
 - **Cross-Session Koordination:** Sessions, Locks, Notifications via `coord_state.py` (atomic JSON)
 - **Roadmap-Management:** YAML-basierte Phasen mit Abhängigkeiten und Prioritäten
@@ -331,11 +343,16 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     anderen Session wieder her. Sonst erbt sie deinen Plan und läuft in dieselbe Kette aus
     „not the current task" — du hast ihr den Anker genommen, den sie nicht mehr prüfen kann.
     Ein Satz im Abschlussbericht genügt.
-    **Der `depends_on`-Verdacht des Auto-Reviews ist Heuristik, kein Befund.** Er wird aus
-    Task-Namen geraten und meldet auch eigenständige Tasks; er ist non-blocking. Nicht als
-    Finding behandeln und die Gliederung nicht danach verbiegen — relevant ist er nur, wenn
-    zwei Tasks dieselbe Datei anfassen (dann serialisiert `depends_on`, siehe
-    `bug-hunt-ivory-green` Punkt 46).
+    **Der `depends_on`-Verdacht des Auto-Reviews ist Heuristik, kein Befund.** Seit 0.5.44
+    meldet er nur noch, wenn ein **früherer** Task im selben Dateibereich nach Vorarbeit klingt
+    (setup/init/migrate/install/bootstrap/seed) und der eigene Task nach Verbrauch
+    (use/run/test/deploy/build/update) — dann steht der Kandidat in der Meldung, die Severity
+    ist `cosmetic` und der Vorschlag liegt in `suggestion` statt `fix`. Fehlt der Kandidat,
+    kommt keine Meldung. Frühere Versionen matchten Substrings (`run` in „Änderungen") und
+    meldeten `important` auch bei eigenständigen Tasks. In jedem Fall: nicht als Finding
+    behandeln und die Gliederung nicht danach verbiegen — relevant ist er nur, wenn zwei Tasks
+    dieselbe Datei anfassen (dann serialisiert `depends_on`, siehe `bug-hunt-ivory-green`
+    Punkt 46).
 11. **`auto_verify` läuft in einer Subprocess-Shell mit der Env des Hermes-Prozesses.**
     Verify-Strings mit Kommandosubstitution oder Pipes (`test $(find … | wc -l) -le 5`) können dort
     fehlschlagen, obwohl derselbe String im Terminal grün ist — dann bleibt der Task auf
@@ -407,8 +424,14 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     ID vorab selbst festlegen (Buchstaben, Ziffern, Bindestrich), Sonderzeichen im `goal`
     vermeiden — der Retry ohne Pfad geht durch.
     **Die Tool-Ausgabe kürzt die ID zusätzlich mit `…`** (`2026-11-18-plan_follow:-parallele…`).
-    Eine solche Anzeige als `plan_select`-Argument schlägt mit „Plan not found" fehl —
-    vollständige ID aus `ls ~/.hermes/plans/ | grep -i <thema>` holen.
+    Eine solche Anzeige als `plan_select`-Argument schlägt mit „Plan not found" fehl.
+    **Auch die selbst aus dem Goal gebaute ID trifft nicht.** Der Slug wird normalisiert und
+    gekürzt (`2026-11-22-bug-hunt-runde-4-abarbeiten:-alle-22-bef`); wer
+    `plan_select('2026-11-22-bug-hunt-runde-4-abarbeiten')` rät, bekommt „not found", obwohl
+    der Plan existiert. Vollständige ID immer aus `plan_list()` kopieren (Tool-Ausgabe, nicht
+    `ls | grep`), und dort `is_active`/`current_task` gegenprüfen: in einer geteilten
+    Installation ist der aktive Plan oft ein FREMDER, und `plan_status()` zeigt dann dessen
+    Tasks statt der eigenen.
 13. **Bei Template-Plänen zuerst `p0` abschließen.** `plan_create` mit `template` stellt
     einen Peer-Review-Task `p0` voran; der ist der aktuelle Task. Ein `plan_complete` auf
     den ersten eigenen Task scheitert mit `Task 'X' is not the current task. Aktuell: p0`.
@@ -420,6 +443,14 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     `plan_complete` geschrieben wird — und das kostet eine Runde. Artefakt zuerst schreiben,
     dann abschließen. Wer den Verify an eine Datei bindet, die ein *späterer* Task erzeugt,
     baut die Prüfung falsch herum.
+    **Der Pfad im verify muss die Datei sein, die der Task wirklich schreibt — inklusive
+    Repo.** Wird der Verify beim Planen auf einen Wunschnamen gesetzt und die Arbeit landet
+    woanders (`<anderes-plugin>/tests/test_x.py` statt `<ziel-plugin>/tests/test_x.py`),
+    meldet `auto_verify` nur `exit_code: 5` mit `no tests ran` — kein Hinweis auf den
+    falschen Pfad. Nach dem Umsetzen mit `plan_update(task_id, {"verify": …, "files": […]})`
+    auf den echten Ort nachziehen, sonst arbeitest du gegen eine Prüfung, die nie etwas
+    prüfen kann. Exit 5 heißt immer „kein Test gesammelt“: entweder falscher Pfad oder
+    `-k`-Filter ohne Treffer — beides ein Plan-Fehler, kein Testfehler.
 17. **Einen erledigten Task sofort abschließen, nicht „später mitsammeln“.** Wer nach
     erledigter Arbeit direkt den nächsten Task beginnt, bekommt beim nächsten
     `plan_complete` die Meldung `Task 'X' is not the current task. Aktuell: <vorheriger>`

@@ -81,7 +81,7 @@ PEER_REVIEW_CHECKS: list[dict[str, Any]] = [
     },
 ]
 
-VALID_PROFILES = {"none", "unit-test", "api-route", "ui-component", "security", "full"}
+VALID_PROFILES = {"none", "unit-test", "api-route", "ui-component", "security", "code-intel", "full"}
 
 # Patterns for meaningless verify commands
 # A verify command MUST actually test something (exit code != 0 on failure).

@@ -24,7 +24,7 @@ from .tools.descriptions import TOOL_DESCRIPTIONS
 logger = logging.getLogger("plan_follow")
 
 # Zentral definierte Review-Profile — nicht duplizieren!
-VALID_REVIEW_PROFILES = ["none", "unit-test", "api-route", "ui-component", "security", "full"]
+VALID_REVIEW_PROFILES = ["none", "unit-test", "api-route", "ui-component", "security", "code-intel", "full"]
 VALID_REVIEW_PROFILES_WITH_AUTO = ["auto"] + VALID_REVIEW_PROFILES
 
 
