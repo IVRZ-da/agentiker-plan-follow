@@ -212,7 +212,24 @@ Zweigen.
 README: Abschnitt „Tools under `tool_search` (deferral)" mit dem `calls`-Format,
 Batching mehrerer Kontroll-Tools in einem Aufruf, und was `enabled: off` kostet.
 
+## [0.5.45] — 2026-11-23
+
 ### Review-Profil `code-intel`
+
+Neues Profil für Umbauten an bestehendem Code. Es prüft, was ein Kompilierlauf
+nicht sieht:
+
+- `code_intel_diagnostics` — `code_lsp op=diagnostics` auf den geänderten
+  Dateien ist leer (statt auf den Build zu warten)
+- `code_intel_impact_checked` — `code_graph op=impact` wurde vor Symbol-
+  Änderungen bemüht (Blast-Radius bekannt)
+- `no_unused_symbols` — `code_review op=unused_finder` meldet keine neuen
+  verwaisten Symbole
+- `no_structural_drift` — Umbenennungen liefen über `code_edit op=rename`
+
+Registriert in `VALID_REVIEW_PROFILES` und `VALID_PROFILES` (Peer-Review),
+Beschreibungen in `get_check_description`. Aufruf:
+`review_profile: "code-intel"` im Task.
 
 ## [0.5.44] — 2026-11-23
 
@@ -234,27 +251,6 @@ untergehen.
   **früheren** Task gibt, dessen Name nach Vorarbeit klingt
   (setup/init/migrate/install/bootstrap/seed) **und** der dieselben Dateien
   anfasst. Ohne Kandidat gibt es keine Aussage — also keine Meldung.
-
-## [0.5.43] — 2026-11-23
-
-### 🐛 Bug-Hunt-Welle 3: Härtung
-
-Dritte und letzte Welle aus dem Bug-Hunt 2026-11-22
-(`references/bughunt-2026-11-22.md`). Welle 1 (0.5.41) schloss die P0 und die
-P1-Kernbefunde, Welle 2 (0.5.42) die restlichen P1/P2-Gates. Hier folgen die
-P2-Protokoll- und Persistenzbefunde sowie die P3.
-
-**MCP-Server (P2-6, P2-7, P3-4)**
-
-- Der Server antwortete auf `list_tools`/`call_tool` — **nicht** auf die
-  Spec-Namen `tools/list`/`tools/call`. Jeder echte Client sah 0 Tools. Beide
-  Namen werden bedient (Altnamen als Alias), Antworten tragen `"jsonrpc": "2.0"`.
-- stdio listete 5 Tools, HTTP nur 3 — jetzt **eine** `tool_definitions()` und
-  **ein** `handle_request()` für beide Transporte.
-- `serverInfo.version` war hartkodiert `0.1.0`; jetzt aus `VERSION`.
-- `set_plan_status(plan_id=X)` prüfte X, rief `complete_task` aber auf dem
-  aktiven Plan — der **falsche** Plan wurde vollendet. Der genannte Plan wird
-  aktiviert. (Beim Abarbeiten dieser Welle selbst aufgetreten: `plan_complete`
 
 <!-- END README_AUTO -->
 
@@ -321,7 +317,9 @@ CHANGELOG.md         — Release history
 
 When Hermes' Tool Search is active (`tools.tool_search.enabled` is not `off`), plugin
 tools are not in the prompt. Only `tool_search`, `tool_describe` and `tool_call` are
-visible; every `plan_*` tool sits behind that bridge. Calling it directly then fails with
+visible, and every `plan_*` tool sits behind that bridge — except the three hot-path
+controls (`plan_create`, `plan_current`, `plan_complete`), which this plugin keeps eager
+through its core-toolset rebind. Calling a deferred one directly fails with
 "not a directly-listed tool".
 
 The bridge takes a **`calls` array**, not named arguments:

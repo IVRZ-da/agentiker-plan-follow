@@ -278,6 +278,14 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
      `plan_validate(plan_id)` → `plan_status()`
    - In `verify` nur ASCII und einfache Anführungszeichen verwenden; mehrzeilige oder
      backslash-lastige Regex-Kommandos stattdessen in ein `scripts/`-Skript auslagern.
+   - **Kein Python-Einzeiler mit Liste oder Comprehension im verify.** Die verschachtelten
+     Quotes zerfallen beim Durchreichen: `python3 -c 'rows=[l for l in s.splitlines() …]'`
+     kommt als `rows=` an, und der Verify scheitert an sich selbst statt am Code — die
+     Fehlermeldung (`SyntaxError`, `AssertionError` ohne Inhalt) sieht nach einem
+     Code-Problem aus. Dasselbe gilt für `assert all(x < 89 for x in y), [len(x) …]`, weil
+     das Komma als Argumenttrenner gelesen wird. Solche Prüfungen als
+     `scripts/check_x.py` ablegen und nur `python3 scripts/check_x.py` aufrufen; alles
+     andere auf `grep`/`test`-Ketten beschränken.
 8. **Was der Auto-Review beim Anlegen ablehnt** — `plan_create` endet dann mit
    `status=blocked` und schreibt nichts auf Disk:
    - `parallel_groups`-Tasks, die per `depends_on` auf einen Task **ausserhalb** der Gruppe
@@ -477,9 +485,30 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
 2. Task bearbeiten
 3. `plan_review(task_id)` → Checks anzeigen
 4. `delegate_task` mit `build_review_prompt()` → Reviewer prüft
-5. `save_review_result(task_id, result)` persistieren
+5. `plan_review_save_result(task_id, status=…, summary=…, issues=…)` persistieren
 6. `plan_complete(task_id)` → Review-Gate gibt frei
 7. Bei Fail: Issues fixen → erneut reviewen
+
+**Zwei Gates scheitern an der Umgebung, nicht am Code — beide haben einen legalen Ausweg,
+der den Review trotzdem stattfinden lässt:**
+
+- **`review_files_missing`** („keine der Task-Dateien hat lesbaren Inhalt"): `task.files`
+  werden gegen das **cwd der Session** aufgelöst, nicht gegen `repo:` am Plan. Ein Task mit
+  `files: ["plan_hooks.py"]` in einem Plan über `~/.hermes/plugins/plan_follow` findet
+  nichts, obwohl die Datei existiert. Fix: `plan_update(task_id, {"files": [absolute
+  Pfade]})` — danach prüft der Reviewer wirklich den Quelltext.
+- **`coverage_failed` mit „pytest-cov nicht installiert"**: `plan_auto_review` misst mit dem
+  *System*-Python, nicht mit dem Projekt-venv. Hat der Pre-Commit-Hook dieselbe Schwelle
+  eben erst bestanden (`TOTAL … 90.57%`), ist die Messung vorhanden — nur am falschen
+  Interpreter. Dann `plan_review(task_id, profile=…)` statt `plan_auto_review` nehmen, den
+  Reviewer per `delegate_task` selbst starten und mit `plan_review_save_result` setzen.
+  `skip_review=true` ist **keine** Lösung: es ersetzt den Review, statt ihn zu verlegen.
+
+**Ein Review-Prompt an einen Subagenten braucht Befehle, nicht Behauptungen.** Nenne Repo,
+Commit, den erwarteten Teststand (`python3 -m pytest tests/ -q` → „1755 passed") und was er
+**nicht** tun darf: nichts ändern, nicht committen, nicht stashen. Sonst probiert der
+Reviewer `git stash` aus und verändert genau den Stand, den er prüfen soll — und du musst
+den Arbeitsbaum danach gegen den Commit zurücksetzen.
 
 ## Externer Peer Review (Standard bei jedem Nicht-Trivial-Plan)
 

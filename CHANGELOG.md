@@ -19,6 +19,8 @@ Zweigen.
 README: Abschnitt „Tools under `tool_search` (deferral)" mit dem `calls`-Format,
 Batching mehrerer Kontroll-Tools in einem Aufruf, und was `enabled: off` kostet.
 
+## [0.5.45] — 2026-11-23
+
 ### Review-Profil `code-intel`
 
 Neues Profil für Umbauten an bestehendem Code. Es prüft, was ein Kompilierlauf
