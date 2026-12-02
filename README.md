@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.47-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1807%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.48-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1809%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.47
+**Version:** 0.5.48
 
-**Tests:** 1807 tests
+**Tests:** 1809 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.48] — 2026-12-02
+
+### Auto-Verify nennt die Umgebung als Ursache
+
+Scheitert ein verify-Befehl, weil der Interpreter kein pytest hat oder der Befehl
+im PATH des Gateway-Prozesses fehlt, trug das Ergebnis bisher nur `exit_code` und
+`stderr` — gesucht wurde der Fehler dann im Code, obwohl die Umgebung schuld war.
+`auto_verify_task` liefert jetzt ein `hint`-Feld:
+
+- `No module named pytest` → Interpreter absolut setzen
+  (`/usr/bin/python3 -m pytest …`), nicht bloss `python3`.
+- Shell-eigenes „Kommando nicht gefunden" → absoluter Pfad oder ein Script unter
+  `~/.hermes/scripts/`.
+
+Ein fehlendes Eingabefile (`cat: daten.csv: No such file or directory`) erzeugt
+bewusst **keinen** PATH-Hinweis. Die erste Fassung prüfte auf `No such file` und
+meldete damit bei jedem fehlenden File einen falschen PATH-Fehler; der Hinweis
+greift jetzt nur bei einer Shell-Meldung in der ersten Zeile (deutsch und
+englisch).
+
+
 ## [0.5.47] — 2026-12-02
 
 ### Honcho raus, fts5-Memory rein
@@ -232,25 +253,6 @@ Zweigen.
 
 README: Abschnitt „Tools under `tool_search` (deferral)" mit dem `calls`-Format,
 Batching mehrerer Kontroll-Tools in einem Aufruf, und was `enabled: off` kostet.
-
-## [0.5.45] — 2026-11-23
-
-### Review-Profil `code-intel`
-
-Neues Profil für Umbauten an bestehendem Code. Es prüft, was ein Kompilierlauf
-nicht sieht:
-
-- `code_intel_diagnostics` — `code_lsp op=diagnostics` auf den geänderten
-  Dateien ist leer (statt auf den Build zu warten)
-- `code_intel_impact_checked` — `code_graph op=impact` wurde vor Symbol-
-  Änderungen bemüht (Blast-Radius bekannt)
-- `no_unused_symbols` — `code_review op=unused_finder` meldet keine neuen
-  verwaisten Symbole
-- `no_structural_drift` — Umbenennungen liefen über `code_edit op=rename`
-
-Registriert in `VALID_REVIEW_PROFILES` und `VALID_PROFILES` (Peer-Review),
-Beschreibungen in `get_check_description`. Aufruf:
-`review_profile: "code-intel"` im Task.
 
 <!-- END README_AUTO -->
 

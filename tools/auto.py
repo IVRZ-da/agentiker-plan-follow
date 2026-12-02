@@ -220,12 +220,48 @@ def auto_verify_task(verify_cmd: str, timeout: int = 120) -> dict:
 
     std_out = out[-1000:] if out else ""
     std_err = err[-1000:] if err else ""
-    return {
+    result = {
         "status": "passed" if proc.returncode == 0 else "failed",
         "exit_code": proc.returncode,
         "stdout": std_out,
         "stderr": std_err,
     }
+    hint = _environment_hint(std_err)
+    if hint:
+        result["hint"] = hint
+    return result
+
+
+def _environment_hint(stderr: str) -> str:
+    """Hinweis, wenn der Fehlschlag an der Umgebung liegt, nicht am Code.
+
+    Belegt am 2026-11-30: Der Hermes-Gateway laeuft mit einem Python unter
+    ``~/.hermes/tools/…``, in dem pytest fehlt. Ein Verify-Befehl mit blossem
+    ``python3`` scheitert dort mit ``No module named pytest`` (Exit 1), waehrend
+    derselbe Befehl im Entwickler-Terminal gruen ist — das kostete zwei
+    komplett gruene Tasks das Gate.
+    """
+    err = stderr or ""
+    if "No module named pytest" in err or "No module named 'pytest'" in err:
+        return (
+            "Verify lief mit einem Python ohne pytest (meist der Hermes-Interpreter "
+            "unter ~/.hermes/tools/…). Interpreter absolut setzen, z.B. "
+            "`/usr/bin/python3 -m pytest …` — nicht bloss `python3`."
+        )
+    # Nur ein Shell-eigener "Befehl nicht gefunden" zaehlt. Ein blosses
+    # "No such file or directory" kommt auch bei fehlenden Eingabedateien
+    # (`cat: daten.csv: No such file or directory`) — dort waere der PATH-Hinweis
+    # schlicht falsch (Review 2026-12-02).
+    first_line = err.strip().splitlines()[0] if err.strip() else ""
+    if first_line.startswith(("bash: ", "sh: ", "/bin/sh: ", "/bin/bash: ")) and any(
+        marker in first_line
+        for marker in ("command not found", "Kommando nicht gefunden", ": not found")
+    ):
+        return (
+            "Befehl ist im PATH des Gateway-Prozesses nicht vorhanden. "
+            "Absoluten Pfad verwenden oder ein Script unter ~/.hermes/scripts/ aufrufen."
+        )
+    return ""
 
 
 def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:

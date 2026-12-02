@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.5.48] — 2026-12-02
+
+### Auto-Verify nennt die Umgebung als Ursache
+
+Scheitert ein verify-Befehl, weil der Interpreter kein pytest hat oder der Befehl
+im PATH des Gateway-Prozesses fehlt, trug das Ergebnis bisher nur `exit_code` und
+`stderr` — gesucht wurde der Fehler dann im Code, obwohl die Umgebung schuld war.
+`auto_verify_task` liefert jetzt ein `hint`-Feld:
+
+- `No module named pytest` → Interpreter absolut setzen
+  (`/usr/bin/python3 -m pytest …`), nicht bloss `python3`.
+- Shell-eigenes „Kommando nicht gefunden" → absoluter Pfad oder ein Script unter
+  `~/.hermes/scripts/`.
+
+Ein fehlendes Eingabefile (`cat: daten.csv: No such file or directory`) erzeugt
+bewusst **keinen** PATH-Hinweis. Die erste Fassung prüfte auf `No such file` und
+meldete damit bei jedem fehlenden File einen falschen PATH-Fehler; der Hinweis
+greift jetzt nur bei einer Shell-Meldung in der ersten Zeile (deutsch und
+englisch).
+
+Tests: `tests/test_auto_verify_pytest.py` (12) — Exit-Code als Urteil,
+Pipe-Semantik (`false | true` = 0, mit `pipefail` rot), echter pytest-Lauf,
+Hinweis-Fälle inklusive Negativprobe.
+
 ## [0.5.47] — 2026-12-02
 
 ### Honcho raus, fts5-Memory rein
