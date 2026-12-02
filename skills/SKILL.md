@@ -25,6 +25,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage m
 | `plan_todo(todos, merge)` | Todo-Liste aus Plan-Tasks (ersetzt built-in `todo`) |
 | `plan_update(task_id, changes)` | Task-Eigenschaften ändern |
 | `plan_review(task_id, profile, depth)` | Review für aktuellen Task starten |
+| `plan_review_save_result(task_id, status, summary, issues)` | Review-Ergebnis setzen — **deferred**, Aufruf über `tool_call` |
 | `plan_auto_review(task_id, profile, depth)` | Automatischer Review mit Coverage + Prompt-Builder |
 | `plan_review_profiles()` | Verfügbare Review-Profile anzeigen |
 | `plan_list(include_archived)` | Alle Pläne anzeigen (auch archivierte) |
@@ -132,7 +133,7 @@ Bei erledigtem Plan ist der Banner stumm, bis auf zwei Zeilen, genau einmal pro 
 - **pre_llm_call Hook** injiziert den Task-Banner alle 4 Turns bzw. sofort bei Task-Wechsel oder geänderter Zustands-Signatur. Beim ersten Turn einer Session wird der Plan einmalig von Disk adoptiert — nur wenn die Session ihn besitzt (kein Cross-Session-Leak). Danach gewinnt immer der Disk-Stand (Signatur-Check).
 - **Schreibpfad geschützt (v0.5.33):** `_save_plan` prüft die Disk-Signatur (`PlanConflictError` + Konfliktkopie), schreibt atomar (`mkstemp` + `os.replace`) und verweigert archivierte Pläne (`PlanGoneError`). Mutierende Tools laden über `plan_for_write()` frisch von der Platte.
 - **Locks sind opt-in:** `PLAN_FOLLOW_LOCKS=1` aktiviert Auto-Lock/Release; Default aus. Freigabe nur, wenn die Besitzer-Session fehlt oder selbst stale ist.
-- **Disk-Recovery:** via `plans_index.json`/neuester Plan-Datei — im Hook beim ersten Turn der Session, sonst beim ersten `plan_`-Tool-Aufruf. Der Honcho-Fallback wurde in v0.5.32 entfernt (HTTP 422, speicherte nur die plan_id).
+- **Disk-Recovery:** via `plans_index.json`/neuester Plan-Datei — im Hook beim ersten Turn der Session, sonst beim ersten `plan_`-Tool-Aufruf. Der Honcho-Fallback wurde in v0.5.32 entfernt (HTTP 422, speicherte nur die plan_id). **Seit v0.5.47** übernimmt ein lokaler fts5-Memory-Spiegel diese Rolle (origin `plan_follow/<plan_id>`; `PLAN_FOLLOW_MEMORY_SYNC=0` schaltet ab, `PLAN_FOLLOW_MEMORY_DB` zeigt auf eine andere DB): dritter Recovery-Schritt, aber nur bei Status `active`/`in_progress`, existierender Plan-Datei **und** offenem `current_task`. Die Plan-Datei bleibt die einzige Wahrheit; ein Fehler im Spiegel blockiert weder `plan_create` noch `plan_complete`.
 - **Parallele Gruppen:** `plan_create(parallel_groups={"g1": {"tasks": ["a","b"]}})`
 - **Auto-Verify:** `plan_complete(task_id, auto_verify=true)` führt verify-Command aus
 - **Auto-Commit:** `plan_complete(task_id, auto_commit=true)` committed Task-Files via Git
@@ -185,7 +186,7 @@ plan_follow/
 ├── _fmt.py              — Rich-Formatierung (fmt_ok/err/warn/table/banner/code/json)
 ├── tools/               — plan_core Subpackage (10 + 3 Hilfsmodule)
 │   ├── base.py          — Module-State, Persistenz, Session-ID
-│   ├── coordination.py  — Honcho, Git, Lock-Integration
+│   ├── coordination.py  — fts5-Memory-Spiegel, Git, Lock-Integration
 │   ├── task.py          — Task CRUD (create, complete, set_active)
 │   ├── status.py        — Status, Liste, Progress-Formatierung
 │   ├── plan_mgmt.py     — Abort, Delete, Due-Dates, Archive
@@ -243,6 +244,10 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
    Plan eine Prüfung, die nichts prüft.
 4. `plan_update` ist pro `tool_call` ein einzelner Aufruf. Lokale Plan-Tools nicht in einem
    Block bündeln; nur `connectors__`-Tools dürfen gebündelt werden.
+   **`changes` ist verschachtelt:** `{"task_id": "T2", "changes": {"verify": "…"}}`, nicht
+   `{"task_id": "T2", "verify": "…"}`. Das flache Formular bricht mit „missing required
+   argument(s): changes" ab — das sieht nach einem fehlenden Schema-Feld aus, ist aber eine
+   falsch gebaute Payload.
 5. Verify-Befehle müssen fehlschlagen können. Scheinprüfungen wie `test -n "1"` immer
    verwerfen, sie bestehen immer und schützen nichts. Zwei Gegenproben sichern das ab:
    - **Kein Pipe am Ende.** `cmd | tail -3` liefert den Exit-Code von `tail`, nicht von
@@ -250,6 +255,13 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
      weitergeben: `cmd > /tmp/v.log 2>&1; rc=$?; tail -3 /tmp/v.log; exit $rc`. Verkettete
      Prüfungen mit `test $rc1 -eq 0 -a $rc2 -eq 0` abschließen, nie mit `;` (das letzte
      Kommando gewinnt).
+   - **Unter `set -o pipefail` wird `cmd | grep -q …` auch bei TREFFER rot**, sobald `cmd`
+     selbst mit ≠0 endet (`hermes cron list`, `git log` mit Warnung, jeder Client mit
+     Exit-Code). In einem Status-/Verify-Skript ist das ein Fehlalarm gegen die eigene
+     Anlage: `grep` findet den Eintrag, `pipefail` gibt 1 zurück, und man sucht den Fehler
+     im geprüften System statt im Skript. Output erst einsammeln, dann prüfen:
+     `out="$(cmd 2>/dev/null || true)"; grep -qi muster <<<"$out"`. Gegenprobe vor dem
+     Urteil: den Treffer künstlich herstellen und den Exit-Code des Skripts ansehen.
    - **Vor der Implementierung einmal laufen lassen.** Ein Verify, der schon jetzt grün ist,
      prüft nichts. Die `-k`-Filter auf Testnamen setzen, die es noch nicht gibt
      (`-k 'stats_cache or ranking_snapshot'`): pytest endet dann mit Exit 5 („no tests ran")
@@ -379,11 +391,36 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
       gesammelt). Fix: jeden Interpreter-Aufruf im Verify mit `env -u PYTHONPATH` prefixen
       (`env -u PYTHONPATH /path/to/venv/bin/python -m pytest …`). Im Terminal-Tool tritt das
       nicht auf — nur im `plan_complete`-Pfad, was die Diagnose verfälscht.
+    - **Derselbe geerbte `PYTHONPATH` killt den Pre-Commit-Hook.** `git commit` startet den
+      Hook, der Hook erbt die Env der Session, und sein `python3` (3.13) importiert die
+      3.14-`site-packages` aus `PYTHONPATH`: `ModuleNotFoundError: hypothesis._native`, Commit
+      abgelehnt, obwohl dieselbe Suite im Terminal grün läuft. Commit deshalb mit
+      `env -u PYTHONPATH git commit …` — das gilt für JEDEN Repo-Commit aus einer
+      Hermes-Session, nicht nur für Verifies. Weil der Hook danach in seiner eigenen
+      Umgebung prüft, vorher `env -u PYTHONPATH /usr/bin/python3 -c "import pytest_cov"`
+      verifizieren, BEVOR ein Coverage-Gate blockierend gestellt wird — sonst blockiert der
+      Hook jeden Commit, auch den ersten nach der Änderung.
     - **`python3` im Verify ist nicht dein Terminal-`python3`.** Die Subprocess-Shell löst
       `python3` gegen die Hermes-Runtime auf, in der z. B. `pytest` fehlt (`No module named
       pytest`), obwohl derselbe Befehl im Terminal grün ist. Interpreter absolut angeben
       (`/usr/bin/python3 -m pytest tests -q`), nachdem du ihn einmal geprüft hast
       (`/usr/bin/python3 -c 'import pytest'`).
+      **Seit 2026-11-30 nennt `auto_verify_task` die Ursache selbst:** endet der Verify mit
+      `No module named pytest`, trägt das Ergebnis ein `hint`-Feld mit dem absoluten
+      Interpreter-Vorschlag; bei unbekanntem Befehl (`Kommando nicht gefunden`) einen
+      PATH-Hinweis. Das Urteil bleibt ausschließlich der Exit-Code — der Hinweis erklärt nur.
+      **Bewährtes Muster:** die ganze Prüflogik in ein Script unter `~/.hermes/scripts/`
+      legen, dort `PYTHON="${GATE_PYTHON:-/usr/bin/python3}"` setzen und im Task-`verify`
+      nur `bash /home/jo/.hermes/scripts/verify_x.sh` aufrufen. Dann ist der Verify kurz
+      (keine Quote-Verschachtelung), der Interpreter eindeutig und im Terminal identisch
+      ausführbar — genau das trennt „grün im Terminal, rot im Gate“.
+      **Für Pläne mit mehreren Artefakt-Tasks: EIN Skript mit `--phase <task_id>`.**
+      Jede Phase prüft die harte Bedingung ihres Tasks (Datei existiert, Mindestzeilen,
+      Store-Zustand, Pflichtfelder) und beendet mit dem Exit-Code der Prüfung. Vorteil
+      gegen N Einzel-Verifies: ein Skript zu pflegen, alle Verify-Strings bleiben kurz
+      (`python3 …/check.py --phase t3`), und ein Fehlschlag nennt den Grund im Klartext
+      (`FAIL: nur 3 Proben-Zeilen, erwartet >= 8`). Die Bedingung muss aus den Daten
+      kommen, nicht aus `echo` — sonst besteht der Plan eine Prüfung, die nie rot wird.
     - **Modul ≠ Binary.** `python3 -m ruff check .` scheitert mit `No module named ruff`,
       obwohl der `ruff`-Binary auf dem PATH liegt und derselbe Aufruf im Terminal grün ist.
       Die Hermes-Runtime hat die CLI als Binary, nicht als installiertes Paket. Für
@@ -406,6 +443,11 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     - **Remote-Vergleich nicht über lokale Refs.** `git rev-parse github/main` schlägt fehl,
       wenn der Ref lokal nie gefetcht wurde, obwohl der Push klappte. Stattdessen
       `test "$(git rev-parse HEAD)" = "$(git ls-remote <remote> refs/heads/main | cut -f1)"`.
+      **Zwei Remotes in einem `git fetch a b` gehen nicht:** git liest den zweiten Namen als
+      RefSpec und bricht mit Exit 128 ab (`Konnte Remote-Referenz <name> nicht finden`).
+      Einzeln fetchen (`git fetch -q forgejo && git fetch -q github`) oder `git fetch --all`.
+      Der Exit 128 sieht nach Netzwerk/SSH aus, ist aber ein Aufruffehler — wer am SSH-Key
+      debuggt, sucht am falschen Ende.
     - **Kein `grep -q pattern && exit 1`-Muster** — das `||`/`&&`-Konstrukt feuert auch bei
       gefundenem Pattern falsch. `test -z "$(git status --porcelain)"` bzw.
       `if grep -q …; then exit 1; else echo ✅; fi` schreiben.
@@ -464,9 +506,23 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     `plan_complete` die Meldung `Task 'X' is not the current task. Aktuell: <vorheriger>`
     und muss die Reihenfolge erst wieder sortieren. Reihenfolge: Arbeit → verify im
     Terminal → `plan_complete` → nächster Task.
+    **Ein grünes Gate-Skript ist kein `plan_complete`.** Wird der Verify als eigenes
+    Skript (`scout_hunt_check.py --phase t5`) von Hand aufgerufen, ist das nur die
+    Messung: `OK: … exit=0` im Terminal ändert keinen Task-Status. Der Abschluss
+    gehört unmittelbar danach, bevor der nächste Task auch nur begonnen wird — sonst
+    arbeitet man unbemerkt am falschen aktuellen Task und der spätere Abschluss
+    scheitert mit `Aktuell: t5`.
     Dasselbe gilt fürs **Vorgreifen**: einen späteren Task vorab zu erledigen (weil die
     Änderung gerade im offenen Editor liegt) ist in Ordnung, sein `plan_complete` nicht —
-    erst alle früheren abschließen. Schlägt es fehl, den vorgezogenen Task **nicht** als
+    erst alle früheren abschließen.
+    **Parallele Tracks: der zuerst fertige muss der früheste offene Task sein.** Laufen mehrere
+    Analysen gleichzeitig (`delegate_task` mit drei Children) und du arbeitest selbst am vierten
+    Track, blockiert dessen Abschluss, bis die drei früheren durch sind — bei 20 Minuten
+    Subagenten-Laufzeit heißt das warten, obwohl die Arbeit längst fertig ist
+    (`Task 't4' is not the current task. Aktuell: t2`). Zwei Auswege: die eigene Arbeit als Task
+    NACH die delegierten legen, oder alle parallelen Analysen in EINEN Task „Sammeln" bündeln und
+    erst dessen Ergebnis in per-Fix-Tasks zerlegen. Die Task-Nummerierung ist eine Wettprognose
+    auf die Fertigstellungsreihenfolge — bei ungleicher Laufzeit ist sie fast immer falsch. Schlägt es fehl, den vorgezogenen Task **nicht** als
     erledigt melden und den Status nicht raten: die Arbeit ist da, der Haken kommt später.
     Ein vorgezogener Task, der im Bericht als „fertig“ auftaucht, während der Plan ihn
     pending zeigt, ist ein Widerspruch, den die nächste Runde ausbaden muss.
@@ -478,6 +534,17 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     im Ziel nachzählen (`grep -c 'def neue_funktion' <datei>` bzw. `assert name in inhalt`
     **vor** dem Schreiben) und bei mehreren Ankern `s.count(alt) == 1` je Ersetzung
     erzwingen. Ein „gepatcht“ ohne Gegenprobe ist keine Änderung.
+19. **Hängt der Nutzen eines Features von einer Annahme über die Daten ab, ist der erste Task
+    eine Messung mit Abbruchkriterium.** Bevor Schema, Migration oder Algorithmus gebaut
+    werden: ein Task „Inventur/Messung“, der eine Zahl oder eine Datei liefert, plus die
+    explizite Ansage im Plan, was gilt, wenn die Zahl die Annahme **nicht** stützt („dann
+    wird der Umfang auf X verkleinert“). Beispiel aus der Praxis: ein
+    Supersession-Feature für „widersprüchliche Fakten“ — die Inventur zeigte null echte
+    Widersprüche (verschiedene Komponenten nennen verschiedene Ports, alle wahr) und
+    verkleinerte den Plan auf den belegbaren Teil, statt Wissen zu löschen. Ohne diesen Task
+    hätte der Plan ein Problem gelöst, das es nicht gibt, und dabei korrekte Daten
+    überschrieben. Die Messung selbst gehört als Skript ins Repo, nicht als Einmal-Zelle:
+    sie wird bei der nächsten Datenänderung wieder gebraucht.
 
 ## Review-Workflow
 
@@ -485,7 +552,22 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
 2. Task bearbeiten
 3. `plan_review(task_id)` → Checks anzeigen
 4. `delegate_task` mit `build_review_prompt()` → Reviewer prüft
-5. `plan_review_save_result(task_id, status=…, summary=…, issues=…)` persistieren
+5. `plan_review_save_result(task_id, status=…, summary=…, issues=…)` persistieren.
+   Das Tool liegt **deferred** (nicht eager wie `plan_create`/`plan_complete`):
+   `tool_call({"calls": [{"name": "plan_review_save_result", "arguments": {…}}]})`.
+   Ohne diesen Schritt blockiert `plan_complete` mit `Review verweigert` /
+   `review_state: in_review` — und die Meldung nennt nicht, dass der Save fehlt.
+   Liefert der Reviewer `passed=false`, erst die Issues beheben und die Suite laufen
+   lassen, DANN mit `status="passed"` speichern (Summary nennt, was behoben wurde und
+   welche Grenzen offen bleiben). `skip_review` ist keine Abkürzung dafür.
+   **`status: "passed"` allein oeffnet das Gate nicht — die Issues zaehlen mit.** Ein
+   gespeicherter Eintrag mit `severity: "error"` haelt `plan_complete` weiter zu
+   (`Review verweigert`, `review_state: failed`), auch wenn `status` „passed" ist und
+   der Fix laengst im Code steht. Nach der Nacharbeit den Review **neu** speichern und
+   die behobenen Errors als `suggestion` fuehren (oder aus `issues` nehmen und die
+   Nacharbeit in die `summary` schreiben) — sonst dokumentiert der Plan eine Ablehnung,
+   die er selbst schon behoben hat. `status` und die schwerste Issue-Severity sind zwei
+   getrennte Gates; nur beide gruen lassen den Task durch.
 6. `plan_complete(task_id)` → Review-Gate gibt frei
 7. Bei Fail: Issues fixen → erneut reviewen
 
@@ -497,18 +579,44 @@ der den Review trotzdem stattfinden lässt:**
   `files: ["plan_hooks.py"]` in einem Plan über `~/.hermes/plugins/plan_follow` findet
   nichts, obwohl die Datei existiert. Fix: `plan_update(task_id, {"files": [absolute
   Pfade]})` — danach prüft der Reviewer wirklich den Quelltext.
+  **`~` gilt dabei nicht als absolut:** das Tool expandiert die Tilde nicht, ein Pfad wie
+  `~/.hermes/plugins/x/__init__.py` landet wörtlich und findet nichts (wieder
+  `review_files_missing`). Immer `/home/<user>/…` schreiben — der Fehler sieht wie ein
+  fehlendes File aus, ist aber ein Auflösungsproblem.
 - **`coverage_failed` mit „pytest-cov nicht installiert"**: `plan_auto_review` misst mit dem
   *System*-Python, nicht mit dem Projekt-venv. Hat der Pre-Commit-Hook dieselbe Schwelle
   eben erst bestanden (`TOTAL … 90.57%`), ist die Messung vorhanden — nur am falschen
   Interpreter. Dann `plan_review(task_id, profile=…)` statt `plan_auto_review` nehmen, den
-  Reviewer per `delegate_task` selbst starten und mit `plan_review_save_result` setzen.
-  `skip_review=true` ist **keine** Lösung: es ersetzt den Review, statt ihn zu verlegen.
+  Reviewer per `delegate_task` selbst starten und mit `plan_review_save_result` setzen —
+  **oder die Coverage direkt im Projekt-Interpreter messen**
+  (`/usr/bin/python3 -m pytest -q --cov=. --cov-report=term`) und das belegte Ergebnis mit
+  `plan_review_save_result(task_id, status='passed', summary='<Quote, Statement-Zahl, was
+  gedeckt ist>`) setzen. Ein delegierter Reviewer ist dafür nicht nötig; die Zahl zählt,
+  nicht den Umweg. `skip_review=true` ist **keine** Lösung: es ersetzt den Review, statt ihn
+  zu verlegen.
+- **`skip_review=true` ist für Tasks OHNE Prüfgegenstand der richtige Weg.** Reine Analyse-,
+  Mess- und Doku-Tasks (kein Diff, nichts zu lesen) haben keinen Review — das Gate blockiert
+  sie trotzdem mit `Review not passed` / `review_state: in_review`, weil der Task aus einem
+  Code-Template mit `review_profile: unit-test` stammt. Dann `plan_complete(task_id,
+  skip_review=true)`; der Absatz oben betrifft Code-Tasks, deren Review an der UMGEBUNG
+  scheitert. Vorher `plan_status()` ansehen, welches Profil der Task wirklich trägt — es ist
+  das Template-Profil, nicht das eigene.
+- **Der Gate-Grund steht im Ergebnis, nicht im Task.** Die Meldung nennt nur „Review not
+  passed"; ob Dateien fehlen, Coverage fehlt oder schlicht kein Review lief, sagt
+  `plan_review(task_id)` bzw. `plan_status()` → `review_result`. Ohne diesen Blick wird
+  `skip_review` zum Reflex und überspringt auch die Code-Tasks, die ihn brauchen.
 
 **Ein Review-Prompt an einen Subagenten braucht Befehle, nicht Behauptungen.** Nenne Repo,
-Commit, den erwarteten Teststand (`python3 -m pytest tests/ -q` → „1755 passed") und was er
-**nicht** tun darf: nichts ändern, nicht committen, nicht stashen. Sonst probiert der
-Reviewer `git stash` aus und verändert genau den Stand, den er prüfen soll — und du musst
-den Arbeitsbaum danach gegen den Commit zurücksetzen.
+Commit, den erwarteten Teststand (Befehl plus erwartete Testzahl aus dem letzten echten
+Lauf — nicht raten) und was er **nicht** tun darf: nichts ändern, nicht committen, nicht
+stashen, keine Doku- oder Skill-Dateien anfassen. Ohne diese Verbote probiert der Reviewer
+`git stash` aus oder schreibt eigene Notizen in eine Datei des Repos — dann prüfst du einen
+anderen Stand als den, der ins Release geht.
+
+**Nach jedem Review-Lauf `git status --porcelain` gegen den Commit prüfen, bevor getaggt
+oder gepusht wird.** Ein sauberer Arbeitsbaum ist Teil des Ergebnisses: hat der Reviewer
+geschrieben, die Änderung entweder bewusst als eigenen Commit übernehmen oder verwerfen —
+nie unbemerkt in einen Release-Tag laufen lassen.
 
 ## Externer Peer Review (Standard bei jedem Nicht-Trivial-Plan)
 
