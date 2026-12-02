@@ -1,6 +1,6 @@
 """
 plan_follow plugin — Hermes Plugin for plan creation, execution enforcement,
-and cross-session plan persistence via Honcho.
+and cross-session plan persistence via the local fts5-Memory plugin.
 
 Register via plugins.enabled: [agentiker_code_intel, plan_follow]
 """

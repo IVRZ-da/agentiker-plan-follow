@@ -1,8 +1,9 @@
-"""Tests for coordinate.py — Honcho + Git + Lock integration."""
+"""Tests for coordination.py — fts5-Memory-Spiegel + Git + Lock integration."""
 
 import json
 import sys
 import time
+import types
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
@@ -11,251 +12,476 @@ import pytest
 # Ensure plugin is importable (same pattern as test_coord_state.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-# Create tools.registry module mock so from tools.registry import registry works
-import types  # noqa: E402
-
+# Create tools.registry module mock so from tools.registry import registry works.
+# _memory_tool_call ist der einzige Nutzer (Registry-Fallback, kein harter Import).
 _tools_reg_mock = types.ModuleType("tools.registry")
 _tools_reg_mock.registry = MagicMock()
 sys.modules["tools.registry"] = _tools_reg_mock
 
+from plan_follow.tools import coordination  # noqa: E402
 from plan_follow.tools.coordination import (  # noqa: E402
     _auto_lock_task_files,
     _auto_unlock_task_files,
-    _dispatch_honcho_tool,
     _git_commit_if_active,
-    _load_plan_state_from_honcho,
-    _retry_with_backoff,
-    _save_plan_state_to_honcho,
+    _load_plan_state_from_memory,
+    _memory_recent_state,
+    _memory_store,
+    _memory_tool_call,
+    _parse_plan_state,
+    _reset_memory_cache,
+    _save_plan_state_to_memory,
 )
 
-# ─── _retry_with_backoff ────────────────────────────────────────────────────────
+# ─── Hilfen ─────────────────────────────────────────────────────────────────────
 
 
-class TestRetryWithBackoff:
-    """Test _retry_with_backoff — exponential backoff wrapper."""
+class FakeStore:
+    """Minimaler Store-Ersatz — zeichnet Aufrufe auf, kennt origin/origin-Diff."""
 
-    def test_success_on_first_try(self):
-        """Return result immediately if fn succeeds on first attempt."""
-        fn = MagicMock(return_value="ok")
-        assert _retry_with_backoff(fn, max_attempts=3) == "ok"
-        fn.assert_called_once()
+    def __init__(self, db_path=None, read_only=False, rows=None,
+                 fail_replace=False, fail_list=False):
+        self.db_path = db_path
+        self.read_only = read_only
+        self.rows = list(rows or [])
+        self.fail_replace = fail_replace
+        self.fail_list = fail_list
+        self.replace_calls = []
+        self.list_calls = 0
+        self.closed = False
 
-    def test_succeeds_on_second_attempt(self, caplog):
-        """Retry on failure, succeed on 2nd attempt."""
-        caplog.set_level("DEBUG")
-        side_effects = [ValueError("first fail"), "success"]
-        fn = MagicMock(side_effect=side_effects)
-        with patch.object(time, "sleep") as mock_sleep:
-            result = _retry_with_backoff(fn, max_attempts=3)
-        assert result == "success"
-        assert fn.call_count == 2
-        mock_sleep.assert_called_once_with(1)  # 2^0 = 1s
-        assert "Honcho retry" in caplog.text
+    def replace_origins(self, mapping):
+        if self.fail_replace:
+            raise RuntimeError("store kaputt")
+        self.replace_calls.append(mapping)
+        for origin, items in mapping.items():
+            self.rows = [r for r in self.rows if r.get("origin") != origin]
+            for item in items:
+                self.rows.insert(0, {"origin": origin, **item})
+        return {"added": len(mapping), "removed": 0}
 
-    def test_fails_all_retries(self):
-        """Raise the last exception when all retries fail."""
-        fn = MagicMock(side_effect=ValueError("always fails"))
-        with patch.object(time, "sleep"):
-            with pytest.raises(ValueError, match="always fails"):
-                _retry_with_backoff(fn, max_attempts=3)
-        assert fn.call_count == 3
+    def list_recent(self, limit=20, scope=""):
+        self.list_calls += 1
+        if self.fail_list:
+            raise RuntimeError("list kaputt")
+        rows = [r for r in self.rows if not scope or r.get("scope") == scope]
+        return rows[:limit]
 
-    def test_max_attempts_zero_raises_runtime_error(self):
-        """When max_attempts=0 and no exception caught, raise RuntimeError."""
-        # fn succeeds on first try, but max_attempts=0 means loop doesn't run
-        fn = MagicMock(return_value="works")
-        with pytest.raises(RuntimeError, match="_retry_with_backoff: no exception was caught"):
-            _retry_with_backoff(fn, max_attempts=0)
-        fn.assert_not_called()
-
-    def test_max_attempts_one_fails(self):
-        """With max_attempts=1, fails immediately (no retry sleep)."""
-        fn = MagicMock(side_effect=ValueError("single fail"))
-        with patch.object(time, "sleep") as mock_sleep:
-            with pytest.raises(ValueError, match="single fail"):
-                _retry_with_backoff(fn, max_attempts=1)
-        assert fn.call_count == 1
-        mock_sleep.assert_not_called()
-
-    def test_multiple_failures_backoff_times(self, caplog):
-        """Verify exponential backoff: 1s, 2s, 4s for 3 failures with max_attempts=4."""
-        caplog.set_level("DEBUG")
-        fn = MagicMock(side_effect=RuntimeError("fail"))
-        with patch.object(time, "sleep") as mock_sleep:
-            with pytest.raises(RuntimeError, match="fail"):
-                _retry_with_backoff(fn, max_attempts=4)
-        assert fn.call_count == 4
-        assert mock_sleep.call_args_list == [call(1), call(2), call(4)]
-        assert caplog.text.count("Honcho retry") == 3
+    def close(self):
+        self.closed = True
 
 
-# ─── _dispatch_honcho_tool ──────────────────────────────────────────────────────
+def _row(plan_id="p1", task="T1", status="active", session="s1", scope="plan_follow"):
+    return {
+        "origin": f"plan_follow/{plan_id}",
+        "scope": scope,
+        "content": (
+            f"plan_follow state: plan_id={plan_id} task={task} "
+            f"status={status} session={session} updated=2026-12-02T10:00:00Z"
+        ),
+    }
 
 
-class TestDispatchHonchoTool:
-    """Test _dispatch_honcho_tool — registry dispatch with fallback."""
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    """Recovery-Cache zwischen Tests leeren (sonst leckt ein Zustand)."""
+    _reset_memory_cache()
+    yield
+    _reset_memory_cache()
 
-    def _make_mock_registry(self, mock_get_entry):
-        """Set up tools.registry via sys.modules injection to avoid import conflicts."""
-        # Create a fresh tools.registry module in sys.modules
+
+@pytest.fixture(autouse=True)
+def _sync_on(monkeypatch):
+    """Suite-weit steht PLAN_FOLLOW_MEMORY_SYNC=0 (conftest, Prod-DB-Schutz).
+
+    Diese Datei testet den Spiegel selbst — hier also explizit einschalten.
+    """
+    monkeypatch.setenv("PLAN_FOLLOW_MEMORY_SYNC", "1")
+
+
+@pytest.fixture
+def fake_pkg(monkeypatch):
+    """Installiert ein Fake-fts5_memory-Paket in sys.modules."""
+
+    def _install(store_cls):
+        pkg = types.ModuleType("fts5_memory")
+        mod = types.ModuleType("fts5_memory.store")
+        mod.Store = store_cls
+        pkg.store = mod
+        monkeypatch.setitem(sys.modules, "fts5_memory", pkg)
+        monkeypatch.setitem(sys.modules, "fts5_memory.store", mod)
+        return store_cls
+
+    return _install
+
+
+# ─── _parse_plan_state ──────────────────────────────────────────────────────────
+
+
+class TestParsePlanState:
+    def test_parses_all_fields(self):
+        parsed = _parse_plan_state(
+            "plan_follow state: plan_id=abc task=T2 status=in_progress "
+            "session=s-1 updated=2026-12-02T10:00:00Z"
+        )
+        assert parsed == {
+            "plan_id": "abc",
+            "task": "T2",
+            "status": "in_progress",
+            "session": "s-1",
+            "updated": "2026-12-02T10:00:00Z",
+        }
+
+    def test_ignores_unknown_tokens(self):
+        parsed = _parse_plan_state("plan_follow state: plan_id=abc noise=1 task=T1")
+        assert parsed == {"plan_id": "abc", "task": "T1"}
+
+    def test_returns_none_without_plan_id(self):
+        assert _parse_plan_state("irgendwas anderes") is None
+        assert _parse_plan_state("") is None
+        assert _parse_plan_state(None) is None
+
+
+# ─── Sync-Schalter ──────────────────────────────────────────────────────────────
+
+
+class TestMemorySyncEnabled:
+    def test_enabled_by_default(self, monkeypatch):
+        monkeypatch.delenv("PLAN_FOLLOW_MEMORY_SYNC", raising=False)
+        assert coordination._memory_sync_enabled() is True
+
+    @pytest.mark.parametrize("value", ["0", "false", "no", "off", "OFF", " 0 "])
+    def test_opt_out_values(self, monkeypatch, value):
+        monkeypatch.setenv("PLAN_FOLLOW_MEMORY_SYNC", value)
+        assert coordination._memory_sync_enabled() is False
+
+
+# ─── _memory_store ──────────────────────────────────────────────────────────────
+
+
+class TestMemoryStore:
+    def test_returns_none_when_package_missing(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "fts5_memory", None)
+        monkeypatch.setitem(sys.modules, "fts5_memory.store", None)
+        assert _memory_store() is None
+
+    def test_passes_db_path_from_env(self, monkeypatch, tmp_path, fake_pkg):
+        seen = {}
+
+        class _S:
+            def __init__(self, db_path=None, read_only=False):
+                seen["db_path"] = db_path
+
+        fake_pkg(_S)
+        monkeypatch.setenv("PLAN_FOLLOW_MEMORY_DB", str(tmp_path / "m.db"))
+        _memory_store()
+        assert seen["db_path"] == str(tmp_path / "m.db")
+
+    def test_default_db_when_env_empty(self, monkeypatch, fake_pkg):
+        seen = {}
+
+        class _S:
+            def __init__(self, db_path=None, read_only=False):
+                seen["db_path"] = db_path
+
+        fake_pkg(_S)
+        monkeypatch.delenv("PLAN_FOLLOW_MEMORY_DB", raising=False)
+        _memory_store()
+        assert seen["db_path"] is None
+
+    def test_store_constructor_error_returns_none(self, fake_pkg):
+        class _S:
+            def __init__(self, db_path=None, read_only=False):
+                raise RuntimeError("db locked")
+
+        fake_pkg(_S)
+        assert _memory_store() is None
+
+
+# ─── _memory_tool_call (Registry-Fallback) ──────────────────────────────────────
+
+
+class TestMemoryToolCall:
+    def _registry(self, get_entry):
         reg_mod = types.ModuleType("tools.registry")
         reg_mod.registry = MagicMock()
-        reg_mod.registry.get_entry = mock_get_entry
+        reg_mod.registry.get_entry = get_entry
         sys.modules["tools.registry"] = reg_mod
         return reg_mod.registry
 
-    def test_registry_has_tool_returns_parsed_result(self):
-        """Registry returns handler that returns JSON string → parsed dict."""
-        entry_mock = MagicMock()
-        entry_mock.handler = lambda args: json.dumps({"result": "ok", "key": "value"})
-        mock_get_entry = MagicMock(return_value=entry_mock)
-        self._make_mock_registry(mock_get_entry)
+    def test_json_string_is_parsed(self):
+        entry = MagicMock()
+        entry.handler = lambda args: json.dumps({"result": "ok"})
+        self._registry(MagicMock(return_value=entry))
 
-        result = _dispatch_honcho_tool("honcho_conclude", {"foo": "bar"})
+        assert _memory_tool_call("fts5_memory_add", {"x": 1}) == {"result": "ok"}
 
-        assert result == {"result": "ok", "key": "value"}
+    def test_dict_is_returned_as_is(self):
+        entry = MagicMock()
+        entry.handler = lambda args: {"result": "ok"}
+        self._registry(MagicMock(return_value=entry))
 
-    def test_registry_has_tool_handler_returns_dict(self):
-        """Handler returns a dict directly (not a string) — returned as-is."""
-        entry_mock = MagicMock()
-        entry_mock.handler = lambda args: {"result": "ok"}
-        mock_get_entry = MagicMock(return_value=entry_mock)
-        self._make_mock_registry(mock_get_entry)
+        assert _memory_tool_call("fts5_memory_add", {}) == {"result": "ok"}
 
-        result = _dispatch_honcho_tool("honcho_conclude", {"foo": "bar"})
-
-        assert result == {"result": "ok"}
-
-    def test_registry_has_no_tool_returns_none(self):
-        """get_entry returns None → returns None."""
-        mock_get_entry = MagicMock(return_value=None)
-        self._make_mock_registry(mock_get_entry)
-
-        result = _dispatch_honcho_tool("nonexistent", {})
-
-        assert result is None
+    def test_missing_entry_returns_none(self):
+        self._registry(MagicMock(return_value=None))
+        assert _memory_tool_call("gibts_nicht", {}) is None
 
     def test_handler_not_callable_returns_none(self):
-        """Entry exists but handler is not callable → returns None."""
-        entry_mock = MagicMock()
-        entry_mock.handler = "not_callable_string"
-        mock_get_entry = MagicMock(return_value=entry_mock)
-        self._make_mock_registry(mock_get_entry)
+        entry = MagicMock()
+        entry.handler = "kein_callable"
+        self._registry(MagicMock(return_value=entry))
+        assert _memory_tool_call("x", {}) is None
 
-        result = _dispatch_honcho_tool("some_tool", {})
+    def test_exception_returns_none(self):
+        self._registry(MagicMock(side_effect=ValueError("registry kaputt")))
+        assert _memory_tool_call("x", {}) is None
 
-        assert result is None
+    def test_non_json_string_returns_none(self):
+        entry = MagicMock()
+        entry.handler = lambda args: "kein json"
+        self._registry(MagicMock(return_value=entry))
+        assert _memory_tool_call("x", {}) is None
 
-    def test_exception_during_dispatch_returns_none(self):
-        """Exception during dispatch is caught, logged at debug, returns None."""
-        mock_get_entry = MagicMock(side_effect=ValueError("registry error"))
-        self._make_mock_registry(mock_get_entry)
-
-        with patch("plan_follow.tools.coordination.logger") as mock_logger:
-            result = _dispatch_honcho_tool("honcho_conclude", {})
-
-        assert result is None
-        mock_logger.debug.assert_called_once_with("Honcho dispatch failed (best-effort)")
-
-
-# ─── _save_plan_state_to_honcho ────────────────────────────────────────────────
+    def test_list_result_returns_none(self):
+        entry = MagicMock()
+        entry.handler = lambda args: [1, 2]
+        self._registry(MagicMock(return_value=entry))
+        assert _memory_tool_call("x", {}) is None
 
 
-class TestSavePlanStateToHoncho:
-    """Test _save_plan_state_to_honcho — opt-in, registry dispatch → HTTP fallback.
+# ─── _save_plan_state_to_memory ─────────────────────────────────────────────────
 
-    Seit 0.5.41 ist der Schreibpfad opt-in (``PLAN_FOLLOW_HONCHO_SYNC``); ohne
-    Flag kehrt die Funktion sofort zurueck. Bughunt 2026-11-22, P1.
-    """
 
-    @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
-    def test_disabled_by_default_makes_no_call(self, mock_dispatch, monkeypatch):
-        """Ohne Opt-in kein Dispatch und kein HTTP."""
-        monkeypatch.delenv("PLAN_FOLLOW_HONCHO_SYNC", raising=False)
-        _save_plan_state_to_honcho("plan-0", "task-0", "active")
+class TestSavePlanStateToMemory:
+    def test_disabled_makes_no_call(self, monkeypatch):
+        monkeypatch.setenv("PLAN_FOLLOW_MEMORY_SYNC", "0")
+        store = FakeStore()
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
 
-        mock_dispatch.assert_not_called()
+        _save_plan_state_to_memory("p1", "T1", "active")
 
-    @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
-    def test_registry_dispatch_succeeds_early_return(self, mock_dispatch, monkeypatch):
-        """Registry dispatch returns non-None → function returns immediately."""
-        monkeypatch.setenv("PLAN_FOLLOW_HONCHO_SYNC", "1")
-        mock_dispatch.return_value = {"result": "ok"}
+        assert store.replace_calls == []
+        assert store.closed is False
 
-        _save_plan_state_to_honcho("plan-123", "task-1", "active")
+    def test_writes_one_valid_row_per_plan(self, monkeypatch):
+        store = FakeStore()
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
 
-        mock_dispatch.assert_called_once_with("honcho_conclude", {
-            "conclusion": json.dumps({
-                "source": "plan_follow",
-                "plan_id": "plan-123",
-                "task_id": "task-1",
-                "status": "active",
-            }),
-            "target": "memory",
-        })
+        _save_plan_state_to_memory("p1", "T1", "active")
+        _save_plan_state_to_memory("p1", "T2", "in_progress")
 
-    @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
-    @patch("urllib.request.urlopen")
-    @patch("urllib.request.Request")
-    def test_registry_returns_none_falls_back_to_http(
-        self, mock_request, mock_urlopen, mock_dispatch, monkeypatch
-    ):
-        """Registry dispatch returns None → falls back to HTTP save."""
-        from plan_follow.tools.resolver import resolve_honcho_url, resolve_honcho_workspace
+        assert len(store.replace_calls) == 2
+        origin, items = next(iter(store.replace_calls[0].items()))
+        assert origin == "plan_follow/p1"
+        assert items[0]["scope"] == "plan_follow"
+        assert items[0]["source"] == "plan_follow"
+        assert "plan_id=p1" in items[0]["content"]
+        assert "task=T1" in items[0]["content"]
+        assert "status=active" in items[0]["content"]
+        # nur die zweite Fassung bleibt gueltig
+        assert len(store.rows) == 1
+        assert "task=T2" in store.rows[0]["content"]
+        assert store.closed is True
 
-        monkeypatch.setenv("PLAN_FOLLOW_HONCHO_SYNC", "1")
-        mock_dispatch.return_value = None
-        mock_request.return_value = MagicMock()
-        mock_urlopen.return_value = MagicMock()
+    def test_uses_session_id(self, monkeypatch):
+        store = FakeStore()
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+        monkeypatch.setattr(coordination, "get_session_id", lambda: "sess-42")
 
-        _save_plan_state_to_honcho("plan-456", "task-2", "completed")
+        _save_plan_state_to_memory("p1", "T1", "active")
 
-        # Verify HTTP request was made
-        expected_url = (
-            f"{resolve_honcho_url()}/v3/workspaces/{resolve_honcho_workspace()}/conclusions"
+        content = next(iter(store.replace_calls[0].values()))[0]["content"]
+        assert "session=sess-42" in content
+
+    def test_store_error_falls_back_to_registry(self, monkeypatch):
+        store = FakeStore(fail_replace=True)
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+        dispatched = []
+
+        def _fake_tool(name, args):
+            dispatched.append((name, args))
+            return {"id": 7}
+
+        monkeypatch.setattr(coordination, "_memory_tool_call", _fake_tool)
+
+        _save_plan_state_to_memory("p9", "T1", "active")
+
+        assert store.closed is True
+        assert dispatched and dispatched[0][0] == "fts5_memory_add"
+        assert dispatched[0][1]["source"] == "plan_follow"
+        assert "plan_id=p9" in dispatched[0][1]["content"]
+
+    def test_missing_plan_id_is_noop(self, monkeypatch):
+        store = FakeStore()
+        monkeypatch.setattr(coordination, "_memory_store", lambda: store)
+
+        _save_plan_state_to_memory("", "T1", "active")
+
+        assert store.replace_calls == []
+
+    def test_write_updates_recent_cache(self, monkeypatch):
+        """Nach dem Write darf der Lese-Cache nicht den alten Status liefern."""
+        store = FakeStore()
+        monkeypatch.setattr(coordination, "_memory_store", lambda: store)
+        coordination._recent_cache.update(
+            ts=time.monotonic(), state={"plan_id": "p1", "status": "in_progress"},
         )
-        mock_request.assert_called_once()
-        call_args, call_kwargs = mock_request.call_args
-        assert call_args[0] == expected_url
-        assert call_kwargs["headers"]["Content-Type"] == "application/json"
-        mock_urlopen.assert_called_once()
 
-    @patch("plan_follow.tools.coordination._dispatch_honcho_tool")
-    @patch("urllib.request.urlopen")
-    def test_http_fails_logs_debug(self, mock_urlopen, mock_dispatch, caplog, monkeypatch):
-        """HTTP fallback raises → lokaler Debug-Log, kein Retry-Sturm."""
-        caplog.set_level("DEBUG")
-        monkeypatch.setenv("PLAN_FOLLOW_HONCHO_SYNC", "1")
-        mock_dispatch.return_value = None
-        mock_urlopen.side_effect = ConnectionError("cannot connect")
+        _save_plan_state_to_memory("p1", "active", "done")
 
-        _save_plan_state_to_honcho("plan-789", "task-3", "failed")
+        assert coordination._recent_cache["state"]["status"] == "done"
 
-        assert "Honcho save failed (non-fatal)" in caplog.text
-        assert "cannot connect" in caplog.text
-        assert mock_urlopen.call_count == 1, "Write-Pfad darf nicht mehr retryen"
+    def test_registry_fallback_updates_cache_too(self, monkeypatch):
+        """Auch der Registry-Fallback darf keinen alten Cache stehen lassen."""
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: None)
+        monkeypatch.setattr(coordination, "_memory_tool_call", lambda n, a: {"id": 1})
+        coordination._recent_cache.update(
+            ts=time.monotonic(), state={"plan_id": "p1", "status": "in_progress"},
+        )
+
+        _save_plan_state_to_memory("p1", "active", "done")
+
+        assert coordination._recent_cache["state"]["status"] == "done"
+
+    def test_outer_exception_is_swallowed(self, monkeypatch):
+        """Auch ein Fehler ausserhalb des Store-Writes darf nicht durchschlagen."""
+        def _boom():
+            raise RuntimeError("session kaputt")
+
+        monkeypatch.setattr(coordination, "get_session_id", _boom)
+        _save_plan_state_to_memory("p1", "T1", "active")  # darf nicht werfen
 
 
-# ─── _load_plan_state_from_honcho ──────────────────────────────────────────────
+# ─── _load_plan_state_from_memory / _memory_recent_state ────────────────────────
 
 
-class TestLoadPlanStateFromHoncho:
-    """Honcho-Fallback wurde in v0.5.32 entfernt.
+class TestLoadPlanStateFromMemory:
+    def test_exact_plan_id(self, monkeypatch):
+        store = FakeStore(rows=[_row("p2"), _row("p1")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
 
-    Grund: ``POST /v3/workspaces/{ws}/conclusions/query`` ist semantische Suche
-    und antwortet ohne observer/observed mit HTTP 422; Workspace/Peer passten
-    nicht zu ``~/.hermes/honcho.json``; und Honcho speicherte ohnehin nur die
-    ``plan_id``. Der Aufruf bleibt als No-op-Stub erhalten, damit bestehende
-    Aufrufstellen nicht brechen.
-    """
+        state = _load_plan_state_from_memory("p1")
 
-    def test_stub_is_noop(self):
-        assert _load_plan_state_from_honcho() is None
+        assert state["plan_id"] == "p1"
+        assert store.closed is True
 
-    def test_stub_accepts_arguments(self):
-        # Alte Aufrufer uebergeben teils plan_id/session_id — darf nicht werfen.
-        assert _load_plan_state_from_honcho("plan-x") is None
-        assert _load_plan_state_from_honcho(plan_id="plan-x", session_id="s1") is None
+    def test_without_plan_id_returns_newest(self, monkeypatch):
+        store = FakeStore(rows=[_row("neu"), _row("alt")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        assert _load_plan_state_from_memory()["plan_id"] == "neu"
+
+    def test_ignores_foreign_origins(self, monkeypatch):
+        foreign = _row("p1")
+        foreign["origin"] = "anderes_plugin/p1"
+        store = FakeStore(rows=[foreign])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        assert _load_plan_state_from_memory("p1") is None
+
+    def test_unknown_plan_returns_none(self, monkeypatch):
+        store = FakeStore(rows=[_row("p2")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        assert _load_plan_state_from_memory("p999") is None
+
+    def test_reads_use_read_only_store(self, monkeypatch):
+        """Lesezugriffe oeffnen den Store read_only (kein WAL-Write)."""
+        store = FakeStore(rows=[_row("p1")])
+        seen = []
+
+        def _store(read_only=False):
+            seen.append(read_only)
+            return store
+
+        monkeypatch.setattr(coordination, "_memory_store", _store)
+
+        _load_plan_state_from_memory("p1")
+
+        assert seen == [True]
+
+    def test_accepts_legacy_positional_and_keyword_args(self, monkeypatch):
+        store = FakeStore(rows=[_row("p1")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        assert _load_plan_state_from_memory("p1", "s1")["plan_id"] == "p1"
+        assert _load_plan_state_from_memory(plan_id="p1", session_id="s1")["plan_id"] == "p1"
+
+    def test_store_list_error_returns_none(self, monkeypatch):
+        store = FakeStore(rows=[_row("p1")], fail_list=True)
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        assert _load_plan_state_from_memory("p1") is None
+        assert store.closed is True
+
+    def test_registry_fallback_when_store_missing(self, monkeypatch):
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: None)
+        monkeypatch.setattr(
+            coordination, "_memory_tool_call",
+            lambda name, args: {"entries": [_row("p1")]},
+        )
+
+        assert _load_plan_state_from_memory("p1")["plan_id"] == "p1"
+
+    def test_registry_fallback_ignores_foreign_content(self, monkeypatch):
+        """Ein fremder Fakt mit 'plan_id=' im Text darf keine Recovery ausloesen."""
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: None)
+        monkeypatch.setattr(
+            coordination, "_memory_tool_call",
+            lambda name, args: {"entries": [
+                {"content": "Notiz: plan_id=p1 status=active (kein plan_follow state)"},
+            ]},
+        )
+
+        assert _load_plan_state_from_memory("p1") is None
+
+    def test_registry_fallback_with_results_key(self, monkeypatch):
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: None)
+        monkeypatch.setattr(
+            coordination, "_memory_tool_call",
+            lambda name, args: {"results": [_row("p1")]},
+        )
+
+        assert _load_plan_state_from_memory("p1")["plan_id"] == "p1"
+
+
+class TestMemoryRecentState:
+    def test_caches_result(self, monkeypatch):
+        store = FakeStore(rows=[_row("p1")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        first = _memory_recent_state()
+        second = _memory_recent_state()
+
+        assert first == second
+        assert store.list_calls == 1, "zweiter Aufruf muss aus dem Cache kommen"
+
+    def test_cache_expires(self, monkeypatch):
+        store = FakeStore(rows=[_row("p1")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        _memory_recent_state()
+        coordination._recent_cache["ts"] = time.monotonic() - 999
+        _memory_recent_state()
+
+        assert store.list_calls == 2
+
+    def test_reset_clears_cache(self, monkeypatch):
+        store = FakeStore(rows=[_row("p1")])
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: store)
+
+        _memory_recent_state()
+        _reset_memory_cache()
+        _memory_recent_state()
+
+        assert store.list_calls == 2
+
+    def test_none_when_store_missing(self, monkeypatch):
+        monkeypatch.setattr(coordination, "_memory_store", lambda *a, **k: None)
+        assert _memory_recent_state() is None
+
+
+# ─── _git_commit_if_active ──────────────────────────────────────────────────────
 
 
 class TestGitCommitIfActive:
@@ -265,10 +491,7 @@ class TestGitCommitIfActive:
         """If .git dir does not exist under plans_dir, return early."""
         with patch("plan_follow.tools.coordination.resolve_plans_dir") as mock_resolve:
             mock_resolve.return_value = Path("/tmp/nonexistent_plans")
-            # .git dir check: /tmp/nonexistent_plans/.git does not exist
             _git_commit_if_active({"plan_id": "p1", "current_task": "t1", "tasks": {}})
-            # No subprocess calls should happen
-            # We patched resolve_plans_dir, so subprocess.run should not be called
 
     def test_git_add_fails_returns_early(self):
         """If git add returns non-zero, return early."""
@@ -281,7 +504,6 @@ class TestGitCommitIfActive:
             mock_git_dir.exists.return_value = True
 
             with patch("subprocess.run") as mock_run:
-                # git add fails
                 mock_run.return_value.returncode = 1
 
                 _git_commit_if_active(plan)
@@ -299,8 +521,6 @@ class TestGitCommitIfActive:
             mock_git_dir.exists.return_value = True
 
             with patch("subprocess.run") as mock_run:
-                # First call (git add) succeeds
-                # Second call (git diff) returns empty
                 add_result = MagicMock()
                 add_result.returncode = 0
                 diff_result = MagicMock()
@@ -335,7 +555,6 @@ class TestGitCommitIfActive:
                 _git_commit_if_active(plan)
 
                 assert mock_run.call_count == 3
-                # Check the commit call
                 commit_call = mock_run.call_args_list[2]
                 assert commit_call[0][0][:2] == ["git", "commit"]
 
@@ -426,7 +645,7 @@ class TestAutoUnlockTaskFiles:
                 ])
 
     def test_exception_caught_and_logged(self, caplog):
-        """Exception during unlocking is caught, logged at debug."""
+        """Exception during unlocking is caught and logged at debug."""
         caplog.set_level("DEBUG")
         with patch("plan_follow.coord_state.release_lock", side_effect=RuntimeError("unlock error")):
             _auto_unlock_task_files({"files": ["f.py"]})

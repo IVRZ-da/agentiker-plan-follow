@@ -123,13 +123,13 @@ class TestCircuitBreaker:
         from plan_follow.plan_hooks import _BREAKER_TTL, _check_breaker, _set_breaker
 
         # Set a breaker entry
-        _set_breaker("honcho_tool", "error msg")
-        assert "honcho_tool" in _check_breaker()
+        _set_breaker("critical_tool", "error msg")
+        assert "critical_tool" in _check_breaker()
 
         # Advance time past TTL
         mock_time[0] += _BREAKER_TTL + 1
         active = _check_breaker()
-        assert "honcho_tool" not in active
+        assert "critical_tool" not in active
         assert active == {}
 
     def test_multiple_breakers(self, mock_time):

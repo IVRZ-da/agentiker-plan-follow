@@ -25,8 +25,7 @@ from plan_follow.tools.health import (
     reset_health_state,
 )
 
-# resolve_honcho_url wird lazy in _collect_issues() importiert (from .resolver)
-_HONCHO = "plan_follow.tools.resolver.resolve_honcho_url"
+# fts5-Memory-Store wird lazy in _collect_issues() importiert (from .coordination)
 
 
 @pytest.fixture(autouse=True)
@@ -143,22 +142,24 @@ class TestHealthCheck:
             result = health_check()
         assert any("Firecrawl" in i for i in result["pending"])
 
-    def test_honcho_only_in_verbose_mode(self, monkeypatch):
+    def test_memory_store_reported_in_verbose_mode(self, monkeypatch):
         monkeypatch.setenv("PLAN_FOLLOW_VERBOSE_HEALTH", "1")
-        with patch.object(
-            health_mod, "_http_ok", side_effect=lambda url, **k: "honcho" not in url
-        ):
-            with patch(_HONCHO, return_value="http://honcho:8001"):
+        import plan_follow.tools.coordination as coord
+
+        with patch.object(health_mod, "_http_ok", return_value=True):
+            with patch.object(coord, "_memory_store", return_value=None):
                 with patch.object(health_mod, "_self_check", return_value=[]):
                     result = health_check()
-        assert "Honcho: Health check failed" in result["pending"]
+        assert "fts5-Memory: Store nicht verfuegbar" in result["pending"]
 
-    def test_honcho_resolver_exception(self, monkeypatch):
+    def test_memory_check_exception_reported(self, monkeypatch):
         monkeypatch.setenv("PLAN_FOLLOW_VERBOSE_HEALTH", "1")
-        with patch(_HONCHO, side_effect=RuntimeError("resolver failed")):
+        import plan_follow.tools.coordination as coord
+
+        with patch.object(coord, "_memory_store", side_effect=RuntimeError("store kaputt")):
             with patch.object(health_mod, "_self_check", return_value=[]):
                 result = health_check()
-        assert any("Honcho: Check fehlgeschlagen" in i for i in result["pending"])
+        assert any("fts5-Memory: Check fehlgeschlagen" in i for i in result["pending"])
 
     def test_self_check_failure_names_the_defect(self):
         """Der Selbst-Check ist der einzige harte Fehlerfall."""

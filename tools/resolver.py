@@ -55,13 +55,18 @@ def resolve_templates_dir() -> Path:
     return Path(_resolve("TEMPLATES_DIR", Path(resolve_plans_dir()) / "templates"))
 
 
-def resolve_honcho_url() -> str:
-    return _resolve("HONCHO_URL", "http://127.0.0.1:8001")
+def resolve_memory_db() -> Union[Path, str]:
+    """DB-Pfad des fts5-Memory (leer = dessen Standard-DB).
+
+    ``PLAN_FOLLOW_MEMORY_DB`` erlaubt Tests, eine temporaere Kopie zu benutzen,
+    ohne die Produktions-DB zu beruehren.
+    """
+    import os
+
+    raw = os.environ.get("PLAN_FOLLOW_MEMORY_DB") or _resolve("MEMORY_DB", "")
+    return Path(raw) if raw else ""
 
 
-def resolve_honcho_workspace() -> str:
-    return _resolve("HONCHO_WORKSPACE", "plan-follow")
-
-
-def resolve_honcho_peer() -> str:
-    return _resolve("HONCHO_PEER", "plan-follow-agent")
+def resolve_memory_scope() -> str:
+    """Scope, unter dem der Plan-Zustand im fts5-Memory liegt."""
+    return str(_resolve("MEMORY_SCOPE", "plan_follow"))

@@ -142,7 +142,7 @@ def _do_coordination_housekeeping(current: Optional[dict], session_id: str = "")
 _breaker_state: dict[str, dict] = {}  # {tool_name: {"error": str, "ts": float}}
 _BREAKER_TTL = 300  # 5 min auto-clear
 _BREAKER_CRITICAL_PREFIXES = (
-    "honcho_", "mcp_firecrawl_", "analysis_", "bug_hunt_",
+    "mcp_firecrawl_", "analysis_", "bug_hunt_",
     "research_", "code_", "plan_",
 )
 
@@ -1198,7 +1198,7 @@ def on_post_tool_call(**kwargs: Any) -> None:
     error_message = kwargs.get("error_message", "") or kwargs.get("error", "") or ""
 
     # ─── Circuit Breaker ────────────────────────────────────────────────────
-    # Check BEFORE the early-return filter so firecrawl/honcho failures are caught
+    # Check BEFORE the early-return filter so firecrawl/code_intel failures are caught
     if status == "error" and tool_name.startswith(_BREAKER_CRITICAL_PREFIXES):
         detail = str(error_message).strip() or "(no error message)"
         if error_type:

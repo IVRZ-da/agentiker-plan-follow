@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.5.47] — 2026-12-02
+
+### Honcho raus, fts5-Memory rein
+
+Der Plan-State-Spiegel ging bis hier an Honcho — und war seit 0.5.32 faktisch tot:
+der Lesepfad war ein No-op (Workspace/Peer passten nicht zu `~/.hermes/honcho.json`,
+der Query-Endpoint antwortete 422) und der Schreibpfad hing hinter
+`PLAN_FOLLOW_HONCHO_SYNC=1`, weil jeder Aufruf bei nicht laufendem Dienst 3 s
+Backoff kostete (Bughunt 2026-11-22, P1). Honcho ist auf diesem Host abgeschaltet
+(`honcho: {}`, keine Unit) — der Code schrieb also nur ins Leere.
+
+Jetzt spiegelt das Plugin den Plan-Zustand ins lokale agentiker-fts5-memory:
+
+- `_save_plan_state_to_memory()` schreibt
+  `plan_follow state: plan_id=… task=… status=… session=… updated=…` unter
+  origin `plan_follow/<plan_id>`. `Store.replace_origins()` ist ein Diff: pro Plan
+  bleibt genau EINE gültige Zeile, ein unveränderter Lauf schreibt null Zeilen.
+- `_load_plan_state_from_memory(plan_id="")` liest den Zustand zurück;
+  `base._get_active_plan()` nutzt ihn als dritten Recovery-Schritt — aber nur für
+  Pläne mit Status `active`/`in_progress` UND existierender Disk-Datei. Die Datei
+  bleibt die einzige Wahrheit.
+- Kopplung ist lose: direkter Import von `fts5_memory.store.Store`, sonst
+  Registry-Dispatch auf `fts5_memory_add`/`fts5_memory_list`, sonst no-op. Kein
+  Fehler im Spiegel blockiert `plan_create`/`plan_complete`.
+- Opt-out `PLAN_FOLLOW_MEMORY_SYNC=0` (conftest nutzt das; die Suite berührt die
+  Produktions-DB nicht), `PLAN_FOLLOW_MEMORY_DB` für eine andere DB.
+
+Entfernt: `_save_plan_state_to_honcho`, `_load_plan_state_from_honcho`,
+`_dispatch_honcho_tool`, `_retry_with_backoff`, `resolve_honcho_*`,
+`plan_core.HONCHO_*` sowie `honcho_` als Circuit-Breaker-Prefix (ein
+fts5-Memory-Fehler ist kein kritischer Tool-Ausfall). Der Health-Check prüft im
+Verbose-Modus stattdessen, ob der Store erreichbar ist.
+
+Bug-Hunt-Nebenbefund: `_dispatch_honcho_tool` war über `plan_core.__getattr__`
+öffentlich exportiert, obwohl der einzige Aufrufer im Plugin selbst lag — mit dem
+Honcho-Pfad entfällt der Export.
+
+Tests: 1791 (vorher 1765; 4 Integrations-Tests skippen ohne installiertes
+`fts5_memory`). Schwerpunkte: `TestMemoryStore`, `TestSavePlanStateToMemory`,
+`TestLoadPlanStateFromMemory`, `TestMemoryRecentState`,
+`TestGetActivePlanMemoryRecovery`, `TestAbortMirrorsState`.
+
+### Review-Nachlauf: drei echte Defekte behoben
+
+Ein unabhängiger Review-Subagent hat die erste Fassung geprüft und drei Defekte
+reproduziert, die jetzt Tests abdecken:
+
+- **P1 — abgebrochene/fertige Pläne wurden wieder aktiv.** Schritt 3 prüfte nur
+  den gespiegelten Status und die Datei-Existenz; `abort_plan`/`complete_task`
+  lassen die Plandatei aber liegen. Jetzt verlangt die Recovery zusätzlich
+  `plan["current_task"]` (wie die Disk-Recovery seit immer), und `abort_plan`
+  spiegelt `aborted`.
+- **P1 — stale Lese-Cache bis 120 s.** `_save_plan_state_to_memory` zieht den
+  Cache jetzt sofort auf den neuen Stand; vorher konnte die Recovery einen
+  fertigen Plan als `in_progress` sehen, wenn zwischen Read und Abschluss
+  weniger als `_RECENT_TTL` lag.
+- **P2 — Path-Traversal über die gespiegelte plan_id.** `_safe_plan_id()` lehnt
+  Pfadanteile (`/`, `\`, `..`, führender Punkt) ab, bevor `_load_plan` läuft.
+
+Dazu kleinere Härtungen: äußerer `try/except` um den gesamten Save (auch der
+Session-Lookup kann werfen), `read_only=True` für Lesezugriffe, Origin-Filter im
+Registry-Fallback, `limit=200` vor dem Origin-Filter (fremde Zeilen im selben
+Scope verdrängten sonst die eigenen) und ein opt-in-Integrationstest gegen den
+echten Store (`PLAN_FOLLOW_INTEGRATION=1 PYTHONPATH=~/.hermes/plugins`).
+
 ## [0.5.46] — 2026-11-25
 
 ### Nudge nennt den Aufruf, der wirklich funktioniert

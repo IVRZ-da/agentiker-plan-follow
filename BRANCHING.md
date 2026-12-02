@@ -7,7 +7,7 @@ All branches MUST use one of these prefixes + a short kebab-case description:
 | Prefix     | Verwendung                  | Beispiel                              |
 |------------|-----------------------------|---------------------------------------|
 | `feat/`    | Neue Features / Tools       | `feat/add-code-format-tool`           |
-| `fix/`     | Bugfixes                    | `fix/honcho-recursion`                |
+| `fix/`     | Bugfixes                    | `fix/memory-spiegel-recursion`        |
 | `refactor/`| Refactoring / Code-Cleanup  | `refactor/extract-conftest`           |
 | `chore/`   | CI, Dependencies, Infra     | `chore/ci-workflow`                   |
 | `docs/`    | Dokumentation               | `docs/api-reference`                  |

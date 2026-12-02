@@ -801,7 +801,7 @@ class TestHealthCheck:
     def test_health_check_self_ok(self):
         """With mock registry populated, self-check should pass."""
         result = plan_core.health_check()
-        # Honcho and Serena will fail (no server in tests), but self-check should be ok
+        # Externe Dienste koennen fehlschlagen (kein Server in Tests)
         assert "plan_follow: Eigenes Tool" not in str(result.get("issues", []))
 
     def test_health_check_code_intel_ok(self):
@@ -2724,19 +2724,18 @@ class TestHealthCheckEdgeCases:
 
         assert calls == [], "Ohne PLAN_FOLLOW_VERBOSE_HEALTH kein HTTP-Check"
 
-    def test_honcho_unreachable_in_verbose_mode(self, monkeypatch):
+    def test_memory_store_unavailable_in_verbose_mode(self, monkeypatch):
+        import plan_follow.tools.coordination as coord
         import plan_follow.tools.health as h
 
         monkeypatch.setenv("PLAN_FOLLOW_VERBOSE_HEALTH", "1")
-        monkeypatch.setattr(h, "_http_ok", lambda url, timeout=3: False)
+        monkeypatch.setattr(h, "_http_ok", lambda url, timeout=3: True)
         monkeypatch.setattr(h, "_self_check", lambda: [])
-        monkeypatch.setattr(
-            "plan_follow.tools.resolver.resolve_honcho_url", lambda: "http://honcho:8001"
-        )
+        monkeypatch.setattr(coord, "_memory_store", lambda: None)
 
         issues = h.health_check()["pending"]
-        honcho = [i for i in issues if "Honcho" in i]
-        assert honcho and "Health check failed" in honcho[0]
+        memory = [i for i in issues if "fts5-Memory" in i]
+        assert memory and "Store nicht verfuegbar" in memory[0]
 
     def test_self_check_failure_is_reported(self, monkeypatch):
         import plan_follow.tools.health as h
@@ -2816,129 +2815,9 @@ class TestGetPlanStatusEdgeCases:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Edge Case Tests: _dispatch_honcho_tool fallback (lines 267-275)
+# _dispatch_honcho_tool wurde in 0.5.47 durch _memory_tool_call ersetzt.
+# Die Registry-Fallback-Tests stehen in tests/test_coordination.py.
 # ═══════════════════════════════════════════════════════════════════════════════
-
-class TestDispatchHonchoTool:
-    """Tests for _dispatch_honcho_tool fallback paths (lines 267-275)."""
-
-    def test_dispatch_tool_entry_not_found(self, monkeypatch):
-        """When entry is None, return None.
-
-        Das echte Registry wird hier bewusst durch ein leeres ersetzt: andere Testmodule
-        legen ein Fake-``tools.registry`` in ``sys.modules`` ab, und in der vollen Suite
-        (xdist-Worker) sah dieser Test sonst einen fremden Handler, der ``{'result': 'ok'}``
-        zurückgab — der Test war dann reihenfolgeabhängig.
-        """
-        import sys
-        import types
-
-        class _EmptyRegistry:
-            def get_entry(self, name):
-                return None
-
-        fake = types.ModuleType("tools.registry")
-        fake.registry = _EmptyRegistry()
-        monkeypatch.setitem(sys.modules, "tools.registry", fake)
-
-        from plan_follow.plan_core import _dispatch_honcho_tool
-
-        result = _dispatch_honcho_tool("nonexistent_tool_xyz", {})
-        assert result is None
-
-    def test_dispatch_tool_handler_not_callable(self, monkeypatch):
-        """When entry has no callable handler, return None."""
-        from types import SimpleNamespace
-
-        from plan_follow.plan_core import _dispatch_honcho_tool
-        from tools.registry import registry
-
-        # Add entry without handler attribute
-        entry = SimpleNamespace(name="honcho_search", schema={})
-        original_get = registry.get_entry
-
-        def mock_get(name):
-            if name == "honcho_search":
-                return entry
-            return original_get(name)
-
-        monkeypatch.setattr(registry, "get_entry", mock_get)
-        result = _dispatch_honcho_tool("honcho_search", {"query": "test"})
-        assert result is None
-
-    def test_dispatch_tool_handler_raises(self, monkeypatch):
-        """When handler raises an exception, return None."""
-        from types import SimpleNamespace
-
-        from plan_follow.plan_core import _dispatch_honcho_tool
-        from tools.registry import registry
-
-        def failing_handler(args):
-            raise ValueError("Something went wrong")
-
-        entry = SimpleNamespace(
-            name="honcho_search", schema={}, handler=failing_handler
-        )
-        original_get = registry.get_entry
-
-        def mock_get(name):
-            if name == "honcho_search":
-                return entry
-            return original_get(name)
-
-        monkeypatch.setattr(registry, "get_entry", mock_get)
-        result = _dispatch_honcho_tool("honcho_search", {"query": "test"})
-        assert result is None
-
-    def test_dispatch_tool_handler_returns_string(self, monkeypatch):
-        """When handler returns a JSON string, it should be parsed."""
-        import json
-        from types import SimpleNamespace
-
-        from plan_follow.plan_core import _dispatch_honcho_tool
-        from tools.registry import registry
-
-        def handler(args):
-            return json.dumps({"status": "ok", "results": []})
-
-        entry = SimpleNamespace(
-            name="honcho_search", schema={}, handler=handler
-        )
-        original_get = registry.get_entry
-
-        def mock_get(name):
-            if name == "honcho_search":
-                return entry
-            return original_get(name)
-
-        monkeypatch.setattr(registry, "get_entry", mock_get)
-        result = _dispatch_honcho_tool("honcho_search", {"query": "test"})
-        assert result is not None
-        assert result["status"] == "ok"
-
-    def test_dispatch_tool_handler_returns_dict(self, monkeypatch):
-        """When handler returns a dict directly, return it unchanged."""
-        from types import SimpleNamespace
-
-        from plan_follow.plan_core import _dispatch_honcho_tool
-        from tools.registry import registry
-
-        def handler(args):
-            return {"status": "ok", "data": "test"}
-
-        entry = SimpleNamespace(
-            name="honcho_search", schema={}, handler=handler
-        )
-        original_get = registry.get_entry
-
-        def mock_get(name):
-            if name == "honcho_search":
-                return entry
-            return original_get(name)
-
-        monkeypatch.setattr(registry, "get_entry", mock_get)
-        result = _dispatch_honcho_tool("honcho_search", {"query": "test"})
-        assert result == {"status": "ok", "data": "test"}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

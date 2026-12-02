@@ -20,6 +20,7 @@ from .base import (
 )
 from .coordination import (
     _auto_unlock_task_files,
+    _save_plan_state_to_memory,
 )
 from .paths import assert_writable
 from .resolver import resolve_archive_dir
@@ -49,6 +50,14 @@ def abort_plan(task_id: str = "") -> dict:
         if plan.get("current_task") == task_id:
             plan["current_task"] = None
         _save_plan(plan)
+        # Spiegel mitziehen: ein abgebrochener Task ohne offenen current_task
+        # darf nicht als "in_progress" stehenbleiben. Laeuft der Plan weiter
+        # (anderer Task), bleibt er aktiv.
+        open_task = plan.get("current_task")
+        _save_plan_state_to_memory(
+            plan["plan_id"], open_task or "active",
+            "in_progress" if open_task else "paused",
+        )
         msg = f"Task '{task_id}' aborted."
     else:
         for tid, t in plan["tasks"].items():
@@ -65,6 +74,11 @@ def abort_plan(task_id: str = "") -> dict:
             _clear_plans_index()
         except Exception:
             logger.debug("Plans index clear failed (best-effort)")
+
+        # Auch den fts5-Spiegel auf 'aborted' ziehen: die Plandatei bleibt
+        # liegen, und die Recovery wuerde den Plan sonst beim naechsten
+        # Prozessstart wieder aktivieren (Review 2026-12-02, P1-1).
+        _save_plan_state_to_memory(plan["plan_id"], "active", "aborted")
 
         msg = "Whole plan aborted."
 

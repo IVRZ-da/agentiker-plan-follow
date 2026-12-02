@@ -160,34 +160,131 @@ class TestModuleGetattr:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Lines 232-237: _get_active_plan Honcho recovery (best-effort)
+# _get_active_plan: fts5-Memory-Recovery (best-effort) — ersetzt Honcho seit 0.5.47
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-class TestGetActivePlanHonchoRecovery:
-    def test_honcho_recovery_fails_gracefully(self, monkeypatch):
-        """Lines 232-237: Honcho recovery exception → returns None."""
+class TestGetActivePlanMemoryRecovery:
+    def _base_state(self, monkeypatch):
+        import types
+
         from plan_follow.tools import base as _base_mod
 
-        monkeypatch.setattr(_base_mod, "STATE", type("MockState", (), {
-            "active_plan": None, "active_plan_id": None,
-        })())
+        ns = types.SimpleNamespace(active_plan=None, active_plan_id=None)
+        monkeypatch.setattr(_base_mod, "STATE", ns)
         monkeypatch.setattr(_base_mod, "_recover_plan_from_disk", lambda: None)
+        return _base_mod, ns
 
-        # _load_plan_state_from_honcho is imported lazily inside _get_active_plan
-        # Patch the lazy import path inside coondination module
+    def test_memory_error_returns_none(self, monkeypatch):
+        """Recovery-Exception → None, kein Crash."""
+        _base_mod, _ = self._base_state(monkeypatch)
         import plan_follow.tools.coordination as _coord
+
         monkeypatch.setattr(
-            _coord, "_load_plan_state_from_honcho",
-            lambda: (_ for _ in ()).throw(RuntimeError("Honcho down")),
+            _coord, "_memory_recent_state",
+            lambda: (_ for _ in ()).throw(RuntimeError("Memory down")),
         )
-        result = _base_mod._get_active_plan()
-        assert result is None
+        assert _base_mod._get_active_plan() is None
+
+    def test_missing_plan_file_is_not_adopted(self, monkeypatch):
+        """Memory kennt eine plan_id, die Datei fehlt → keine Adoption."""
+        _base_mod, _ = self._base_state(monkeypatch)
+        import plan_follow.tools.coordination as _coord
+
+        monkeypatch.setattr(
+            _coord, "_memory_recent_state",
+            lambda: {"plan_id": "weg", "status": "active"},
+        )
+        monkeypatch.setattr(_base_mod, "_load_plan", lambda pid: None)
+        assert _base_mod._get_active_plan() is None
+
+    def test_done_status_is_not_adopted(self, monkeypatch):
+        """Abgeschlossener Plan (status=done) wird nicht wieder aktiviert."""
+        _base_mod, _ = self._base_state(monkeypatch)
+        import plan_follow.tools.coordination as _coord
+
+        monkeypatch.setattr(
+            _coord, "_memory_recent_state",
+            lambda: {"plan_id": "p1", "status": "done"},
+        )
+        monkeypatch.setattr(_base_mod, "_load_plan", lambda pid: {"plan_id": pid})
+        assert _base_mod._get_active_plan() is None
+
+    def test_plan_without_current_task_is_not_adopted(self, monkeypatch):
+        """Abgebrochen/fertig: Datei liegt noch da, current_task ist None."""
+        _base_mod, _ = self._base_state(monkeypatch)
+        import plan_follow.tools.coordination as _coord
+
+        monkeypatch.setattr(
+            _coord, "_memory_recent_state",
+            lambda: {"plan_id": "p1", "status": "active"},
+        )
+        monkeypatch.setattr(
+            _base_mod, "_load_plan",
+            lambda pid: {"plan_id": pid, "current_task": None, "tasks": {}},
+        )
+        assert _base_mod._get_active_plan() is None
+
+    def test_path_traversal_plan_id_is_rejected(self, monkeypatch):
+        """Eine manipulative plan_id darf nicht aus PLANS_DIR herausfuehren."""
+        _base_mod, _ = self._base_state(monkeypatch)
+        import plan_follow.tools.coordination as _coord
+
+        monkeypatch.setattr(
+            _coord, "_memory_recent_state",
+            lambda: {"plan_id": "../outside", "status": "active"},
+        )
+        called = []
+        monkeypatch.setattr(_base_mod, "_load_plan", lambda pid: called.append(pid))
+        assert _base_mod._get_active_plan() is None
+        assert called == [], "_load_plan darf fuer ungueltige IDs nie laufen"
+
+    def test_active_plan_is_adopted(self, monkeypatch):
+        """Aktiver Plan mit existierender Datei wird adoptiert."""
+        _base_mod, ns = self._base_state(monkeypatch)
+        import plan_follow.tools.coordination as _coord
+        import plan_follow.tools.task as _task
+
+        monkeypatch.setattr(
+            _coord, "_memory_recent_state",
+            lambda: {"plan_id": "p1", "status": "in_progress"},
+        )
+        plan = {"plan_id": "p1", "current_task": "T1", "tasks": {}}
+        monkeypatch.setattr(_base_mod, "_load_plan", lambda pid: plan)
+
+        def _set(pid):
+            ns.active_plan = plan
+            ns.active_plan_id = pid
+            return True
+
+        monkeypatch.setattr(_task, "set_active_plan", _set)
+        assert _base_mod._get_active_plan() == plan
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # v0.5.32: plans_index-Timestamps immer UTC-aware (vorher naiv/lokal gemischt)
 # ═══════════════════════════════════════════════════════════════════════════════
+
+class TestSafePlanId:
+    """Die Traversal-Huerde darf echte (auch Legacy-)Plan-IDs nicht blockieren."""
+
+    @pytest.mark.parametrize("pid", [
+        "../outside", "a/b", "a\\b", ".hidden", "a..b", "", "x" * 201,
+    ])
+    def test_rejects_path_parts(self, pid):
+        from plan_follow.tools.base import _safe_plan_id
+
+        assert _safe_plan_id(pid) is False
+
+    @pytest.mark.parametrize("pid", [
+        "2026-12-02-bug-hunt-plan-follow-plugin-honcho-bezug",
+        "2026-11-18-analyse-&-plan:-code-verständnis-des-agenten",
+    ])
+    def test_accepts_legacy_ids(self, pid):
+        from plan_follow.tools.base import _safe_plan_id
+
+        assert _safe_plan_id(pid) is True
+
 
 class TestIndexTimestamps:
     def test_naive_value_is_normalized_to_utc(self):

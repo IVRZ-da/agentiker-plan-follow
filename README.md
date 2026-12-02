@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.46-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1755%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.47-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1807%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.46
+**Version:** 0.5.47
 
-**Tests:** 1755 tests
+**Tests:** 1807 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.47] — 2026-12-02
+
+### Honcho raus, fts5-Memory rein
+
+Der Plan-State-Spiegel ging bis hier an Honcho — und war seit 0.5.32 faktisch tot:
+der Lesepfad war ein No-op (Workspace/Peer passten nicht zu `~/.hermes/honcho.json`,
+der Query-Endpoint antwortete 422) und der Schreibpfad hing hinter
+`PLAN_FOLLOW_HONCHO_SYNC=1`, weil jeder Aufruf bei nicht laufendem Dienst 3 s
+Backoff kostete (Bughunt 2026-11-22, P1). Honcho ist auf diesem Host abgeschaltet
+(`honcho: {}`, keine Unit) — der Code schrieb also nur ins Leere.
+
+Jetzt spiegelt das Plugin den Plan-Zustand ins lokale agentiker-fts5-memory:
+
+- `_save_plan_state_to_memory()` schreibt
+  `plan_follow state: plan_id=… task=… status=… session=… updated=…` unter
+  origin `plan_follow/<plan_id>`. `Store.replace_origins()` ist ein Diff: pro Plan
+  bleibt genau EINE gültige Zeile, ein unveränderter Lauf schreibt null Zeilen.
+- `_load_plan_state_from_memory(plan_id="")` liest den Zustand zurück;
+  `base._get_active_plan()` nutzt ihn als dritten Recovery-Schritt — aber nur für
+  Pläne mit Status `active`/`in_progress` UND existierender Disk-Datei. Die Datei
+
 ## [0.5.46] — 2026-11-25
 
 ### Nudge nennt den Aufruf, der wirklich funktioniert
@@ -230,73 +251,6 @@ nicht sieht:
 Registriert in `VALID_REVIEW_PROFILES` und `VALID_PROFILES` (Peer-Review),
 Beschreibungen in `get_check_description`. Aufruf:
 `review_profile: "code-intel"` im Task.
-
-## [0.5.44] — 2026-11-23
-
-### 🔇 Welle 4: Peer-Review-Rauschen entfernen
-
-Beim Anlegen des Welle-3-Plans meldete der Peer Review zwei „important"-Befunde
-für Tasks, die nichts falsch gemacht hatten. Beide Meldungen stammten aus
-Namensheuristiken mit Substring-Matching — und beide brachten einen
-Auto-Fix mit, der nichts veränderte. Genau dieses Rauschen lässt echte Befunde
-untergehen.
-
-**P3-19 — `depends_on`-Heuristik**
-
-- Die Prüfung war `word in task_name` gegen
-  `{use, run, test, deploy, migrate, update, build}`. „Ände**run**gen" traf
-  `run`, „because" traf `use`, „Runner" traf `run`. Ergebnis: fast jeder
-  Code-Task bekam einen Befund.
-- Jetzt `\b`-Wortgrenzen, und gemeldet wird nur, wenn es tatsächlich einen
-  **früheren** Task gibt, dessen Name nach Vorarbeit klingt
-  (setup/init/migrate/install/bootstrap/seed) **und** der dieselben Dateien
-  anfasst. Ohne Kandidat gibt es keine Aussage — also keine Meldung.
-
-<!-- END README_AUTO -->
-
----
-
-## 📦 Installation
-
-### 1. Plugin aktivieren
-
-Enable in `~/.hermes/config.yaml`:
-
-```yaml
-plugins:
-  enabled:
-    - plan_follow
-```
-
-Requires Hermes restart (`/new` or daemon restart).
-
-### 2. Dependencies installieren
-
-```bash
-# Ins Hermes-Venv installieren
-cd ~/.hermes/plugins/plan_follow
-~/.hermes/hermes-agent/venv/bin/pip install -e .
-```
-
-**Dependencies:** `rich>=13.0`, `PyYAML>=6.0`, `packaging>=24.0`
-
----
-
-## 🏗 Architecture
-
-```
-plugin.yaml          — v0.5.17 manifest
-__init__.py          — register() entry point, tool registration, schemas
-plan_core.py         — Data model, JSON persistence, plan CRUD, validation
-plan_tools.py        — Tool handler implementations (17 tools)
-plan_hooks.py        — pre_llm_call + post_tool_call hooks
-plan_templates.py    — 6 built-in templates + YAML user template support
-plan_review.py       — Review dispatch, prompt building, result validation
-review_profiles.py   — 6 review profile definitions
-skills/              — Companion skill for LLM awareness
-tests/               — 217 tests
-CHANGELOG.md         — Release history
-```
 
 <!-- END README_AUTO -->
 

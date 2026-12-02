@@ -24,7 +24,7 @@ from .base import (
 from .coordination import (
     _auto_lock_task_files,
     _auto_unlock_task_files,
-    _save_plan_state_to_honcho,
+    _save_plan_state_to_memory,
 )
 from .naming import plan_id_from_goal
 from .state import STATE
@@ -202,8 +202,8 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         # Banner-Recovery wirkungslos (Bughunt 2026-11-22, P1).
         logger.warning("Session-Registrierung fehlgeschlagen: %s", exc)
 
-    # Honcho persistence (save plan state for cross-session recovery)
-    _save_plan_state_to_honcho(plan_id, "active", "true")
+    # fts5-Memory: Plan-Zustand fuer sessionuebergreifende Recovery spiegeln
+    _save_plan_state_to_memory(plan_id, "active", "active")
 
     return plan_id
 
@@ -211,7 +211,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
 def get_current_task() -> Optional[dict]:
     """Return the current task dict, or None if no active plan.
 
-    Uses full recovery chain (cache → disk → Honcho).
+    Uses full recovery chain (cache → disk → fts5-Memory).
     For session-local check, use get_current_task_cached().
     """
     plan = _get_active_plan()
@@ -221,7 +221,7 @@ def get_current_task() -> Optional[dict]:
 def get_current_task_cached() -> Optional[dict]:
     """Return current task from in-memory cache ONLY.
 
-    No disk or Honcho recovery — prevents plan leaks across sessions.
+    No disk or fts5-Memory recovery — prevents plan leaks across sessions.
     """
     plan = _get_cached_plan()
     return _task_from_plan(plan)
@@ -291,7 +291,7 @@ def get_current_tasks() -> list[dict]:
     In group mode, returns all tasks in the active group that are
     still in_progress or pending.
 
-    Uses full recovery chain (cache → disk → Honcho).
+    Uses full recovery chain (cache → disk → fts5-Memory).
     For session-local check, use get_current_tasks_cached().
     """
     plan = _get_active_plan()
@@ -367,7 +367,7 @@ def complete_task(task_id: str) -> dict:
 
     # Mark as completed
     task["status"] = "completed"
-    _save_plan_state_to_honcho(plan["plan_id"], task_id, "completed")
+    _save_plan_state_to_memory(plan["plan_id"], task_id, "completed")
     # Release locks for completed task
     _auto_unlock_task_files(task)
 
@@ -446,13 +446,13 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
             t = plan["tasks"].get(tid)
             if t:
                 t["status"] = "in_progress"
-                _save_plan_state_to_honcho(plan["plan_id"], tid, "in_progress")
+                _save_plan_state_to_memory(plan["plan_id"], tid, "in_progress")
                 _auto_lock_task_files(t)
         # Set current_task to first task in new group
         plan["current_task"] = next_group["tasks"][0] if next_group["tasks"] else None
     else:
         plan["current_task"] = None
-        _save_plan_state_to_honcho(plan["plan_id"], "active", "false")
+        _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 
 def _find_next_in_group(plan: dict, group: dict) -> Optional[str]:
@@ -479,11 +479,11 @@ def _advance_linear(plan: dict) -> None:
         reset_tool_metrics()
         plan["current_task"] = next_task
         plan["tasks"][next_task]["status"] = "in_progress"
-        _save_plan_state_to_honcho(plan["plan_id"], next_task, "in_progress")
+        _save_plan_state_to_memory(plan["plan_id"], next_task, "in_progress")
         _auto_lock_task_files(plan["tasks"][next_task])
     else:
         plan["current_task"] = None
-        _save_plan_state_to_honcho(plan["plan_id"], "active", "false")
+        _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 
 def update_task(task_id: str, changes: dict, plan_id: str = "") -> Optional[dict]:

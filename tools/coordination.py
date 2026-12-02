@@ -1,9 +1,11 @@
-"""coordination.py — Honcho + Git + Lock integration for plan_follow tools/ subpackage."""
+"""coordination.py — fts5-Memory + Git + Lock integration for plan_follow tools/ subpackage."""
 
 from __future__ import annotations
 
 import json
 import os
+import time
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from .base import (
@@ -11,131 +13,253 @@ from .base import (
     logger,
 )
 from .resolver import (
-    resolve_honcho_peer,
-    resolve_honcho_url,
-    resolve_honcho_workspace,
+    resolve_memory_db,
+    resolve_memory_scope,
     resolve_plans_dir,
 )
 
-# ─── Honcho Integration (Registry-Dispatch mit Fallback) ──────────────────────
+# ─── fts5-Memory Integration (lose Kopplung, best-effort) ─────────────────────
+#
+# Bis 0.5.46 gingen die Plan-State-Events an Honcho. Der Pfad war seit 0.5.32
+# faktisch tot: der Lesepfad war ein No-op (Workspace/Peer passten nicht zu
+# ~/.hermes/honcho.json, die Query antwortete 422) und der Schreibpfad hing
+# hinter einem Opt-in, weil jeder Aufruf bei nicht laufendem Dienst 3 s Backoff
+# kostete (Bughunt 2026-11-22, P1).
+#
+# Seit 0.5.47 spiegelt das Plugin den Plan-Zustand ins lokale
+# agentiker-fts5-memory (Schwester-Plugin). Zwei Wege, in dieser Reihenfolge:
+#   1. direkter Import von ``fts5_memory.store.Store`` (schnell, nutzt
+#      ``replace_origins`` — pro Plan bleibt genau EINE gueltige Zeile),
+#   2. Registry-Dispatch auf das Tool ``fts5_memory_add`` (falls das Paket im
+#      Prozess nicht importierbar ist — Hermes laedt Plugins unter eigenem Namen).
+# Beide Wege sind best-effort: ein Fehler darf plan_complete nie blockieren.
+
+_MEMORY_ORIGIN_PREFIX = "plan_follow/"
+_RECENT_TTL = 120.0
+_recent_cache: dict[str, Any] = {"ts": 0.0, "state": None}
 
 
-def _retry_with_backoff(fn, max_attempts: int = 3) -> Any:
-    """Execute fn with exponential backoff (1s, 2s, 4s). Returns result or raises last exception."""
-    import time
-    last_exc: Optional[Exception] = None
-    for attempt in range(max_attempts):
-        try:
-            return fn()
-        except Exception as e:
-            last_exc = e
-            if attempt < max_attempts - 1:
-                wait = 2 ** attempt  # 1, 2, 4 seconds
-                logger.debug("Honcho retry %s/%s in %ss: %s", attempt + 1, max_attempts, wait, e)
-                time.sleep(wait)
-    if last_exc is not None:
-        raise last_exc
-    raise RuntimeError("_retry_with_backoff: no exception was caught")
+def _memory_sync_enabled() -> bool:
+    """Opt-out fuer den fts5-Spiegel (Default: an).
 
-
-def _dispatch_honcho_tool(tool_name: str, args: dict) -> Optional[dict]:
-    """Dispatch a Honcho tool via registry (lose Kopplung). Returns None if tool unavailable."""
-    try:
-        from tools.registry import registry
-        entry = registry.get_entry(tool_name)
-        if entry is None:
-            return None
-        handler = getattr(entry, "handler", None)
-        if not callable(handler):
-            return None
-        result = handler(args)
-        if isinstance(result, str):
-            return json.loads(result)
-        return result
-    except Exception:
-        logger.debug("Honcho dispatch failed (best-effort)")
-        return None
-
-
-def _honcho_sync_enabled() -> bool:
-    """Opt-in fuer den Honcho-Schreibpfad (Default: aus).
-
-    Warum aus: der Lesepfad ist seit 0.5.32 ein No-op (Workspace/Peer passen
-    nicht zu ``~/.hermes/honcho.json``, Query antwortet 422) — der Schreibpfad
-    auf denselben Workspace hat also keinen Leser, kostete aber bei jedem
-    ``create_plan``/``complete_task`` 3 s (3 Versuche, Backoff 1 s + 2 s), wenn
-    der Dienst nicht laeuft. Gemessen: plan_complete 6,05 s, davon 6,0 s
-    ``time.sleep``. Bughunt 2026-11-22, P1.
+    Anders als beim Honcho-Pfad ist „an" hier billig: der Store schreibt lokal
+    in SQLite, ``replace_origins`` ist ein Diff (unveraenderter Stand = null
+    Zeilen) und es gibt keinen Netzwerk-Timeout. ``PLAN_FOLLOW_MEMORY_SYNC=0``
+    schaltet den Spiegel ab — conftest.py macht das fuer die Test-Suite.
     """
-    return os.environ.get("PLAN_FOLLOW_HONCHO_SYNC", "").strip().lower() in (
-        "1", "true", "yes", "on",
+    return os.environ.get("PLAN_FOLLOW_MEMORY_SYNC", "1").strip().lower() not in (
+        "0", "false", "no", "off",
     )
 
 
-def _save_plan_state_to_honcho(plan_id: str, task_id: str, status: str):
-    """Plan-Zustand als Honcho-Conclusion ablegen — nur bei aktivem Opt-in.
+def _memory_store(read_only: bool = False):
+    """Store des Schwester-Plugins oder None, wenn nicht verfuegbar.
 
-    Data model (JSON instead of flat string):
-        {"source": "plan_follow", "plan_id": "...", "task_id": "...", "status": "..."}
+    Bewusst ohne harten Import auf Modulebene: plan_follow muss auch dann
+    importierbar bleiben, wenn agentiker-fts5-memory nicht installiert ist.
+    ``read_only=True`` fuer Lesezugriffe (kein WAL-Flush, kein Query-Log-Write).
     """
-    if not _honcho_sync_enabled():
-        return
-
-    # Try registry dispatch first (lose Kopplung)
-    payload = {
-        "source": "plan_follow",
-        "plan_id": plan_id,
-        "task_id": task_id,
-        "status": status,
-    }
-    registry_result = _dispatch_honcho_tool("honcho_conclude", {
-        "conclusion": json.dumps(payload),
-        "target": "memory",
-    })
-    if registry_result is not None:
-        return  # Registry dispatch succeeded
-
-    # Fallback: ein einzelner HTTP-Versuch, kurzer Timeout, kein Backoff.
-    # Ein Retry-Sturm im Write-Pfad ist teurer als ein verlorener Eintrag.
-    import urllib.request
-
-    def _do_save():
-        data = json.dumps({
-            "conclusions": [{
-                "observer_id": resolve_honcho_peer(),
-                "observed_id": resolve_honcho_peer(),
-                "content": json.dumps(payload),
-                "source": "plan-follow-plugin"
-            }]
-        }).encode()
-        req = urllib.request.Request(
-            f"{resolve_honcho_url()}/v3/workspaces/{resolve_honcho_workspace()}/conclusions",
-            data=data,
-            headers={"Content-Type": "application/json"},
-        )
-        urllib.request.urlopen(req, timeout=1)
-
     try:
-        _do_save()
-    except Exception as e:
-        logger.debug("Honcho save failed (non-fatal): %s", e)
+        from fts5_memory.store import Store  # type: ignore[import-not-found]
+    except Exception as exc:  # ImportError, aber auch kaputte Installation
+        logger.debug("fts5-Memory nicht verfuegbar: %s", exc)
+        return None
+    try:
+        # resolver liefert Path|str; Store erwartet Optional[str]
+        db_path = str(resolve_memory_db() or "") or None
+        return Store(db_path=db_path, read_only=read_only)
+    except Exception as exc:
+        logger.debug("fts5-Memory-Store nicht oeffenbar: %s", exc)
+        return None
 
 
-def _load_plan_state_from_honcho(*args, **kwargs) -> Optional[str]:
-    """Entfernt in v0.5.32 — Honcho taugt nicht als Plan-Recovery.
+def _close_store(store) -> None:
+    try:
+        store.close()
+    except Exception:
+        logger.debug("fts5-Memory-Store nicht schliessbar (ignoriert)")
 
-    Drei unabhaengige Gruende (alle verifiziert):
-      1. ``POST /v3/workspaces/{ws}/conclusions/query`` ist die semantische Suche
-         und antwortet ohne observer/observed mit HTTP 422.
-      2. Workspace/Peer des Plugins ('plan-follow'/'plan-follow-agent') passen
-         nicht zu ``~/.hermes/honcho.json`` ('hermes'/'johannes').
-      3. Honcho speichert nur die plan_id, nie den Planinhalt.
 
-    Bleibt als No-op erhalten, damit Re-Exports und externe Aufrufer nicht brechen.
-    Akzeptiert daher beliebige Positions-/Keyword-Argumente (alte Signaturen
-    uebergeben teils plan_id/session_id).
+def _memory_tool_call(tool_name: str, args: dict) -> Optional[dict]:
+    """Registry-Dispatch auf ein fts5-Memory-Tool — None, wenn nicht vorhanden."""
+    try:
+        from tools.registry import registry
+    except Exception:
+        return None
+    try:
+        entry = registry.get_entry(tool_name)
+    except Exception:
+        return None
+    handler = getattr(entry, "handler", None) if entry is not None else None
+    if not callable(handler):
+        return None
+    try:
+        result = handler(args)
+    except Exception:
+        logger.debug("fts5-Memory-Dispatch fehlgeschlagen (best-effort)")
+        return None
+    if isinstance(result, str):
+        try:
+            return json.loads(result)
+        except json.JSONDecodeError:
+            return None
+    return result if isinstance(result, dict) else None
+
+
+def _plan_state_content(plan_id: str, task_id: str, status: str) -> str:
+    """Kompakter, parsebarer Zustand — eine Zeile, keine Prosa."""
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (
+        f"plan_follow state: plan_id={plan_id} task={task_id} "
+        f"status={status} session={get_session_id()} updated={ts}"
+    )
+
+
+def _parse_plan_state(content: str) -> Optional[dict]:
+    """``key=value``-Tokens aus dem Zustands-String lesen."""
+    if not content or "plan_id=" not in content:
+        return None
+    fields: dict[str, str] = {}
+    for token in content.split():
+        key, sep, value = token.partition("=")
+        if sep and key in {"plan_id", "task", "status", "session", "updated"}:
+            fields[key] = value
+    return fields if fields.get("plan_id") else None
+
+
+def _save_plan_state_to_memory(plan_id: str, task_id: str, status: str) -> None:
+    """Plan-Zustand ins fts5-Memory spiegeln — best-effort, nie scheiternd.
+
+    ``replace_origins`` haelt pro Plan genau eine gueltige Zeile (origin
+    ``plan_follow/<plan_id>``); aeltere Fassungen werden als Historie
+    geschlossen. Der Zeitstempel im Content macht jeden Aufruf zu einer neuen
+    Fassung — ein wiederholter Aufruf schreibt also eine neue Zeile und
+    schliesst die alte (kein Blind-Replace); ``prune_superseded`` raeumt sie.
+
+    Der Aufruf darf ``plan_create``/``plan_complete`` nie scheitern lassen:
+    Session-Lookup, Store-Aufbau und Write sind vollstaendig gekapselt. Bei
+    parallelem Schreiber kann SQLite intern kurz warten — der Preis fuer einen
+    lokalen Store ohne Netzwerk-Timeout.
     """
+    try:
+        if not _memory_sync_enabled() or not plan_id:
+            return
+
+        content = _plan_state_content(plan_id, task_id, status)
+        parsed = _parse_plan_state(content)
+
+        store = _memory_store()
+        if store is not None:
+            origin = f"{_MEMORY_ORIGIN_PREFIX}{plan_id}"
+            try:
+                store.replace_origins({
+                    origin: [{
+                        "content": content,
+                        "source": "plan_follow",
+                        "scope": resolve_memory_scope(),
+                    }],
+                })
+            except Exception as exc:
+                logger.debug("fts5 state save failed (non-fatal): %s", exc)
+            else:
+                # Lese-Cache sofort auf den neuen Stand ziehen. Sonst liefert
+                # _memory_recent_state bis zu _RECENT_TTL Sekunden den alten
+                # Status — und die Recovery adoptiert einen fertigen Plan.
+                if parsed:
+                    _recent_cache.update(ts=time.monotonic(), state=parsed)
+                return
+            finally:
+                _close_store(store)
+
+        # Fallback: Registry-Tool. add() ist per Inhalts-Hash idempotent, ein
+        # wiederholter Aufruf erzeugt also kein Duplikat.
+        result = _memory_tool_call("fts5_memory_add", {
+            "content": content,
+            "source": "plan_follow",
+            "scope": resolve_memory_scope(),
+        })
+        # Auch im Fallback den Cache ziehen: sonst meldet die Recovery bis zu
+        # _RECENT_TTL Sekunden den alten Status (Review-Nachlauf 2026-12-02).
+        if result is not None and parsed:
+            _recent_cache.update(ts=time.monotonic(), state=parsed)
+    except Exception as exc:  # noqa: BLE001 — Spiegel darf nie blockieren
+        logger.debug("fts5 state save failed (non-fatal): %s", exc)
+
+
+def _memory_rows(limit: int = 200) -> list[dict]:
+    """Die letzten Zustands-Zeilen dieses Plugins (neueste zuerst).
+
+    ``limit`` grosszuegig: gefiltert wird erst nach dem Origin, sonst
+    verdraengen fremde Eintraege im selben Scope die eigenen.
+    """
+    store = _memory_store(read_only=True)
+    if store is None:
+        return []
+    try:
+        rows = store.list_recent(limit=limit, scope=resolve_memory_scope())
+    except Exception as exc:
+        logger.debug("fts5 state read failed: %s", exc)
+        return []
+    finally:
+        _close_store(store)
+    return [row for row in rows
+            if str(row.get("origin") or "").startswith(_MEMORY_ORIGIN_PREFIX)]
+
+
+def _load_plan_state_from_memory(plan_id: str = "", *args, **kwargs) -> Optional[dict]:
+    """Letzten gespiegelten Zustand lesen.
+
+    Ohne ``plan_id`` wird der neueste Zustand ueberhaupt zurueckgegeben (fuer
+    die Recovery in ``base._get_active_plan``). Mit ``plan_id`` wird exakt
+    dieser Plan gesucht. Akzeptiert aus Kompatibilitaetsgruenden beliebige
+    Positions-/Keyword-Argumente der alten Honcho-Signatur.
+
+    Rueckgabe: ``{"plan_id", "task", "status", "session", "updated"}`` oder None.
+    """
+    if not plan_id:
+        plan_id = args[0] if args else kwargs.get("plan_id", "")
+    plan_id = str(plan_id or "")
+
+    rows = _memory_rows(limit=200)
+    for row in rows:
+        parsed = _parse_plan_state(str(row.get("content") or ""))
+        if parsed and (not plan_id or parsed.get("plan_id") == plan_id):
+            return parsed
+
+    # Fallback: Registry-Tool (nur lesend, wenn das Paket nicht importierbar ist).
+    result = _memory_tool_call("fts5_memory_list", {
+        "limit": 50,
+        "scope": resolve_memory_scope(),
+    })
+    for item in (result or {}).get("entries", []) or (result or {}).get("results", []):
+        content = str(item.get("content") or "")
+        # Nur eigene Zustands-Zeilen: fts5_memory_list kennt keinen Origin-Filter,
+        # ein fremder Fakt mit "plan_id=" im Text darf keine Adoption ausloesen.
+        if not content.startswith("plan_follow state:"):
+            continue
+        parsed = _parse_plan_state(content)
+        if parsed and (not plan_id or parsed.get("plan_id") == plan_id):
+            return parsed
     return None
+
+
+def _memory_recent_state() -> Optional[dict]:
+    """Neuester gespiegelter Zustand, mit 2-Minuten-Cache.
+
+    ``_get_active_plan`` laeuft mehrmals pro Turn; ohne Cache wuerde jeder
+    Lesezugriff ohne aktiven Plan eine SQLite-Query ausloesen.
+    """
+    now = time.monotonic()
+    if now - _recent_cache["ts"] < _RECENT_TTL:
+        return _recent_cache["state"]
+    state = _load_plan_state_from_memory("")
+    _recent_cache.update(ts=now, state=state)
+    return state
+
+
+def _reset_memory_cache() -> None:
+    """Cache leeren (Tests, nach Konfigurationswechsel)."""
+    _recent_cache.update(ts=0.0, state=None)
 
 
 # ─── Git Commit Integration ────────────────────────────────────────────────────

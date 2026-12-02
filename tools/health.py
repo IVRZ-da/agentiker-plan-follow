@@ -12,7 +12,7 @@ importierbar", waehrend die Tools im selben Prozess liefen):
 2. **Flap-Daempfung.** DEGRADED erst nach zwei aufeinanderfolgenden Fehlschlaegen.
    Ein transienter Fehler waehrend eines Edits war sonst 60 s "Systemstoerung".
 3. **Zeitstempel + Opt-in fuer Fremdsysteme.** Das Ergebnis traegt ``checked_at``;
-   HTTP-Checks (Firecrawl, Honcho) laufen nur mit
+   HTTP-Check (Firecrawl) und Store-Check (fts5-Memory) laufen nur mit
    ``PLAN_FOLLOW_VERBOSE_HEALTH=1`` — sie kosteten sonst bis zu 6 s pro Turn.
 """
 
@@ -153,13 +153,15 @@ def _collect_issues() -> list[str]:
         if not _http_ok("http://localhost:8081/health"):
             issues.append("Firecrawl: localhost:8081/health nicht erreichbar")
         try:
-            from .resolver import resolve_honcho_url
+            from .coordination import _memory_store
 
-            url = f"{resolve_honcho_url()}/health" if resolve_honcho_url() else ""
-            if url and not _http_ok(url):
-                issues.append("Honcho: Health check failed")
+            store = _memory_store()
+            if store is None:
+                issues.append("fts5-Memory: Store nicht verfuegbar")
+            else:
+                store.close()
         except Exception as exc:
-            issues.append(f"Honcho: Check fehlgeschlagen ({type(exc).__name__})")
+            issues.append(f"fts5-Memory: Check fehlgeschlagen ({type(exc).__name__})")
 
     return issues
 

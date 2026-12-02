@@ -50,6 +50,9 @@ os.environ["PLAN_FOLLOW_TEST_GUARD"] = "1"
 os.environ["PLAN_FOLLOW_PLANS_DIR"] = str(_TEST_PLANS)
 os.environ["PLAN_FOLLOW_ROADMAPS_DIR"] = str(_TEST_ROADMAPS)
 os.environ["PLAN_FOLLOW_SHARED_DIR"] = str(_TEST_SHARED)
+# Der Plan-State-Spiegel schreibt sonst in ~/.hermes/fts5_memory/memory.db —
+# die Test-Suite darf die Produktions-DB nicht anfassen.
+os.environ["PLAN_FOLLOW_MEMORY_SYNC"] = "0"
 
 # plan_core-Attribute, die zur Import-Zeit aufgeloest werden
 _PLAN_CORE_PATHS = ("PLANS_DIR", "PLANS_INDEX", "ARCHIVE_DIR", "ROADMAPS_DIR")
@@ -244,6 +247,10 @@ def reset_shared_state():
     from plan_follow.tools import base as tools_base
     tools_base._reset_cache()
     tools_base.reset_tool_metrics()
+
+    # Reset fts5-Memory-Recovery-Cache (sonst leckt der Zustand eines Tests)
+    from plan_follow.tools import coordination as coord
+    coord._reset_memory_cache()
 
     # Reset plan_follow tools STATE (session_id, etc.)
     from plan_follow.tools.base import STATE as tools_state

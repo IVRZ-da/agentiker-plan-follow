@@ -646,6 +646,26 @@ def _load_plan(plan_id: str) -> Optional[dict]:
     return data if isinstance(data, dict) else None
 
 
+_SAFE_PLAN_ID_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+)
+
+
+def _safe_plan_id(plan_id: str) -> bool:
+    """plan_id ohne Pfadanteile — schuetzt vor Traversal ueber den Spiegel.
+
+    Eine Whitelist waere zu streng: 36 von 138 Bestands-IDs enthalten '&', ':'
+    oder Umlaute (Legacy-IDs, ``plan_id_override``). Verboten wird nur, was aus
+    PLANS_DIR herausfuehren kann: Pfadtrenner, ``..``, fuehrender Punkt,
+    Steuerzeichen.
+    """
+    if not plan_id or len(plan_id) > 200:
+        return False
+    if plan_id.startswith(".") or ".." in plan_id:
+        return False
+    return not any(bad in plan_id for bad in ("/", "\\", "\x00", "\n", "\r"))
+
+
 def _get_active_plan(recover: bool = True) -> Optional[dict]:
     """Get the active plan — der Disk-Stand gewinnt gegen den Cache.
 
@@ -710,12 +730,34 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
         if set_active_plan(plan_id):
             return STATE.active_plan
 
-    # 3. Honcho — bewusst NICHT mehr (v0.5.32)
-    # Der Fallback war doppelt kaputt: POST /v3/workspaces/{ws}/conclusions/query
-    # ist semantische Suche und antwortet ohne observer/observed mit HTTP 422;
-    # zusaetzlich schrieb das Plugin hart in Workspace 'plan-follow'/Peer
-    # 'plan-follow-agent', waehrend ~/.hermes/honcho.json 'hermes'/'johannes' nutzt.
-    # Honcho speichert ohnehin nur die plan_id, nie den Planinhalt (Recovery unmoeglich).
+    # 3. fts5-Memory — liefert nur die plan_id, nie den Planinhalt
+    # (die Disk-Datei bleibt die einzige Wahrheit; ohne sie keine Adoption).
+    # Seit 0.5.47 ersetzt dieser lokale Spiegel den Honcho-Fallback, der an
+    # Workspace-Mismatch und HTTP 422 scheiterte (v0.5.32). Best-effort: ein
+    # Fehler im Spiegel darf den Lesezugriff nicht sprengen.
+    try:
+        from .coordination import _memory_recent_state
+
+        state = _memory_recent_state() or {}
+        pid = state.get("plan_id")
+        if not pid or state.get("status") not in ("active", "in_progress"):
+            return None
+        # Der Spiegel ist beschreibbar — eine manipulative plan_id darf nicht
+        # aus PLANS_DIR herausfuehren (Path-Traversal, Review 2026-12-02).
+        if not _safe_plan_id(pid):
+            logger.warning("fts5-Recovery: ungueltige plan_id %r ignoriert", pid)
+            return None
+        plan = _load_plan(pid)
+        # Disk-Recovery verlangt ebenfalls einen offenen Task: ein
+        # abgebrochener/abgeschlossener Plan liegt weiter auf der Platte und
+        # darf nicht wieder aktiv werden.
+        if plan is None or not plan.get("current_task"):
+            return None
+        from .task import set_active_plan  # noqa: F811
+        if set_active_plan(pid):
+            return STATE.active_plan
+    except Exception as exc:  # noqa: BLE001 — Recovery ist best-effort
+        logger.debug("fts5-Memory-Recovery fehlgeschlagen: %s", exc)
     return None
 
 

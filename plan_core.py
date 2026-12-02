@@ -6,7 +6,7 @@ This file re-exports everything for backward compatibility.
 
 Submodules:
   tools/base.py         — Module state, persistence, session
-  tools/coordination.py — Honcho, Git, lock integration
+  tools/coordination.py — fts5-Memory-Spiegel, Git, lock integration
   tools/task.py         — Task CRUD operations
   tools/status.py       — Status queries, list, progress
   tools/plan_mgmt.py    — Plan lifecycle (abort, delete, due, archive)
@@ -27,7 +27,7 @@ from pathlib import Path
 
 # ─── Auto Operations ─────────────────────────────────────────────────────────
 
-# ─── Honcho Integration ──────────────────────────────────────────────────────
+# ─── Plan-State-Spiegel (fts5-Memory) ────────────────────────────────────────
 
 # ─── Health Check ────────────────────────────────────────────────────────────
 
@@ -57,19 +57,12 @@ ROADMAPS_DIR: Path = (
 
 
 # ─── Backward-Compatible Dynamic Access ──────────────────────────────────────
-# Tests and external code access plan_core._active_plan_id, plan_core.HONCHO_*
-# etc. HONCHO_* are not monkeypatched by tests, so they stay in __getattr__.
+# Tests and external code access plan_core._active_plan_id etc. via __getattr__.
 # Uses PEP 562 module __getattr__ / __setattr__ (Python 3.7+).
 
 import sys  # noqa: E402
 
 from .tools import state as _state_mod  # noqa: E402
-
-_HONCHO_DEFAULTS = {
-    "HONCHO_URL": "http://127.0.0.1:8001",
-    "HONCHO_WORKSPACE": "plan-follow",
-    "HONCHO_PEER": "plan-follow-agent",
-}
 
 # ─── Sub-Module Attribute Resolution ───────────────────────────────────────
 # After module split, lazy imports for backward-compatible attribute resolution.
@@ -126,11 +119,12 @@ _SUBMODULE_ATTRS = {
     # tools/coordination
     "_auto_lock_task_files": ".tools.coordination",
     "_auto_unlock_task_files": ".tools.coordination",
-    "_dispatch_honcho_tool": ".tools.coordination",
     "_git_commit_if_active": ".tools.coordination",
-    "_load_plan_state_from_honcho": ".tools.coordination",
-    "_retry_with_backoff": ".tools.coordination",
-    "_save_plan_state_to_honcho": ".tools.coordination",
+    "_load_plan_state_from_memory": ".tools.coordination",
+    "_memory_recent_state": ".tools.coordination",
+    "_memory_store": ".tools.coordination",
+    "_reset_memory_cache": ".tools.coordination",
+    "_save_plan_state_to_memory": ".tools.coordination",
     # tools/auto
     "_get_repos": ".tools.auto",
     "auto_commit": ".tools.auto",
@@ -172,7 +166,6 @@ def __getattr__(name: str):
       - plan_core._list_roadmaps    → tools.roadmap_data._list_roadmaps
       - plan_core._load_roadmap     → tools.roadmap_data._load_roadmap
       - plan_core._save_roadmap     → tools.roadmap_data._save_roadmap
-      - plan_core.HONCHO_URL etc.   → hardcoded defaults (not monkeypatched)
     """
     if name == "_active_plan":
         return _state_mod.STATE.active_plan
@@ -204,8 +197,6 @@ def __getattr__(name: str):
         else:
             raise AttributeError(f"module 'plan_follow.plan_core' has no attribute '{name}'")
         return getattr(_m, name)
-    if name in _HONCHO_DEFAULTS:
-        return _HONCHO_DEFAULTS[name]
     raise AttributeError(f"module 'plan_follow.plan_core' has no attribute '{name}'")
 
 

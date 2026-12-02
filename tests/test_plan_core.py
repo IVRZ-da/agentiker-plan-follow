@@ -21,9 +21,9 @@ class TestPlanCoreGetattr:
         assert callable(plan_core.archive_plan)
 
     def test_submodule_attr_coordination(self):
-        """plan_core._save_plan_state_to_honcho resolves to tools.coordination."""
+        """plan_core._save_plan_state_to_memory resolves to tools.coordination."""
         from plan_follow import plan_core
-        assert callable(plan_core._save_plan_state_to_honcho)
+        assert callable(plan_core._save_plan_state_to_memory)
 
     def test_submodule_attr_auto(self):
         """plan_core.auto_verify_task resolves to tools.auto."""
@@ -56,10 +56,11 @@ class TestPlanCoreGetattr:
         with pytest.raises(AttributeError):
             _ = plan_core.nonexistent_attr
 
-    def test_honcho_defaults(self):
-        """Line 197: HONCHO_URL default."""
+    def test_removed_honcho_defaults_raise(self):
+        """HONCHO_* wurden in 0.5.47 entfernt — Zugriff faellt auf AttributeError."""
         from plan_follow import plan_core
-        assert plan_core.HONCHO_URL == "http://127.0.0.1:8001"
+        with pytest.raises(AttributeError):
+            _ = plan_core.HONCHO_URL
 
 
 class TestPlanCoreSetattr:
