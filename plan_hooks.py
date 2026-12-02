@@ -26,6 +26,11 @@ _HOOK_CACHE_TTL = 60  # seconds
 _banner_turn_counter: int = 0
 _BANNER_FULL_EVERY_N_TURNS = 4  # Voller Banner nur alle N Turns
 _last_task_id: Optional[str] = None  # Task-Wechsel = sofort voller Banner
+# Schluessel fuer die Banner-Frequenz: (Session, Plan, Task). Nur die task_id
+# reichte nicht — Task-IDs wiederholen sich planuebergreifend ("1", "T1"),
+# dadurch fiel der Startbanner des naechsten Plans bis zu 4 Turns aus
+# (Bughunt 2026-12-02, R13-28).
+_last_task_key: tuple = ()
 
 # ─── Banner-Recovery (einmal pro Session) ───────────────────────────────────────
 # Nach einem Hermes-Restart ist der In-Memory-Cache leer. Der Banner kam deshalb
@@ -319,11 +324,41 @@ def _epilogue_lines(session_id: str) -> list[str]:
     return [f"║  {head}", f"║  {tail}"]
 
 
+def _cells(text: str) -> int:
+    """Anzeigebreite statt len(): Emoji/Wide-Zeichen belegen zwei Zellen.
+
+    ``len("✅")`` ist 1, im Terminal sind es 2 — dadurch war jede Emoji-Zeile
+    eine Zelle zu breit und der Rahmen schief (Bughunt 2026-12-02, R13-31).
+    """
+    import unicodedata
+
+    width = 0
+    for ch in text:
+        if ch in ("\ufe0f", "\ufe0e") or unicodedata.combining(ch):
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return width
+
+
+def _truncate_cells(text: str, width: int) -> str:
+    """Auf *width* Zellen kuerzen und mit '…' abschliessen."""
+    out: list[str] = []
+    used = 0
+    for ch in text:
+        step = _cells(ch)
+        if used + step > width - 1:
+            break
+        out.append(ch)
+        used += step
+    return "".join(out) + "…"
+
+
 def _build_banner(lines: list, session_id: str = "") -> Optional[str]:
     """Linien zu einer Box mit einheitlicher Breite machen.
 
     Bis v0.5.32 mischten die Builder Zeilen mit und ohne ``║``-Abschluss, die
-    Box war sichtbar schief. Jetzt wird zentral gepolstert.
+    Box war sichtbar schief. Jetzt wird zentral gepolstert — seit 0.5.49
+    zellbasiert, damit Emoji-Zeilen nicht mehr ueberstehen.
     """
     if not lines:
         return None
@@ -340,12 +375,12 @@ def _build_banner(lines: list, session_id: str = "") -> Optional[str]:
         if text:
             body.append(text)
 
-    width = max((len(t) for t in body), default=0)
+    width = max((_cells(t) for t in body), default=0)
     width = max(45, min(width, 96))
-    body = [(t if len(t) <= width else t[: width - 1] + "…") for t in body]
+    body = [(t if _cells(t) <= width else _truncate_cells(t, width)) for t in body]
 
     full = ["╔" + "═" * (width + 2) + "╗"]
-    full.extend("║ " + t.ljust(width) + " ║" for t in body)
+    full.extend("║ " + t + " " * max(width - _cells(t), 0) + " ║" for t in body)
     full.append("╚" + "═" * (width + 2) + "╝")
     return "[PLAN] " + "\n[PLAN] ".join(full)
 
@@ -354,14 +389,20 @@ def _build_banner(lines: list, session_id: str = "") -> Optional[str]:
 
 
 def _build_task_header(current: dict) -> list[str]:
-    """Build task info header lines."""
-    progress = current.get("progress", "")
+    """Build task info header lines.
+
+    Defensiv: legacy/extern bearbeitete Plan-Dateien koennen ``files: null``
+    enthalten. Der Index-Zugriff warf dann TypeError und riss im Aufrufer den
+    kompletten Banner mit (Bughunt 2026-12-02, R13-29).
+    """
+    progress = current.get("progress") or ""
     if len(progress) > 80:
         progress = progress[:77] + "…"
+    files = [str(f) for f in (current.get("files") or [])]
+    shown = ", ".join(files[:3])
     lines = [
-        f"║  CURRENT TASK: {current['task_id']} — {current['name'][:50]}",
-        f"║  Files: {', '.join(current['files'][:3])}"
-        + (" ..." if len(current["files"]) > 3 else ""),
+        f"║  CURRENT TASK: {current.get('task_id', '?')} — {str(current.get('name') or '?')[:50]}",
+        f"║  Files: {shown}" + (" ..." if len(files) > 3 else ""),
         f"║  Progress: {progress}",
         "║                                       ║",
     ]
@@ -522,32 +563,41 @@ _prev_coord_sig: str = ""  # Vorherige Signatur für Change-Detection
 
 
 def _get_coord_snapshot() -> dict:
-    """Hole gecachte coord_state-Snapshots (Sessions, Locks, Notifs)."""
+    """Coord-Stand fuer den Banner: {sessions, locks} gecacht, Rest live.
+
+    ``my_sid`` und ``notifs`` sind session-spezifisch und duerfen NICHT in den
+    prozessweiten TTL-Cache: sonst sah Session B innerhalb der 30 s A's
+    Session-ID und A's Nachrichten (Bughunt 2026-12-02, R13-27).
+    """
     global _coord_cache
     now = time.monotonic()
 
+    base = None
     cached = _coord_cache.get("snapshot")
     if cached:
         val, ts = cached
         if now - ts < _COORD_CACHE_TTL:
-            return val
-
+            base = val
     try:
         from . import coord_state
 
-        val = {
-            "sessions": coord_state.get_sessions(),
-            "locks": coord_state.get_locks(),
-            "my_sid": plan_core.get_session_id(),
-            "notifs": coord_state.get_notifications(
-                plan_core.get_session_id(), mark_read=False
-            ),
-        }
-        _coord_cache["snapshot"] = (val, now)
-        return val
+        if base is None:
+            base = {
+                "sessions": coord_state.get_sessions(),
+                "locks": coord_state.get_locks(),
+            }
+            _coord_cache["snapshot"] = (base, now)
+        sid = plan_core.get_session_id()
+        notifs = coord_state.get_notifications(sid, mark_read=False)
     except Exception:
         logger.debug("_get_coord_snapshot failed", exc_info=True)
         return {}
+    return {
+        "sessions": base.get("sessions", {}),
+        "locks": base.get("locks", {}),
+        "my_sid": sid,
+        "notifs": notifs,
+    }
 
 
 def _coord_signature(data: dict) -> str:
@@ -1095,7 +1145,7 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
     Baut Banner mit reduzierter Frequenz (alle N Turns, es sei denn Task wechselt).
     ALWAYS returns None if no active plan (nothing to inject).
     """
-    global _banner_turn_counter, _last_task_id
+    global _banner_turn_counter, _last_task_id, _last_task_key
 
     try:
         _try_session_recovery(kwargs)
@@ -1112,6 +1162,10 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
             current = plan_core.get_current_task_cached()
         if not current:
             # Kein aktiver Task: aufraeumen und ggf. den Abschluss einmal melden.
+            # Frequenz-Zustand zuruecksetzen, sonst blockiert der beendete Plan
+            # den Startbanner des naechsten (R13-28).
+            _last_task_key = ()
+            _last_task_id = None
             try:
                 _do_coordination_housekeeping(None, session_id=session_id)
             except Exception:
@@ -1127,9 +1181,20 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
             return None
 
         # ─── Banner-Frequenz-Check ─────────────────────────────────────────
-        # Task gewechselt? → sofort voller Banner + Counter reset
+        # Wechsel von (Session, Plan, Task)? → sofort voller Banner + Counter reset
         task_id = current.get("task_id", "")
-        if task_id != _last_task_id:
+        plan_id_current = ""
+        try:
+            plan_id_current = str(
+                (plan_core._get_active_plan(recover=False) or {}).get("plan_id") or ""
+            )
+        except Exception:  # pragma: no cover - Anzeige darf nie werfen
+            logger.debug("plan_id fuer Banner-Frequenz nicht lesbar", exc_info=True)
+        if _last_task_id is None:  # Reset von aussen (conftest/Tests)
+            _last_task_key = ()
+        task_key = (session_id, plan_id_current, task_id)
+        if task_key != _last_task_key:
+            _last_task_key = task_key
             _last_task_id = task_id
             _banner_turn_counter = 0
         else:
@@ -1150,7 +1215,8 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
 
         # Build banner sections — jeder Teil einzeln abgesichert, damit ein
         # defekter Builder sichtbar wird statt den ganzen Banner zu verschlucken.
-        lines = _build_task_header(current)
+        # Der Task-Header lief bis 0.5.48 als einziger ungeschuetzt (R13-29).
+        lines = _safe_section("task", _build_task_header, current)
         sections = [
             _safe_section("tools", _build_tool_check_banner),
             _safe_section("git", _build_git_banner),

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import tempfile
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,6 +40,9 @@ def set_shared_dir(path: Path) -> None:
     LOCKS_FILE = path / "locks.json"
     NOTIFICATIONS_FILE = path / "notifications.json"
     _SHARED_DIR_INIT = False
+
+# Reentrancy-Tiefe der State-Lock pro Thread (siehe _state_lock).
+_STATE_LOCK_LOCAL = threading.local()
 
 
 def _acquire_file_lock(path: Path, shared: bool = False) -> int:
@@ -132,15 +136,32 @@ def _atomic_read(path: Path) -> dict:
 
 @contextmanager
 def _state_lock():
-    """Exklusive Lock ueber einen Read-modify-write-Zyklus."""
+    """Exklusive Lock ueber einen Read-modify-write-Zyklus (reentrant je Thread).
+
+    Reentrant, weil ``acquire_lock`` die Lock haelt und dabei ``send_notification``
+    ruft: ``flock`` auf einen zweiten fd derselben Datei blockiert auch im selben
+    Prozess, ein verschachtelter Erwerb waere also ein Selbst-Deadlock
+    (Bughunt 2026-12-02, R13-02).
+    """
+    depth = getattr(_STATE_LOCK_LOCAL, "depth", 0)
+    if depth:
+        _STATE_LOCK_LOCAL.depth = depth + 1
+        try:
+            yield
+        finally:
+            _STATE_LOCK_LOCAL.depth -= 1
+        return
+
     _ensure_shared_dir()
     lock_file = SHARED_DIR / ".state.lock"
     fd = None
     try:
         fd = os.open(str(lock_file), os.O_CREAT | os.O_RDONLY, 0o644)
         fcntl.flock(fd, fcntl.LOCK_EX)
+        _STATE_LOCK_LOCAL.depth = 1
         yield
     finally:
+        _STATE_LOCK_LOCAL.depth = 0
         if fd is not None:
             try:
                 fcntl.flock(fd, fcntl.LOCK_UN)
@@ -171,6 +192,13 @@ def register_session(
     cwd: str = "",
 ) -> dict:
     """Register a session in shared state. Returns the sessions dict."""
+    with _state_lock():
+        return _register_session_locked(session_id, plan_id, goal, cwd)
+
+
+def _register_session_locked(
+    session_id: str, plan_id: str, goal: str, cwd: str
+) -> dict:
     now = datetime.now(timezone.utc).isoformat()
     sessions = _atomic_read(SESSIONS_FILE)
     sessions[session_id] = {
@@ -186,24 +214,26 @@ def register_session(
 
 def unregister_session(session_id: str) -> dict:
     """Remove a session from shared state. Returns updated sessions dict."""
-    sessions = _atomic_read(SESSIONS_FILE)
-    sessions.pop(session_id, None)
-    _atomic_write(SESSIONS_FILE, sessions)
-    return sessions
+    with _state_lock():
+        sessions = _atomic_read(SESSIONS_FILE)
+        sessions.pop(session_id, None)
+        _atomic_write(SESSIONS_FILE, sessions)
+        return sessions
 
 
 def update_session(session_id: str, **kwargs) -> dict:
     """Update session fields (plan_id, goal, cwd, last_seen)."""
-    sessions = _atomic_read(SESSIONS_FILE)
-    if session_id not in sessions:
+    with _state_lock():
+        sessions = _atomic_read(SESSIONS_FILE)
+        if session_id not in sessions:
+            return sessions
+        now = datetime.now(timezone.utc).isoformat()
+        sessions[session_id]["last_seen"] = now
+        for key in ("plan_id", "goal", "cwd"):
+            if key in kwargs:
+                sessions[session_id][key] = kwargs[key]
+        _atomic_write(SESSIONS_FILE, sessions)
         return sessions
-    now = datetime.now(timezone.utc).isoformat()
-    sessions[session_id]["last_seen"] = now
-    for key in ("plan_id", "goal", "cwd"):
-        if key in kwargs:
-            sessions[session_id][key] = kwargs[key]
-    _atomic_write(SESSIONS_FILE, sessions)
-    return sessions
 
 
 def get_sessions() -> dict:
@@ -423,38 +453,45 @@ def send_notification(
 
     Returns the notification dict with id.
     """
-    notifs = _atomic_read(NOTIFICATIONS_FILE)
-    notif_id = f"{from_session}-{len(notifs) + 1}"
-    entry = {
-        "id": notif_id,
-        "from": from_session,
-        "to": to_session,
-        "message": message,
-        "kind": kind,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "read": False,
-    }
-    if to_session not in notifs:
-        notifs[to_session] = []
-    notifs[to_session].append(entry)
-    _atomic_write(NOTIFICATIONS_FILE, notifs)
-    return entry
+    with _state_lock():
+        notifs = _atomic_read(NOTIFICATIONS_FILE)
+        # Zaehler pro Empfaenger fuehren: len(notifs) zaehlt Empfaenger, nicht
+        # Nachrichten — bis 0.5.48 kollidierten die IDs dadurch (R13-02).
+        seq = len(notifs.get(to_session, [])) + 1
+        notif_id = f"{from_session}-{seq}"
+        entry = {
+            "id": notif_id,
+            "from": from_session,
+            "to": to_session,
+            "message": message,
+            "kind": kind,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "read": False,
+        }
+        notifs.setdefault(to_session, []).append(entry)
+        _atomic_write(NOTIFICATIONS_FILE, notifs)
+        return entry
 
 
 def get_notifications(session_id: str, mark_read: bool = True) -> list:
     """Get pending notifications for a session."""
-    notifs = _atomic_read(NOTIFICATIONS_FILE)
-    pending = notifs.pop(session_id, [])
-    if mark_read and pending:
-        _atomic_write(NOTIFICATIONS_FILE, notifs)
-    return pending
+    if not mark_read:
+        # Reiner Lesezugriff: nichts schreiben, keine Lock noetig.
+        return _atomic_read(NOTIFICATIONS_FILE).get(session_id, [])
+    with _state_lock():
+        notifs = _atomic_read(NOTIFICATIONS_FILE)
+        pending = notifs.pop(session_id, [])
+        if pending:
+            _atomic_write(NOTIFICATIONS_FILE, notifs)
+        return pending
 
 
 def clear_notifications(session_id: str) -> None:
     """Clear all notifications for a session."""
-    notifs = _atomic_read(NOTIFICATIONS_FILE)
-    notifs.pop(session_id, None)
-    _atomic_write(NOTIFICATIONS_FILE, notifs)
+    with _state_lock():
+        notifs = _atomic_read(NOTIFICATIONS_FILE)
+        notifs.pop(session_id, None)
+        _atomic_write(NOTIFICATIONS_FILE, notifs)
 
 
 # ─── Init beim Laden ──────────────────────────────────────────────────────────

@@ -113,10 +113,13 @@ def sync_to_github(plan: dict, repo: str = "", prefix: str = "[Plan] ") -> dict:
             "--label", "plan-follow",
         ])
         if gh_result["success"]:
+            # _run_gh liefert data=None, wenn stdout leer ist; ein .get() auf
+            # None brach den Sync mitten in der Task-Liste ab (R13-17).
+            data = gh_result.get("data") or {}
             results.append({
                 "task_id": tid,
                 "status": "created",
-                "url": gh_result.get("data", {}).get("url", ""),
+                "url": data.get("url", "") if isinstance(data, dict) else str(data),
             })
         else:
             results.append({
@@ -136,6 +139,49 @@ def sync_to_github(plan: dict, repo: str = "", prefix: str = "[Plan] ") -> dict:
 
 
 # ─── Markdown Export ────────────────────────────────────────────────────────────
+
+
+def _md_escape(value: object) -> str:
+    """Tabellenzelle entschaerfen: '|' bricht sonst die Spalten (R13-09)."""
+    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _split_md_row(line: str) -> list[str]:
+    """Tabellenzeile in Zellen zerlegen, ``\\|`` bleibt ein Literal."""
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|"):
+        text = text[:-1]
+    cells: list[str] = []
+    buf: list[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] == "|":
+            buf.append("|")
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _md_list(value: str) -> list[str]:
+    return [part.strip().strip("`") for part in (value or "").split(",") if part.strip().strip("`")]
+
+
+def _cell(cells: list[str], idx: int, fallback: str = "") -> str:
+    """Zelle an Position idx, sonst fallback (idx < 0 = Spalte fehlt)."""
+    if 0 <= idx < len(cells):
+        return cells[idx].strip()
+    return fallback
 
 
 def export_to_markdown(plan: dict) -> str:
@@ -190,15 +236,20 @@ def export_to_markdown(plan: dict) -> str:
     # All tasks
     lines.append("## Tasks")
     lines.append("")
-    lines.append("| ID | Name | Status | Files | Review |")
-    lines.append("|----|------|--------|-------|--------|")
+    lines.append("| ID | Name | Status | Files | Verify | Depends on | Review |")
+    lines.append("|----|------|--------|-------|--------|------------|--------|")
 
     for tid in sorted(tasks.keys()):
         t = tasks[tid]
         icon = {"completed": "✅", "in_progress": "▶️", "pending": "⏳", "aborted": "⛔", "blocked": "🚫"}.get(t.get("status", ""), "❓")
-        files = ", ".join(t.get("files", []))[:40]
-        review = t.get("review_profile", "none")
-        lines.append(f"| {tid} | {t.get('name', '')} | {icon} {t.get('status', '')} | `{files}` | {review} |")
+        files = _md_escape(", ".join(t.get("files", []) or []))
+        verify = _md_escape(t.get("verify") or "")
+        depends = _md_escape(", ".join(t.get("depends_on", []) or []))
+        review = _md_escape(t.get("review_profile", "none") or "none")
+        lines.append(
+            f"| {_md_escape(tid)} | {_md_escape(t.get('name', ''))} | "
+            f"{icon} {_md_escape(t.get('status', ''))} | {files} | {verify} | {depends} | {review} |"
+        )
 
     lines.append("")
 
@@ -233,36 +284,70 @@ def import_from_markdown(markdown: str) -> Optional[dict]:
     goal = ""
     tasks = {}
 
+    # Spalten ueber die Kopfzeile bestimmen (statt fester Positionen): alte
+    # Exporte haben keine Verify/Depends-Spalte, fremde Tabellen gar keine
+    # Kopfzeile. Bis 0.5.48 verschluckte die feste Regex ausserdem jeden
+    # blocked-Task ('🚫❓' als ein Token) und ignorierte die Files-Spalte
+    # (Bughunt 2026-12-02, R13-09).
+    header: list[str] = []
     for line in lines:
-        # Try to find the title (H1)
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = _split_md_row(line)
+        lowered = [c.lower() for c in cells]
+        if "id" in lowered and "status" in lowered and "name" in lowered:
+            header = lowered
+            break
+
+    def _col(name: str) -> int:
+        return header.index(name) if name in header else -1
+
+    i_id, i_name, i_status = _col("id"), _col("name"), _col("status")
+    i_files, i_verify = _col("files"), _col("verify")
+    i_dep, i_review = _col("depends on"), _col("review")
+
+    status_map = {
+        "done": "completed", "completed": "completed",
+        "active": "in_progress", "in_progress": "in_progress",
+        "pending": "pending", "aborted": "aborted", "blocked": "blocked",
+    }
+
+    for line in lines:
         m = re.match(r"^#\s+(.+)$", line)
         if m:
             goal = m.group(1).strip()
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = _split_md_row(line)
+        if len(cells) < 3:
+            continue
+        lowered = [c.lower() for c in cells]
+        if "id" in lowered and "status" in lowered and "name" in lowered:
+            continue  # Kopfzeile
 
-        # Try to find task table rows
-        m = re.match(r"^\|\s*(\w+)\s*\|\s*(.+?)\s*\|\s*(✅|▶️|⏳|⛔|🚫❓)\s*(\w+)\s*\|", line)
-        if m:
-            tid = m.group(1)
-            name = m.group(2).strip()
-            status_text = m.group(4).strip()
+        tid = _cell(cells, i_id if i_id >= 0 else 0)
+        name = _cell(cells, i_name if i_name >= 0 else 1)
+        status_cell = _cell(cells, i_status if i_status >= 0 else 2)
+        m = re.match(r"^(?:✅|▶️|⏳|⛔|🚫|❓)\s*(.+)$", status_cell.strip())
+        if not m or not tid:
+            continue
+        status = status_map.get(m.group(1).strip().lower(), "pending")
 
-            status_map = {
-                "done": "completed", "completed": "completed",
-                "active": "in_progress", "in_progress": "in_progress",
-                "pending": "pending", "aborted": "aborted", "blocked": "blocked",
-            }
-            status = status_map.get(status_text.lower(), "pending")
+        files = _md_list(_cell(cells, i_files if i_files >= 0 else 3))
+        verify = _cell(cells, i_verify)
+        depends = _md_list(_cell(cells, i_dep))
+        review = (_cell(cells, i_review if i_review >= 0 else 4) or "none").strip() or "none"
 
-            tasks[tid] = {
-                "id": tid,
-                "name": name,
-                "status": status,
-                "files": [],
-                "verify": "",
-                "review_profile": "none",
-                "review_result": None,
-                "depends_on": [],
-            }
+        tasks[tid] = {
+            "id": tid,
+            "name": name,
+            "status": status,
+            "files": files,
+            "verify": verify,
+            "review_profile": review,
+            "review_result": None,
+            "depends_on": depends,
+        }
 
     if not tasks:
         return None

@@ -450,14 +450,19 @@ class TestCommitInRepo:
         assert result["status"] == "committed"
         assert result["repo"] == str(repo)
 
-    def test_skipped_no_changes(self, git_repo_with_commit):
-        """No changes to stage → skipped."""
+    def test_missing_file_is_reported_as_failed(self, git_repo_with_commit):
+        """Nicht existierende Datei → failed mit Grund (nicht 'skipped').
+
+        Bis 0.5.48 wurde der fehlgeschlagene `git add` verschluckt und danach
+        alles Gestagte committet — siehe R13-21 (Bughunt 2026-12-02).
+        """
         from plan_follow.tools.auto import _commit_in_repo
 
         repo = git_repo_with_commit
         result = _commit_in_repo(str(repo), "T001", ["nonexistent.py"])
-        assert result["status"] == "skipped"
-        assert "No changes" in result["message"]
+        assert result["status"] == "failed"
+        assert "git add failed" in result["message"]
+        assert "nonexistent.py" in result["message"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

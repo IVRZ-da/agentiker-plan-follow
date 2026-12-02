@@ -23,6 +23,7 @@ Submodules:
 # monkeypatch.setattr(plan_core, "PLANS_DIR", tmp_path) and
 # resolvers in tools/ will read the monkeypatched value at call time.
 import os
+import types
 from pathlib import Path
 
 # ─── Auto Operations ─────────────────────────────────────────────────────────
@@ -200,15 +201,27 @@ def __getattr__(name: str):
     raise AttributeError(f"module 'plan_follow.plan_core' has no attribute '{name}'")
 
 
-def __setattr__(name: str, value):
-    """Dynamic attribute set for backward compatibility (e.g. monkeypatch).
+class _PlanCoreModule(types.ModuleType):
+    """Modulklasse, die Attributzuweisungen an _active_plan* auf STATE umbiegt.
 
-    For _active_plan/_active_plan_id: proxy to STATE.
-    For everything else: write to module __dict__ (supports monkeypatch).
+    PEP 562 kennt nur ein Modul-``__getattr__``; eine Funktion ``__setattr__`` im
+    Modulrumpf wird bei ``plan_core._active_plan = x`` nie aufgerufen — die
+    Zuweisung landete im Modul-Dict, waehrend ``tools/*`` weiter STATE las
+    (Split-Brain; der bestehende Test rief die Funktion direkt auf und deckte
+    das nicht ab — Bughunt 2026-12-02, R13-14).
+
+    Erst eine eigene ``__class__`` fuer das Modul macht die Zuweisung wirksam;
+    alle anderen Namen bleiben normale Modul-Attribute (monkeypatch).
     """
-    if name == "_active_plan":
-        _state_mod.STATE.active_plan = value
-    elif name == "_active_plan_id":
-        _state_mod.STATE.active_plan_id = value
-    else:
-        object.__setattr__(sys.modules[__name__], name, value)
+
+    def __setattr__(self, name: str, value) -> None:  # noqa: D105
+        if name == "_active_plan":
+            _state_mod.STATE.active_plan = value
+            return
+        if name == "_active_plan_id":
+            _state_mod.STATE.active_plan_id = value
+            return
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _PlanCoreModule

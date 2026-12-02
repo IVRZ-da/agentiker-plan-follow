@@ -270,10 +270,15 @@ class TestSuggestTasksForGoal:
             assert "cargo test" in t["verify"]
 
     def test_unknown_type_verify(self):
-        """Unknown project type gets a generic echo verify."""
+        """Unbekannter Projekttyp bekommt KEIN Schein-verify.
+
+        Bis 0.5.48 war es "echo '✅ verify pending'" — genau das bewertet das
+        eigene Peer-Review als CRITICAL und blockiert den Plan (R13-12).
+        """
         tasks = _suggest_tasks_for_goal("add feature", {"type": "unknown"})
         for t in tasks:
-            assert "echo '✅ verify pending'" in t["verify"]
+            assert t["verify"] == ""
+            assert "echo" not in t["verify"]
 
     def test_empty_goal(self):
         """Empty string goal falls to default pattern, not crash."""

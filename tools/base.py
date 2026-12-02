@@ -342,7 +342,7 @@ def _recover_plan_from_disk() -> Optional[str]:
         try:
             index = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
             pid = index.get("active_plan_id")
-            if pid and _plan_path(pid).exists():
+            if pid and _safe_plan_id(pid) and _plan_path(pid).exists():
                 plan = _load_plan(pid)
                 if plan and plan.get("current_task"):
                     logger.info("Disk-Recovery (Index): Plan '%s' loaded from index", pid)
@@ -383,7 +383,25 @@ def _ensure_dirs() -> None:
     roadmaps_dir.mkdir(parents=True, exist_ok=True)
 
 
+def invalid_plan_id_message(plan_id: str) -> str:
+    """Klartext-Fehler fuer eine plan_id, die aus PLANS_DIR herausfuehren wuerde."""
+    return (
+        f"Ungueltige plan_id {plan_id!r}: Pfadtrenner, '..' und ein fuehrender Punkt "
+        f"sind nicht erlaubt — Plan-Dateien liegen flach in {resolve_plans_dir()}."
+    )
+
+
 def _plan_path(plan_id: str) -> Path:
+    """Pfad einer Plan-Datei — nur fuer IDs, die PLANS_DIR nicht verlassen koennen.
+
+    Bughunt 2026-12-02 (R13-20): ``_safe_plan_id`` existierte, wurde aber nur fuer den
+    fts5-Spiegel benutzt. ``plan_delete(plan_id="../x")`` loeschte damit jede beliebige
+    ``*.json`` ausserhalb von PLANS_DIR, ``create_plan(plan_id_override="../x")`` liess
+    eine rohe FileNotFoundError aus dem Tool entkommen. Die Pruefung sitzt jetzt in der
+    einzigen Pfad-Fabrik, damit jeder Lese-/Schreib-/Loeschpfad sie zwangslaeufig nutzt.
+    """
+    if not _safe_plan_id(plan_id):
+        raise ValueError(invalid_plan_id_message(plan_id))
     return resolve_plans_dir() / f"{plan_id}.json"
 
 
@@ -616,6 +634,11 @@ def _load_plan(plan_id: str) -> Optional[dict]:
     — falls vorhanden — die ``.bak`` gelesen (die bis 0.5.42 zwar geschrieben,
     aber nie benutzt wurde).
     """
+    if not _safe_plan_id(plan_id):
+        # Lesepfad bleibt tolerant: ein Hook oder Banner darf an einer kaputten ID
+        # nicht werfen (Bughunt 2026-12-02, R13-20).
+        logger.warning("Plan-ID %r enthaelt Pfadanteile — Lesezugriff verweigert", plan_id)
+        return None
     path = _plan_path(plan_id)
     try:
         raw = path.read_text(encoding="utf-8")

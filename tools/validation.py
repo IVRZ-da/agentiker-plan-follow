@@ -3,6 +3,7 @@
 
 from .. import plan_core
 from .._fmt import fmt_ok
+from ..review_profiles import PROFILE_NAMES
 from .base import (
     _get_active_plan,
     _load_plan,
@@ -46,7 +47,7 @@ def validate_plan(plan_id: str = "") -> dict:
     tasks = plan.get("tasks", {})
     all_task_ids = set(tasks.keys())
     groups = plan.get("parallel_groups", {})
-    valid_profiles = {"none", "unit-test", "api-route", "ui-component", "security", "full"}
+    valid_profiles = set(PROFILE_NAMES)
 
     # 2. Check each task
     for tid, tdef in tasks.items():

@@ -14,9 +14,11 @@ from .base import (
     _get_cached_plan,
     _load_plan,
     _plan_disk_signature,
+    _safe_plan_id,
     _save_plan,
     _update_plans_index,
     get_session_id,
+    invalid_plan_id_message,
     logger,
     plan_for_write,
     reset_tool_metrics,
@@ -108,13 +110,17 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
     # -> Vergleiche/Sortierung lagen 1-2h daneben bzw. warfen TypeError.
     created = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if plan_id_override:
+        # Bughunt 2026-12-02 (R13-20): ein Override mit Pfadanteil landete im
+        # mkstemp-Prefix und liess eine rohe FileNotFoundError aus dem Tool fliegen.
+        if not _safe_plan_id(plan_id_override):
+            raise ValueError(invalid_plan_id_message(plan_id_override))
         plan_id = plan_id_override
     else:
         plan_id = plan_id_from_goal(now[:10], goal)
 
     tasks_dict = {}
     for t in tasks:
-        tasks_dict[t["id"]] = {
+        entry = {
             "id": t["id"],  # preserve for peer review identification
             "status": "pending",
             "name": t.get("name", ""),
@@ -127,6 +133,13 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             # nach einem Reload nicht mehr (is_review_task liest das Feld).
             "kind": t.get("kind", ""),
         }
+        # subtasks wurden hier bis 0.5.48 stillschweigend verworfen: der Task war
+        # danach kein Compound mehr und expand_task scheiterte am fehlenden
+        # Flag (Bughunt 2026-12-02, R13-06).
+        if t.get("subtasks"):
+            entry["subtasks"] = [dict(st) for st in t["subtasks"] if isinstance(st, dict)]
+            entry["subtasks_expanded"] = False
+        tasks_dict[t["id"]] = entry
 
     plan = {
         "plan_id": plan_id,
@@ -847,7 +860,12 @@ def plan_create_tool(args: dict, **kwargs) -> str:
         peer_review_error = f"{type(e).__name__}: {e}"
         logger.warning("Auto peer review failed (non-blocking): %s", e)
 
-    plan_id = plan_core.create_plan(goal, tasks, repo, parallel_groups, plan_id_override=plan_id_override)
+    try:
+        plan_id = plan_core.create_plan(goal, tasks, repo, parallel_groups, plan_id_override=plan_id_override)
+    except ValueError as exc:
+        # Nur erwartbare Eingabefehler (plan_id mit Pfadanteil, Zyklus) werden zur
+        # Antwort; alles andere bleibt ein echter Fehler mit Traceback.
+        return fmt_err(str(exc), title="❌ Ungueltiger Plan")
     if not plan_id:
         return fmt_err("Plan konnte nicht gespeichert werden (create_plan lieferte keine plan_id).")
     status = plan_core.get_plan_status()

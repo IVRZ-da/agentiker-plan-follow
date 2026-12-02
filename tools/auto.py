@@ -195,7 +195,11 @@ def auto_verify_task(verify_cmd: str, timeout: int = 120) -> dict:
     try:
         proc = subprocess.Popen(
             ["bash", "-c", verify_cmd],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            # errors="replace": Nicht-UTF-8-Ausgabe (latin-1-Logs, Binaeranteile)
+            # liess communicate() mit UnicodeDecodeError aus dem Tool fliegen —
+            # der Retry-Zweig wurde nie erreicht (Bughunt 2026-12-02, R13-24).
+            text=True, encoding="utf-8", errors="replace",
             start_new_session=True,
         )
     except Exception as e:  # noqa: BLE001 — Startfehler = Verify fehlgeschlagen
@@ -216,6 +220,13 @@ def auto_verify_task(verify_cmd: str, timeout: int = 120) -> dict:
             "stdout": (out or "")[-1000:],
             "stderr": (err or "")[-1000:],
             "killed_process_group": True,
+        }
+    except Exception as exc:  # noqa: BLE001 — Verify gilt rot, Tool darf nicht werfen
+        _kill_process_group(proc)
+        return {
+            "status": "failed",
+            "message": f"verify-Output nicht lesbar: {type(exc).__name__}: {exc}",
+            "exit_code": None,
         }
 
     std_out = out[-1000:] if out else ""
@@ -264,18 +275,59 @@ def _environment_hint(stderr: str) -> str:
     return ""
 
 
+def _is_git_repo(repo: str) -> bool:
+    """True fuer normale Repos UND Worktrees/Submodule.
+
+    Bei ``git worktree`` ist ``.git`` eine Datei ("gitdir: …"), keine Directory —
+    die fruehere ``os.path.isdir``-Pruefung uebersprang solche Repos still und der
+    Task galt als abgehakt, obwohl die Aenderung uncommittet blieb
+    (Bughunt 2026-12-02, R13-25).
+    """
+    import subprocess
+
+    dotgit = os.path.join(repo, ".git")
+    # isdir ODER exists: bei Worktrees/Submodulen ist .git eine Datei; Tests
+    # patchen os.path.isdir, deshalb bleibt die Directory-Pruefung erhalten.
+    if os.path.isdir(dotgit) or os.path.exists(dotgit):
+        return True
+    try:
+        probe = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return probe.returncode == 0 and probe.stdout.strip() == "true"
+
+
 def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
     """Git-add + commit in a single repo."""
-    if not os.path.isdir(os.path.join(repo, ".git")):
+    if not _is_git_repo(repo):
         return {"status": "skipped", "repo": repo, "message": "No .git in repo."}
 
     import subprocess
     try:
+        # Returncode des Adds pruefen: bis 0.5.48 wurde er verworfen und danach
+        # ALLES committet, was zufaellig schon gestaged war (fremde Sessions,
+        # fremde Tasks) — mit status="committed" (Bughunt 2026-12-02, R13-21).
+        add_failures: list[str] = []
+        staged: list[str] = []
         for f in files:
-            subprocess.run(
+            add = subprocess.run(
                 ["git", "add", "--", f],
                 cwd=repo, capture_output=True, text=True, timeout=10,
             )
+            if add.returncode == 0:
+                staged.append(f)
+            else:
+                add_failures.append(f"{f}: {(add.stderr or '').strip()[:120]}")
+        if files and not staged:
+            return {
+                "status": "failed",
+                "repo": repo,
+                "message": "git add failed for: " + "; ".join(add_failures),
+            }
+
         diff = subprocess.run(
             ["git", "diff", "--cached", "--stat"],
             cwd=repo, capture_output=True, text=True, timeout=10,
@@ -283,15 +335,25 @@ def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
         if not diff.stdout.strip():
             return {"status": "skipped", "repo": repo, "message": "No changes to commit."}
 
+        # Commit auf die erfolgreich gestagten Task-Pfade begrenzen; ohne
+        # files-Liste bleibt das bisherige Verhalten (alles Gestagte). Nur
+        # `staged` uebergeben, weil dieselbe files-Liste an mehrere Repos geht
+        # und ein Pfad aus Repo B in Repo A ein pathspec-Fehler waere.
+        commit_args = ["git", "commit", "-m", f"plan: {task_id} — auto-commit"]
+        if staged:
+            commit_args += ["--", *staged]
         result = subprocess.run(
-            ["git", "commit", "-m", f"plan: {task_id} — auto-commit"],
+            commit_args,
             cwd=repo, capture_output=True, text=True, timeout=30,
         )
-        return {
+        payload: dict = {
             "status": "committed" if result.returncode == 0 else "failed",
             "repo": repo,
             "output": (result.stdout[:300] + result.stderr[:300]),
         }
+        if add_failures:
+            payload["add_failures"] = add_failures
+        return payload
     except Exception as e:
         return {"status": "error", "repo": repo, "message": str(e)}
 
@@ -400,27 +462,31 @@ def auto_push(repos: list[str], remote: str = "origin",
     import subprocess
     results = []
     for repo in repos:
-        if not os.path.isdir(os.path.join(repo, ".git")):
+        if not _is_git_repo(repo):
             results.append({"status": "skipped", "repo": repo,
                             "message": "No .git in repo."})
             continue
         try:
-            if branch is None:
+            # Branch PRO REPO ermitteln: die Zuweisung an die Funktionsvariable
+            # `branch` sorgte dafuer, dass Repo 2..n den Branch von Repo 1
+            # gepusht bekam (Bughunt 2026-12-02, R13-23).
+            repo_branch = branch
+            if not repo_branch:
                 br = subprocess.run(
                     ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                     cwd=repo, capture_output=True, text=True, timeout=10,
                 )
-                branch = br.stdout.strip() or "main"
+                repo_branch = br.stdout.strip() or "main"
 
             result = subprocess.run(
-                ["git", "push", remote, branch],
+                ["git", "push", remote, repo_branch],
                 cwd=repo, capture_output=True, text=True, timeout=60,
             )
             results.append({
                 "status": "pushed" if result.returncode == 0 else "failed",
                 "repo": repo,
                 "remote": remote,
-                "branch": branch,
+                "branch": repo_branch,
                 "output": (result.stdout[:300] + result.stderr[:300]),
             })
         except Exception as e:
@@ -433,7 +499,7 @@ def get_git_status(repo: str) -> dict:
     import subprocess
 
     result: dict = {"repo": repo}
-    if not os.path.isdir(os.path.join(repo, ".git")):
+    if not _is_git_repo(repo):
         result["status"] = "no_git"
         return result
 

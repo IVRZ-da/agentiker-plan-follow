@@ -39,6 +39,9 @@ PLAN_STATUS_MAP = {
     "in_progress": "in_progress",
     "completed": "completed",
     "blocked": "pending",  # blocked tasks erscheinen als pending in der Todo-Liste
+    # aborted fehlte: abgebrochene Tasks fielen auf "pending" und sahen wie
+    # offene Arbeit aus (Bughunt 2026-12-02, R13-19).
+    "aborted": "cancelled",
 }
 
 

@@ -89,7 +89,9 @@ class TestLayout:
 
         box = [ln.replace("[PLAN] ", "", 1) for ln in out.splitlines() if "║" in ln]
         assert box, "Banner muss eine Box enthalten"
-        widths = {len(ln) for ln in box}
+        # Breite in Zellen messen: Emoji belegen zwei Zellen, len() zaehlt eins
+        # (R13-31). Zellbreite muss einheitlich sein.
+        widths = {plan_hooks._cells(ln) for ln in box}
         assert len(widths) == 1, f"Zeilen sind unterschiedlich breit: {sorted(widths)}"
 
     def test_banner_stays_compact(self):

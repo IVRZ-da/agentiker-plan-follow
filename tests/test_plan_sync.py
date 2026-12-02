@@ -360,7 +360,7 @@ class TestExportToMarkdown:
         plan = make_plan()
         md = export_to_markdown(plan)
         assert "## Tasks" in md
-        assert "| ID | Name | Status | Files | Review |" in md
+        assert "| ID | Name | Status | Files | Verify | Depends on | Review |" in md
         assert "| t1 |" in md
         assert "| t2 |" in md
 
@@ -405,7 +405,7 @@ class TestExportToMarkdown:
         assert "# Empty Plan" in md
         assert "## Tasks" in md
         # Table header should exist even with no rows
-        assert "| ID | Name | Status | Files | Review |" in md
+        assert "| ID | Name | Status | Files | Verify | Depends on | Review |" in md
 
     def test_return_type_is_string(self):
         """export_to_markdown always returns a string."""

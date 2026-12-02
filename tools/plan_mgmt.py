@@ -14,8 +14,10 @@ from .base import (
     _clear_plans_index,
     _get_active_plan,
     _plan_path,
+    _safe_plan_id,
     _save_plan,
     get_session_id,
+    invalid_plan_id_message,
     logger,
 )
 from .coordination import (
@@ -25,7 +27,7 @@ from .coordination import (
 from .paths import assert_writable
 from .resolver import resolve_archive_dir
 from .state import STATE
-from .task import set_active_plan
+from .task import _advance_linear, _advance_parallel_group, set_active_plan
 
 
 def abort_plan(task_id: str = "") -> dict:
@@ -48,7 +50,17 @@ def abort_plan(task_id: str = "") -> dict:
         task["status"] = "aborted"
         _auto_unlock_task_files(task)
         if plan.get("current_task") == task_id:
+            # Bis 0.5.48 blieb current_task=None zurueck, ohne Advance: kein
+            # Tool konnte einen pending Task wieder aktivieren (complete_task
+            # akzeptiert nur den current_task, plan_update setzt ihn nie),
+            # plan_complete antwortete "No active plan." — der Rest des Plans
+            # war unerreichbar (Bughunt 2026-12-02, R13-22).
             plan["current_task"] = None
+            groups = plan.get("parallel_groups")
+            if groups:
+                _advance_parallel_group(plan, task_id, groups)
+            else:
+                _advance_linear(plan)
         _save_plan(plan)
         # Spiegel mitziehen: ein abgebrochener Task ohne offenen current_task
         # darf nicht als "in_progress" stehenbleiben. Laeuft der Plan weiter
@@ -102,6 +114,8 @@ def delete_plan(plan_id: str) -> dict:
     Returns:
         Dict with status and message.
     """
+    if not _safe_plan_id(plan_id):
+        return {"status": "error", "message": invalid_plan_id_message(plan_id)}
     path = _plan_path(plan_id)
     if not path.exists():
         return {"status": "error", "message": f"Plan '{plan_id}' not found."}
@@ -296,6 +310,8 @@ def archive_plan(plan_id: str) -> dict:
     Returns:
         Dict with status and message.
     """
+    if not _safe_plan_id(plan_id):
+        return {"status": "error", "message": invalid_plan_id_message(plan_id)}
     path = _plan_path(plan_id)
     if not path.exists():
         return {"status": "error", "message": f"Plan '{plan_id}' not found."}

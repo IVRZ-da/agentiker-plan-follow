@@ -110,6 +110,23 @@ def get_project_path(task: dict, plan: Optional[dict] = None) -> Optional[str]:
     return None
 
 
+def _parse_total_line(stdout: str) -> Optional[tuple[float, int, int]]:
+    """TOTAL-Zeile der coverage-Ausgabe lesen: (pct, covered, stmts).
+
+    coverage.py schreibt ``TOTAL   <stmts>   <miss>   <pct>%`` — drei Zahlen,
+    die letzte mit Prozentzeichen. Bis 0.5.48 erwartete die Regex vier Zahlen
+    und lieferte deshalb ohne coverage.json nie eine Zahl
+    (Bughunt 2026-12-02, R13-10).
+    """
+    match = re.search(r"^TOTAL\s+([\d,.\s]+?)\s*(\d+)%\s*$", stdout, re.MULTILINE)
+    if not match:
+        return None
+    numbers = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", match.group(1))]
+    stmts = numbers[0] if numbers else 0
+    miss = numbers[1] if len(numbers) > 1 else 0
+    return float(match.group(2)), max(stmts - miss, 0), stmts
+
+
 def measure_coverage(
     project_path: str,
     threshold: float = DEFAULT_COVERAGE_THRESHOLD,
@@ -146,6 +163,9 @@ def measure_coverage(
             "passed": False,
             "threshold": threshold,
         }
+    # Absolut machen: der Testlauf laeuft jetzt mit cwd=project_path statt per
+    # os.chdir (prozessweit und damit ein Race zwischen Sessions, R13-11).
+    project_path = os.path.abspath(project_path)
 
     # Test-Verzeichnis bestimmen
     if test_path is None:
@@ -186,7 +206,6 @@ def measure_coverage(
         }
 
     # Coverage-Messung via subprocess
-    original_dir = os.getcwd()
     coverage_json_path = None
     _saved_cov = None  # vorhandene coverage.json des Zielprojekts (bytes)
     try:
@@ -195,7 +214,7 @@ def measure_coverage(
             import subprocess as _sp
             cov_check = _sp.run(
                 [sys.executable, "-m", "pytest", "--cov", "--version"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True, text=True, timeout=10, cwd=project_path,
             )
             if cov_check.returncode != 0:
                 return {
@@ -231,7 +250,8 @@ def measure_coverage(
             except OSError:
                 _saved_cov = None
 
-        os.chdir(project_path)
+        # Kein os.chdir mehr: prozessweit und damit ein Race zwischen parallelen
+        # Sessions im Gateway. Der Testlauf bekommt cwd=project_path (R13-11).
 
         # Temporäre Datei für Coverage-JSON-Output
         with tempfile.NamedTemporaryFile(
@@ -239,7 +259,7 @@ def measure_coverage(
         ) as tmp:
             coverage_json_path = tmp.name
 
-        # --cov-report=json schreibt nach coverage.json im CWD
+        # --cov-report=json schreibt nach coverage.json im cwd
         cmd = [
             sys.executable,
             "-m",
@@ -258,6 +278,7 @@ def measure_coverage(
             capture_output=True,
             text=True,
             timeout=timeout,
+            cwd=project_path,
         )
         # Ein roter Testlauf ist ein rotes Gate (Bughunt 2026-11-22, P1):
         # bis 0.5.40 wurde nur die Zahl gelesen — "rote Suite + 100 %" galt gruen.
@@ -270,10 +291,12 @@ def measure_coverage(
             stdout = result.stdout
             stderr = result.stderr
             # Fallback: Versuch coverage mit dem Python-Modul zu lesen
-            if os.path.exists(".coverage"):
+            if os.path.exists(os.path.join(project_path, ".coverage")):
                 import coverage as cov_mod
 
-                cov_data = cov_mod.CoverageData()
+                cov_data = cov_mod.CoverageData(
+                    os.path.join(project_path, ".coverage")
+                )
                 try:
                     cov_data.read()
                     measured = cov_data.line_counts()
@@ -295,16 +318,17 @@ def measure_coverage(
                 except Exception as e:
                     logger.debug("Coverage JSON parse failed, falling back to regex: %s", e)
 
-            # Parse coverage summary from stdout
-            pct_match = re.search(r"TOTAL\s+\d+\s+\d+\s+(\d+)\s+(\d+)%\s*$", stdout, re.MULTILINE)
-            if pct_match:
-                total = int(pct_match.group(1))
-                pct = float(pct_match.group(2))
+            # pytest-cov/coverage.py schreibt "TOTAL <stmts> <miss> <pct>%".
+            # Die alte Regex verlangte vier Zahlen und matchte damit nie, sodass
+            # ohne coverage.json nie eine Zahl ankam (Bughunt 2026-12-02, R13-10).
+            parsed_total = _parse_total_line(stdout)
+            if parsed_total:
+                pct, covered, stmts = parsed_total
                 return {
                     "success": True,
                     "pct": pct,
-                    "covered": total,
-                    "total": total,
+                    "covered": covered,
+                    "total": stmts,
                     "missing_files": [],
                     "passed": tests_passed and pct >= threshold,
                     "threshold": threshold,
@@ -427,8 +451,7 @@ def measure_coverage(
             "threshold": threshold,
         }
     finally:
-        os.chdir(original_dir)
-        # Aufräumen
+        # Aufräumen (kein chdir-Rueckbau mehr, siehe oben)
         if coverage_json_path and os.path.exists(coverage_json_path):
             try:
                 os.remove(coverage_json_path)
@@ -493,16 +516,14 @@ def run_mutation_testing(
             "error": "mutmut nicht installiert (pip install mutmut)",
         }
 
-    original_dir = os.getcwd()
     try:
-        os.chdir(project_path)
-
         cmd = [sys.executable, "-m", "mutmut", "run"]
         if target_file:
             cmd.extend(["--paths-to-mutate", target_file])
 
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout,
+            cwd=os.path.abspath(project_path),
         )
 
         # Parse Ergebnis
@@ -541,5 +562,3 @@ def run_mutation_testing(
             "success": False,
             "error": str(e),
         }
-    finally:
-        os.chdir(original_dir)

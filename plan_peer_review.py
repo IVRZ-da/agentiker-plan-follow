@@ -335,7 +335,10 @@ def run_peer_review(plan: dict) -> list[dict[str, Any]]:
         if is_review_task(t):
             continue
 
-        verify = t.get("verify", "").strip()
+        # verify kann aus JSON/YAML als None kommen (leeres Feld) — .strip() auf
+        # None liess den ganzen Auto-Review mit AttributeError abbrechen, und
+        # create_plan speicherte dann ohne Gate (Bughunt 2026-12-02, R13-07).
+        verify = str(t.get("verify") or "").strip()
 
         if not verify or any(p.match(verify) for p in MEANINGLESS_VERIFY_PATTERNS):
             # Zwei verschiedene Faelle:
@@ -554,6 +557,12 @@ def apply_findings(plan: dict, findings: list[dict[str, Any]]) -> dict:
         tasks = {t.get("id", str(i)): t for i, t in enumerate(tasks)}
         updated["tasks"] = tasks
 
+    # Ausgangsstand fuer Diff-Fixes (siehe unten) — unabhaengig von der
+    # Normalisierung, weil `plan` unveraendert bleibt.
+    plan_tasks = plan.get("tasks", {})
+    if isinstance(plan_tasks, list):
+        plan_tasks = {t.get("id", str(i)): t for i, t in enumerate(plan_tasks)}
+
     for finding in findings:
         tid = finding.get("task_id", "")
         fix = finding.get("fix", {})
@@ -569,8 +578,23 @@ def apply_findings(plan: dict, findings: list[dict[str, Any]]) -> dict:
         # 'verify' -> auto-fix wurde nie angewandt -> Plan blockierte sich
         # selbst). Whitelist statt Existenzpruefung: nur Felder, deren
         # Auto-Korrektur unbedenklich ist.
+        #
+        # Listen-Felder (depends_on) werden als DIFF angewandt: alle Fixes eines
+        # Laufs wurden gegen den Ausgangsstand berechnet, ein direktes Zuweisen
+        # liess den letzten Fix die Korrekturen der anderen ueberschreiben —
+        # bei zwei Phantom-Dependencies blieb eine stehen und der Plan blockte
+        # erneut (Bughunt 2026-12-02, R13-08).
         for key, value in fix.items():
-            if key in APPLYABLE_FIX_KEYS:
+            if key not in APPLYABLE_FIX_KEYS:
+                continue
+            current = task.get(key)
+            if isinstance(value, list) and isinstance(current, list):
+                base = (plan_tasks.get(tid) or {}).get(key)
+                if not isinstance(base, list):
+                    base = current
+                removed = [item for item in base if item not in value]
+                task[key] = [item for item in current if item not in removed]
+            else:
                 task[key] = value
 
     return updated

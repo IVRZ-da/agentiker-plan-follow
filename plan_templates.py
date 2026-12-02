@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 from typing import Any, Optional
 
 try:  # PyYAML ist optional — User-Templates werden sonst uebersprungen
@@ -405,6 +406,33 @@ def get_template_detail(name: str) -> Optional[dict]:
     }
 
 
+# Template-Namen landen als Dateiname in TEMPLATES_DIR. Ohne Whitelist fuehrt
+# "../../x" aus dem Verzeichnis heraus (Bughunt 2026-12-02, R13-01).
+_SAFE_TEMPLATE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _template_name_error(name: str) -> str:
+    return (
+        f"Ungueltiger Template-Name {name!r}: erlaubt sind 1-64 Zeichen aus "
+        f"A-Z a-z 0-9 . _ - (Beginn alphanumerisch, kein '..')."
+    )
+
+
+def _as_bool(value: Any, default: bool = False) -> bool:
+    """Template-Parameter robust als Boolean lesen.
+
+    Modelle senden ``"false"``/``"0"``/``"no"`` als String; Truthiness haette
+    jeden Opt-out still ignoriert (Bughunt 2026-12-02, R13-15).
+    """
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on", "ja")
+    return bool(value)
+
+
 def save_user_template(name: str, tasks: list[dict],
                        description: str = "", review_profile: str = "none") -> dict:
     """Save a user-defined template to TEMPLATES_DIR/{name}.yaml.
@@ -418,31 +446,43 @@ def save_user_template(name: str, tasks: list[dict],
     Returns:
         Dict with status and path.
     """
+    if not _SAFE_TEMPLATE_NAME.match(name or "") or ".." in (name or ""):
+        return {"status": "error", "message": _template_name_error(name)}
+    if yaml is None:
+        return {
+            "status": "error",
+            "message": "PyYAML ist nicht installiert — User-Templates koennen weder "
+                       "geschrieben noch gelesen werden (pip install pyyaml).",
+        }
+
     if not TEMPLATES_DIR.exists():
         assert_writable(TEMPLATES_DIR)
         TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Build YAML content manually to avoid dependency on pyyaml dump formatting
-    lines = [f"name: {name}"]
+    # YAML ueber safe_dump statt f-Strings: ein ':' in description oder ein "'"
+    # in verify machte die Datei unlesbar, waehrend der Save 'saved' meldete
+    # (Bughunt 2026-12-02, R13-03).
+    payload: dict[str, Any] = {"name": name}
     if description:
-        lines.append(f"description: {description}")
-    lines.append(f"review_profile: {review_profile}")
-    lines.append("tasks:")
-    for t in tasks:
-        tid = t.get("id", "")
-        tname = t.get("name", "")
-        tfiles = t.get("files", [])
-        tverify = t.get("verify", "")
-        tdepends = t.get("depends_on", [])
-        lines.append(f"  - id: {tid}")
-        lines.append(f"    name: {tname}")
-        lines.append(f"    files: {tfiles}")
-        lines.append(f"    verify: '{tverify}'")
-        lines.append(f"    depends_on: {tdepends}")
+        payload["description"] = description
+    payload["review_profile"] = review_profile
+    payload["tasks"] = [
+        {
+            "id": t.get("id", ""),
+            "name": t.get("name", ""),
+            "files": list(t.get("files") or []),
+            "verify": t.get("verify", ""),
+            "depends_on": list(t.get("depends_on") or []),
+        }
+        for t in tasks
+    ]
+    content = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
 
     filepath = TEMPLATES_DIR / f"{name}.yaml"
+    if filepath.resolve().parent != TEMPLATES_DIR.resolve():
+        return {"status": "error", "message": _template_name_error(name)}
     assert_writable(filepath)
-    filepath.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    filepath.write_text(content, encoding="utf-8")
     logger.info("User-Template '%s' gespeichert als %s", name, filepath)
     return {"status": "saved", "name": name, "path": str(filepath), "task_count": len(tasks)}
 
@@ -456,6 +496,8 @@ def delete_user_template(name: str) -> dict:
     Returns:
         Dict with status.
     """
+    if not _SAFE_TEMPLATE_NAME.match(name or "") or ".." in (name or ""):
+        return {"status": "error", "message": _template_name_error(name)}
     if name in BUILTIN_TEMPLATES:
         return {"status": "error", "message": f"'{name}' is a built-in template and cannot be deleted."}
     filepath = TEMPLATES_DIR / f"{name}.yaml"
@@ -544,7 +586,9 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
     # verify, files, etc.) und wendet Korrekturen an.
     # Opt-out: p0_review=false (Template-Parameter bzw. plan_create-Argument).
     # Hinweis: der Direkt-Tasks-Zweig (ohne Template) erzeugt kein p0.
-    if not params.get("p0_review", True):
+    # _as_bool: Modelle senden "false" als String — Truthiness haette den
+    # Opt-out still ignoriert (Bughunt 2026-12-02, R13-15).
+    if not _as_bool(params.get("p0_review"), default=True):
         if template.get("repo_hint"):
             result["repo_hint"] = template["repo_hint"]
     else:
@@ -571,12 +615,15 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
     # ─── skip_refactor für bugfix ─────────────────────────────────────
     # Wenn params.skip_refactor=true, REFACTOR-Schritt überspringen
     # (ermöglicht 2-Task-Bugfix wie das frühere fix-Template)
-    if name == "bugfix" and params and params.get("skip_refactor") in ("true", "True", True):
+    if name == "bugfix" and params and _as_bool(params.get("skip_refactor")):
         result["tasks"] = [t for t in result["tasks"] if t.get("id") != "b3"]
-        # depends_on von b2 leeren (b2 war von b3 abhängig, jetzt ist b2 letzter Task)
+        # depends_on von b2 leeren (b2 war von b3 abhängig, jetzt ist b2 letzter
+        # Task). p0 nur eintragen, wenn er wirklich im Plan ist — sonst blieb
+        # eine Phantom-Dependency stehen und der Plan wurde blockiert (R13-15).
+        p0_present = any(t.get("id") == "p0" for t in result["tasks"])
         for t in result["tasks"]:
             if t.get("id") == "b2":
-                t["depends_on"] = ["p0"]
+                t["depends_on"] = ["p0"] if p0_present else []
 
     # ─── review_profile auf Tasks propagieren ──────────────────────────
     # Setze das template-eigene review_profile auf alle Tasks die keins haben.

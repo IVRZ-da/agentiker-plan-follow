@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.48-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1809%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.49-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1866%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.48
+**Version:** 0.5.49
 
-**Tests:** 1809 tests
+**Tests:** 1866 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.49] — 2026-12-02
+
+### Bug-Hunt Runde 13: 30 Befunde, alle im Frischprozess reproduziert
+
+Vollständiger Hunt über alle 14 k LOC (Baseline 1805 Tests grün, 96 % Coverage).
+Referenz mit Repro-Pfaden: `references/bughunt-2026-12-02.md`. Ein Subagenten-Befund
+wurde widerlegt (`STATE.active_plan_sig` ist session-scoped) und als False Positive
+geführt.
+
+**P1 — Daten und Pfade**
+
+- **Template-Name war ungeprüft** (`plan_templates.py`): `save_user_template("../../x")`
+  schrieb `*.yaml` außerhalb `TEMPLATES_DIR`, `delete_user_template` löschte dort. Jetzt
+  Whitelist (`A-Z a-z 0-9 . _ -`, kein `..`) plus `resolve()`-Prüfung, Fehler als
+  `status=error`.
+- **`coord_state` ohne `_state_lock`**: `register_session`, `update_session`,
+  `unregister_session`, `send_notification`, `get_notifications`, `clear_notifications`
+  machten read-modify-write ohne die Lock, die der eigene Kommentar ab Z. 126 für alle
+  mutierenden Funktionen verlangt. Messung mit 24 Prozessen: 22/24 Sessions und 22/24
+  Notifications verloren — und `index_owner()` verliert damit den Besitzer, was den
+
 ## [0.5.48] — 2026-12-02
 
 ### Auto-Verify nennt die Umgebung als Ursache
@@ -234,25 +255,6 @@ Jetzt spiegelt das Plugin den Plan-Zustand ins lokale agentiker-fts5-memory:
 - `_load_plan_state_from_memory(plan_id="")` liest den Zustand zurück;
   `base._get_active_plan()` nutzt ihn als dritten Recovery-Schritt — aber nur für
   Pläne mit Status `active`/`in_progress` UND existierender Disk-Datei. Die Datei
-
-## [0.5.46] — 2026-11-25
-
-### Nudge nennt den Aufruf, der wirklich funktioniert
-
-Der `pre_llm_call`-Hinweis bei fehlendem Plan war unter Tool Search unbrauchbar: er
-nannte `tool_call(name='plan_create', arguments={...})`, was kein gültiger Aufruf ist
-(der Sanitizer repariert das nur manchmal), und behauptete zugleich, `plan_create`
-liege eager im Set — stimmt nur ohne Bridge.
-
-Jetzt zustandsabhängig: ohne Bridge der direkte Tool-Name, mit Bridge der kopierbare
-Block `tool_call({"calls":[{"name":"plan_create","arguments":{...}}]})`, auf zwei
-Zeilen unter der 96-Zeichen-Kappung von `_build_banner`. Neu:
-`tests/test_nudge_lines.py` (12 Tests, davon einer rot ohne den Fix) — einmal pro
-Session, Plattform-Skip (cron/webhook/headless/kanban/api), Zeilenlänge in beiden
-Zweigen.
-
-README: Abschnitt „Tools under `tool_search` (deferral)" mit dem `calls`-Format,
-Batching mehrerer Kontroll-Tools in einem Aufruf, und was `enabled: off` kostet.
 
 <!-- END README_AUTO -->
 

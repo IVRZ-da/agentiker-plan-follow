@@ -10,9 +10,12 @@ Typische Workflows:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -157,20 +160,24 @@ def _suggest_tasks_for_goal(goal: str, project_info: dict[str, Any]) -> list[dic
              "verify": "", "depends_on": ["t3"], "review_profile": "unit-test"},
         ]
 
-    # Add appropriate verify commands based on project type
+    # Add appropriate verify commands based on project type.
+    # Kein "'|| echo verify pending'-Fallback: das ist eine Scheinpruefung, die
+    # das eigene Peer-Review als CRITICAL blockt — plan_suggest lieferte damit
+    # Plaene, die plan_create verweigert (Bughunt 2026-12-02, R13-12). Unbekannter
+    # Projekttyp bleibt leer (= Hinweis statt Schein-Check).
     ptype = project_info.get("type", "unknown")
     for task in tasks:
         if not task["verify"]:
             if ptype == "node":
-                task["verify"] = "npm test 2>/dev/null || echo '✅ verify pending'"
+                task["verify"] = "npm test"
             elif ptype == "go":
-                task["verify"] = "go test ./... 2>/dev/null || echo '✅ verify pending'"
+                task["verify"] = "go test ./..."
             elif ptype == "python":
-                task["verify"] = "python3 -m pytest 2>/dev/null || echo '✅ verify pending'"
+                task["verify"] = "python3 -m pytest"
             elif ptype == "rust":
-                task["verify"] = "cargo test 2>/dev/null || echo '✅ verify pending'"
+                task["verify"] = "cargo test"
             else:
-                task["verify"] = "echo '✅ verify pending'"
+                task["verify"] = ""
 
     return tasks
 
@@ -224,7 +231,42 @@ def _ensure_tracking_file():
     assert_writable(_TRACKING_FILE)
     _TRACKING_FILE.parent.mkdir(parents=True, exist_ok=True)
     if not _TRACKING_FILE.exists():
-        _TRACKING_FILE.write_text("{}", encoding="utf-8")
+        _TRACKING_FILE.write_text("{}\n", encoding="utf-8")
+
+
+@contextmanager
+def _tracking_lock():
+    """Exklusiver Lock um read-modify-write der Tracking-Datei (R13-18)."""
+    lock_path = _TRACKING_FILE.with_suffix(_TRACKING_FILE.suffix + ".lock")
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDONLY, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _write_tracking(data: dict) -> None:
+    """Atomar schreiben: tempfile + os.replace statt write_text (R13-18)."""
+    assert_writable(_TRACKING_FILE)
+    _TRACKING_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(_TRACKING_FILE.parent),
+                                    prefix=".time_tracking.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, _TRACKING_FILE)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def time_track(action: str, task_id: str = "", plan_id: str = "") -> dict:
@@ -241,49 +283,66 @@ def time_track(action: str, task_id: str = "", plan_id: str = "") -> dict:
     _ensure_tracking_file()
     from datetime import datetime, timezone
 
-    try:
-        data = json.loads(_TRACKING_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        data = {}
+    with _tracking_lock():
+        try:
+            data = json.loads(_TRACKING_FILE.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
 
-    now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).isoformat()
 
-    if action == "start":
-        key = f"{plan_id}:{task_id}" if plan_id else task_id
-        data[key] = {"started": now, "status": "running", "task_id": task_id, "plan_id": plan_id}
-        _TRACKING_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        return {"status": "started", "task_id": task_id, "started_at": now}
+        if action == "start":
+            key = f"{plan_id}:{task_id}" if plan_id else task_id
+            data[key] = {"started": now, "status": "running", "task_id": task_id, "plan_id": plan_id}
+            _write_tracking(data)
+            return {"status": "started", "task_id": task_id, "started_at": now}
 
-    elif action == "stop":
-        key = f"{plan_id}:{task_id}" if plan_id else task_id
-        entry = data.get(key)
-        if not entry:
-            return {"status": "error", "message": f"No tracking entry for {key}"}
-        started = entry.get("started", now)
-        from datetime import datetime as dt
-        start_dt = dt.fromisoformat(started)
-        end_dt = dt.fromisoformat(now)
-        duration_min = round((end_dt - start_dt).total_seconds() / 60, 1)
-        entry["stopped"] = now
-        entry["duration_min"] = duration_min
-        entry["status"] = "completed"
-        _TRACKING_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        return {"status": "stopped", "task_id": task_id, "duration_min": duration_min}
+        elif action == "stop":
+            key = f"{plan_id}:{task_id}" if plan_id else task_id
+            entry = data.get(key)
+            if not entry:
+                return {"status": "error", "message": f"No tracking entry for {key}"}
+            started = entry.get("started", now)
+            from datetime import datetime as dt
 
-    elif action == "status":
-        key = f"{plan_id}:{task_id}" if plan_id else task_id
-        entry = data.get(key, {})
-        if not entry:
-            return {"status": "not_found", "task_id": task_id}
-        return {"status": "found", "task_id": task_id, "entry": entry}
+            # Kaputte/fehlende Timestamps duerfen den Tool-Call nicht sprengen
+            # (Bughunt 2026-12-02, R13-18).
+            try:
+                start_dt = dt.fromisoformat(str(started))
+            except (TypeError, ValueError):
+                start_dt = None
+            end_dt = dt.fromisoformat(now)
+            if start_dt is None:
+                duration_min = None
+            else:
+                if start_dt.tzinfo is None:  # Legacy: naiv geschrieben = UTC
+                    start_dt = start_dt.replace(tzinfo=timezone.utc)
+                duration_min = round((end_dt - start_dt).total_seconds() / 60, 1)
+            entry["stopped"] = now
+            entry["duration_min"] = duration_min
+            entry["status"] = "completed"
+            _write_tracking(data)
+            result = {"status": "stopped", "task_id": task_id, "duration_min": duration_min}
+            if duration_min is None:
+                result["warning"] = f"Startzeit {started!r} war nicht lesbar — Dauer unbekannt."
+            return result
 
-    elif action == "history":
-        entries = []
-        for k, v in data.items():
-            if not task_id or task_id in k:
-                entries.append({"key": k, **v})
-        entries.sort(key=lambda x: x.get("started", ""), reverse=True)
-        return {"status": "ok", "entries": entries[:50]}
+        elif action == "status":
+            key = f"{plan_id}:{task_id}" if plan_id else task_id
+            entry = data.get(key, {})
+            if not entry:
+                return {"status": "not_found", "task_id": task_id}
+            return {"status": "found", "task_id": task_id, "entry": entry}
+
+        elif action == "history":
+            entries = []
+            for k, v in data.items():
+                if not task_id or task_id in k:
+                    entries.append({"key": k, **v})
+            entries.sort(key=lambda x: x.get("started", ""), reverse=True)
+            return {"status": "ok", "entries": entries[:50]}
 
     return {"status": "error", "message": f"Unknown action '{action}'"}
 
@@ -323,9 +382,12 @@ def simulate_plan(plan: dict) -> dict:
             return 0  # cycle protection
         visited.add(tid)
         deps = tasks[tid].get("depends_on", [])
-        if not deps:
+        # Nur existierende Dependencies zaehlen: ein leerer Generator warf
+        # ValueError, sobald eine Phantom-Dependency im Plan stand (R13-13).
+        known = [d for d in deps if d in tasks]
+        if not known:
             return 1
-        return 1 + max(_path_length(d, set(visited)) for d in deps if d in tasks)
+        return 1 + max(_path_length(d, set(visited)) for d in known)
 
     depths = {tid: _path_length(tid) for tid in task_ids}
     max_depth = max(depths.values()) if depths else 0

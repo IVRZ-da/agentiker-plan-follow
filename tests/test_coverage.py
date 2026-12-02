@@ -150,20 +150,17 @@ class TestMeasureCoverage:
             },
         }
 
+        # coverage.json liegt schon vor dem Lauf im Projekt-Root: der gemockte
+        # subprocess schreibt sie nicht mehr, und os.chdir wird nicht mehr
+        # benutzt (R13-11 — der Testlauf bekommt cwd= statt chdir).
+        (tmp_path / "coverage.json").write_text(json.dumps(fake_cov_data))
+
         with patch("plan_follow.plan_coverage.subprocess.run") as mock_run, \
-             patch("plan_follow.plan_coverage.os.chdir") as mock_chdir, \
              patch("plan_follow.plan_coverage.tempfile.NamedTemporaryFile") as mock_tmp:
             mock_tmp.return_value.__enter__.return_value.name = "/tmp/cov_test.json"
             mock_run.side_effect = _with_cov_check(
                 MagicMock(returncode=0, stdout="OK", stderr="")
             )
-
-            def fake_chdir(path):
-                cov_file = os.path.join(path, "coverage.json")
-                with open(cov_file, "w") as f:
-                    json.dump(fake_cov_data, f)
-
-            mock_chdir.side_effect = fake_chdir
 
             result = measure_coverage(str(tmp_path), threshold=80.0)
 
@@ -182,20 +179,14 @@ class TestMeasureCoverage:
             "files": {},
         }
 
+        (tmp_path / "coverage.json").write_text(json.dumps(fake_cov_data))
+
         with patch("plan_follow.plan_coverage.subprocess.run") as mock_run, \
-             patch("plan_follow.plan_coverage.os.chdir") as mock_chdir, \
              patch("plan_follow.plan_coverage.tempfile.NamedTemporaryFile") as mock_tmp:
             mock_tmp.return_value.__enter__.return_value.name = "/tmp/cov_test.json"
             mock_run.side_effect = _with_cov_check(
                 MagicMock(returncode=0, stdout="OK", stderr="")
             )
-
-            def fake_chdir(path):
-                cov_file = os.path.join(path, "coverage.json")
-                with open(cov_file, "w") as f:
-                    json.dump(fake_cov_data, f)
-
-            mock_chdir.side_effect = fake_chdir
 
             result = measure_coverage(str(tmp_path), threshold=80.0)
 
@@ -426,19 +417,22 @@ class TestCoverageGateHardening:
         if existing is not None:
             (tmp_path / "coverage.json").write_text(existing)
 
+        calls = {"n": 0}
+
+        def _side(cmd, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return _COV_CHECK_OK
+            # Der gemockte Testlauf schreibt coverage.json (ersetzt eine
+            # vorhandene Datei) — os.chdir wird nicht mehr benutzt.
+            with open(tmp_path / "coverage.json", "w") as f:
+                json.dump(fake_cov, f)
+            return MagicMock(returncode=returncode, stdout="OK", stderr="")
+
         with patch("plan_follow.plan_coverage.subprocess.run") as mock_run, \
-             patch("plan_follow.plan_coverage.os.chdir") as mock_chdir, \
              patch("plan_follow.plan_coverage.tempfile.NamedTemporaryFile") as mock_tmp:
             mock_tmp.return_value.__enter__.return_value.name = "/tmp/cov_x.json"
-            mock_run.side_effect = _with_cov_check(
-                MagicMock(returncode=returncode, stdout="OK", stderr="")
-            )
-
-            def fake_chdir(path):
-                with open(os.path.join(path, "coverage.json"), "w") as f:
-                    json.dump(fake_cov, f)
-
-            mock_chdir.side_effect = fake_chdir
+            mock_run.side_effect = _side
             return measure_coverage(str(tmp_path), threshold=threshold)
 
     def test_test_files_are_not_counted(self, tmp_path):

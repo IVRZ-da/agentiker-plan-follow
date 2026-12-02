@@ -766,7 +766,12 @@ class TestEdgeCases:
         assert "valid_st" in plan["tasks"]
 
     def test_collapse_subtask_not_in_plan(self, mock_base):
-        """Subtask referenced in compound but not in plan tasks is skipped."""
+        """Nicht expandierter Compound darf NICHT als erledigt gelten.
+
+        Bis 0.5.48 blieb all_completed=True, weil der fehlende Subtask nie
+        geprueft wurde — collapse markierte den Task als 'completed'
+        (Bughunt 2026-12-02, R13-04).
+        """
         mock_get, mock_save = mock_base
         subtasks = [make_subtask("orphan", name="Orphan")]
         ct = make_task(
@@ -784,9 +789,9 @@ class TestEdgeCases:
 
         result = collapse_task("ct_orphan")
 
-        # All subtasks "completed" because the missing one is never checked
-        assert result["status"] == "collapsed"
-        assert result["aggregate_status"] == "completed"
+        assert result["status"] == "error"
+        assert "nicht expandiert" in result["message"]
+        assert mock_save.call_count == 0, "Plan wurde trotz Fehler geschrieben"
 
     def test_delegation_suggestion_string(self, mock_base):
         """Delegation result contains a 'suggestion' key."""

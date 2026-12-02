@@ -5,6 +5,7 @@ import logging
 
 from .. import plan_core
 from .._fmt import fmt_err, fmt_info, fmt_ok
+from .auto import _is_git_repo
 from .paths import assert_writable
 
 logger = logging.getLogger("plan_follow")
@@ -324,7 +325,7 @@ def plan_pr_create_tool(args: dict, **kwargs) -> str:
     import urllib.request as _ur
     results = []
     for repo in repos:
-        if not _os.path.isdir(_os.path.join(repo, ".git")):
+        if not _is_git_repo(repo):
             results.append({"status": "skipped", "repo": repo,
                             "message": "No .git in repo."})
             continue
@@ -348,12 +349,16 @@ def plan_pr_create_tool(args: dict, **kwargs) -> str:
                                 "message": "Could not detect owner/repo."})
                 continue
 
-            if not head:
+            # Head PRO REPO ermitteln: die Zuweisung an die Funktionsvariable
+            # `head` liess Repo 2..n den Branch von Repo 1 als Quellbranch
+            # verwenden (Bughunt 2026-12-02, R13-26).
+            repo_head = head
+            if not repo_head:
                 br = subprocess.run(
                     ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                     cwd=repo, capture_output=True, text=True, timeout=10,
                 )
-                head = br.stdout.strip()
+                repo_head = br.stdout.strip()
 
             api_url = f"https://git.agentiker.de/api/v1/repos/{owner}/{repo_name}/pulls"
             if "git.ivory.green" in remote_url:
@@ -362,7 +367,7 @@ def plan_pr_create_tool(args: dict, **kwargs) -> str:
             payload = _json.dumps({
                 "title": title,
                 "body": body or "",
-                "head": head,
+                "head": repo_head,
                 "base": base,
             }).encode()
 

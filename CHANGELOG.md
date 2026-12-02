@@ -1,5 +1,92 @@
 # Changelog
 
+## [0.5.49] — 2026-12-02
+
+### Bug-Hunt Runde 13: 30 Befunde, alle im Frischprozess reproduziert
+
+Vollständiger Hunt über alle 14 k LOC (Baseline 1805 Tests grün, 96 % Coverage).
+Referenz mit Repro-Pfaden: `references/bughunt-2026-12-02.md`. Ein Subagenten-Befund
+wurde widerlegt (`STATE.active_plan_sig` ist session-scoped) und als False Positive
+geführt.
+
+**P1 — Daten und Pfade**
+
+- **Template-Name war ungeprüft** (`plan_templates.py`): `save_user_template("../../x")`
+  schrieb `*.yaml` außerhalb `TEMPLATES_DIR`, `delete_user_template` löschte dort. Jetzt
+  Whitelist (`A-Z a-z 0-9 . _ -`, kein `..`) plus `resolve()`-Prüfung, Fehler als
+  `status=error`.
+- **`coord_state` ohne `_state_lock`**: `register_session`, `update_session`,
+  `unregister_session`, `send_notification`, `get_notifications`, `clear_notifications`
+  machten read-modify-write ohne die Lock, die der eigene Kommentar ab Z. 126 für alle
+  mutierenden Funktionen verlangt. Messung mit 24 Prozessen: 22/24 Sessions und 22/24
+  Notifications verloren — und `index_owner()` verliert damit den Besitzer, was den
+  Index-Guard aushebelt. `_state_lock` ist jetzt reentrant (flock blockiert auch im
+  selben Prozess) und um alle Mutationen gelegt; Notification-IDs zählen pro Empfänger.
+- **`plan_id` war ein Pfadanteil** (`tools/base.py`): `plan_delete("../hermes/config")`
+  löschte eine Datei außerhalb `PLANS_DIR` und meldete `deleted`;
+  `create_plan(plan_id_override="../../../x")` ließ eine rohe `FileNotFoundError` aus dem
+  Tool fliegen. `_plan_path()` validiert jetzt zentral (`_safe_plan_id`), Lese-Pfade
+  bleiben tolerant, Tool-Antworten werden `fmt_err`.
+
+**P2 — Gates, Sync, Git, Banner**
+
+- Auto-Peer-Review: `verify=None` brach mit `AttributeError` ab (Gate fiel still aus);
+  `apply_findings` wandte alle Fixes gegen den Ausgangsstand an, sodass bei zwei
+  Phantom-Dependencies eine stehen blieb und der Plan erneut blockte (Listen-Felder
+  werden jetzt als Diff angewandt).
+- `import_from_markdown` verlor **alle blocked-Tasks** (Regex-Alternation `(…|🚫❓)`
+  statt zweier Alternativen) und ignorierte die Files-Spalte. Export/Import haben jetzt
+  die Spalten `Verify`/`Depends on`/`Review`, `|` wird escaped, und der Parser liest die
+  Spalten aus der Kopfzeile (alte 5-Spalten-Exporte bleiben lesbar).
+- `measure_coverage`: die TOTAL-Regex verlangte vier Zahlen und matchte die echte
+  Ausgabe nie (drei Zahlen) → ohne `coverage.json` kam nie eine Zahl an. Zusätzlich
+  ersetzt `cwd=project_path` das prozessweite `os.chdir` (Race zwischen Sessions).
+- `auto_commit` verwarf den Returncode von `git add` und committete danach **alles**, was
+  schon gestaged war (fremde Sessions) — mit `status=committed`. Jetzt: Add-Fehler →
+  `failed`, Commit auf die erfolgreich gestagten Task-Pfade begrenzt.
+- `auto_push`/`plan_pr_create` pushten für Repo 2..n den Branch von Repo 1 (Schleifen-
+  Variable). Branch/Head jetzt pro Repo lokal.
+- `auto_verify_task` dekodierte strikt UTF-8: Nicht-UTF-8-Ausgabe ließ
+  `UnicodeDecodeError` aus dem Tool fliegen (`errors="replace"` + Fangnetz).
+- Repo-Erkennung verlangte `.git` als **Verzeichnis** → git-Worktrees wurden still
+  übersprungen (`_is_git_repo` prüft jetzt `rev-parse --is-inside-work-tree`).
+- `abort_plan` auf dem aktuellen Task ließ `current_task=None` zurück, ohne
+  vorzurücken: kein Tool konnte einen pending Task wieder aktivieren. Jetzt läuft
+  derselbe Advance wie in `complete_task`.
+- Banner: der Coord-Snapshot cachete `my_sid`/`notifs` 30 s prozessweit (Session B sah
+  A's Nachrichten); die Frequenz hing nur an `task_id` (neuer Plan mit gleicher Task-ID
+  bekam bis zu 4 Turns keinen Startbanner); `_build_task_header` lief als einziger
+  Builder ohne `_safe_section` (`files=null` verschluckte den ganzen Banner).
+- `plan_suggest` erzeugte `verify="echo '✅ verify pending'"` — das eigene Peer-Review
+  bewertet das als **critical** und `plan_create` verweigerte den Plan. Unbekannte
+  Projekttypen bleiben leer (Hinweis statt Scheinprüfung), bekannte bekommen den echten
+  Testbefehl ohne `|| echo`.
+
+**P3/INFO**
+
+- `plan_core.__setattr__` war toter Code (PEP 562 kennt nur `__getattr__`): Zuweisungen
+  an `_active_plan*` landeten im Modul-Dict, `tools/*` las weiter STATE (Split-Brain).
+  Das Modul hat jetzt eine eigene `__class__` mit `__setattr__`.
+- `plan_decompose`: `expand_task` warf `KeyError 'subtasks_expanded'`, `collapse_task`
+  markierte einen nie expandierten Compound als `completed` und ließ `depends_on` auf
+  gelöschte Subtasks zeigen (Plan hing still). `plan_create` verwarf `subtasks`
+  stillschweigend — beides behoben, collapse verweigert ohne expand.
+- `expand_template`: `p0_review="false"` (String) galt als True; `skip_refactor` +
+  `p0_review=false` erzeugte `depends_on ["p0"]` auf einen nicht existierenden Task.
+  `_as_bool()` parst jetzt Strings, p0 wird nur eingetragen, wenn er existiert.
+- `plan_validate` kannte das Profil `code-intel` nicht (falsche Warnung), `plan_todo`
+  zeigte abgebrochene Tasks als `pending`, `get_plan_status` verwarf die blocked-Zahl,
+  `sync_to_github` stürzte bei leerem `gh`-stdout auf `None.get()` ab, `time_track` warf
+  bei kaputtem Startwert und schrieb nicht-atomar, `tts_queue` warf bei falschen Typen.
+- Banner-Padding rechnet jetzt in Zellen (`_cells`) statt `len()` — Emoji-Zeilen standen
+  eine Zelle über den Rahmen hinaus.
+
+Tests: 57 neue Regressionstests in `tests/test_bughunt_r13_welle1..5.py`; sechs bestehende
+Tests, die das alte (fehlerhafte) Verhalten festschrieben, wurden im selben Commit
+korrigiert (`test_skipped_no_changes`, `test_collapse_subtask_not_in_plan`,
+`test_unknown_type_verify`, Banner-Breite, Export-Kopfzeile, Coverage-`chdir`-Mocks).
+Gesamt 1862 Tests, Coverage 95,98 %.
+
 ## [0.5.48] — 2026-12-02
 
 ### Auto-Verify nennt die Umgebung als Ursache

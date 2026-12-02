@@ -62,8 +62,9 @@ def expand_task(task_id: str) -> dict:
 
     # Update compound task status
     task["status"] = "in_progress"
-    if task["subtasks_expanded"] is False:
-        task["subtasks_expanded"] = True
+    # Flag setzen (fehlte bei Compounds, die per plan_create(subtasks=...) ohne
+    # das Flag entstanden — der harte Index-Zugriff warf KeyError; R13-06).
+    task["subtasks_expanded"] = True
 
     # If this was the current task and it has subtasks, move to first subtask
     if plan.get("current_task") == task_id and promoted:
@@ -104,6 +105,20 @@ def collapse_task(task_id: str) -> dict:
     if not subtasks:
         return {"status": "error", "message": f"Task '{task_id}' has no sub-tasks."}
 
+    # Nur Stunden abbauen, die wirklich im Plan stehen. Ohne diese Pruefung
+    # blieb all_completed=True, wenn nie expandiert wurde — der Compound wurde
+    # als 'completed' gespeichert, ohne dass ein Subtask existierte (R13-04).
+    expanded_ids = [st.get("id", "") for st in subtasks if st.get("id", "") in plan["tasks"]]
+    if not expanded_ids:
+        return {
+            "status": "error",
+            "message": (
+                f"Task '{task_id}' ist nicht expandiert (keine Subtasks im Plan) — "
+                f"collapse wuerde ihn faelschlich als erledigt markieren. Erst "
+                f"plan_decompose(action='expand') aufrufen."
+            ),
+        }
+
     # Calculate aggregate status
     all_completed = True
     any_in_progress = False
@@ -111,16 +126,27 @@ def collapse_task(task_id: str) -> dict:
 
     for st in subtasks:
         stid = st.get("id", "")
-        if stid in plan["tasks"]:
-            st_status = plan["tasks"][stid].get("status", "pending")
-            if st_status != "completed":
-                all_completed = False
-            if st_status == "in_progress":
-                any_in_progress = True
-            if st_status == "aborted":
-                any_aborted = True
-            # Remove promoted sub-task
-            del plan["tasks"][stid]
+        if stid not in expanded_ids:
+            continue
+        st_status = plan["tasks"][stid].get("status", "pending")
+        if st_status != "completed":
+            all_completed = False
+        if st_status == "in_progress":
+            any_in_progress = True
+        if st_status == "aborted":
+            any_aborted = True
+        # Remove promoted sub-task
+        del plan["tasks"][stid]
+
+    # depends_on anderer Tasks aufraeumen: sonst zeigen sie auf geloeschte
+    # Tasks, _find_next_linear wartet ewig auf deren 'completed' und der Plan
+    # haengt still (R13-05).
+    for other in plan["tasks"].values():
+        deps = other.get("depends_on")
+        if isinstance(deps, list):
+            cleaned = [d for d in deps if d not in expanded_ids]
+            if cleaned != deps:
+                other["depends_on"] = cleaned
 
     # Set compound task status based on sub-tasks
     if all_completed:

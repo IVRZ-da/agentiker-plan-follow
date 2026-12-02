@@ -128,11 +128,21 @@ def _read_unlocked() -> dict:
     if not isinstance(data, dict):
         return _empty_state()
     state = _empty_state()
+    # Feld-Coercion einzeln absichern: der Docstring verspricht "nie werfen",
+    # aber {"seq": "abc"} oder {"emitted": ["a"]} liessen read_state/enqueue mit
+    # ValueError platzen — und weil der Schreibpfad die Datei nur via os.replace
+    # ersetzt, heilte sich der Zustand nicht (Bughunt 2026-12-02, R13-30).
+    try:
+        seq = int(data.get("seq") or 0)
+    except (TypeError, ValueError):
+        seq = 0
+    emitted_raw = data.get("emitted")
+    events_raw = data.get("events")
     state.update(
-        seq=int(data.get("seq") or 0),
+        seq=seq,
         last_seq=_normalize_watermarks(data.get("last_seq")),
-        events=[e for e in data.get("events") or [] if isinstance(e, dict)],
-        emitted=dict(data.get("emitted") or {}),
+        events=[e for e in events_raw if isinstance(e, dict)] if isinstance(events_raw, list) else [],
+        emitted={str(k): bool(v) for k, v in emitted_raw.items()} if isinstance(emitted_raw, dict) else {},
     )
     return state
 

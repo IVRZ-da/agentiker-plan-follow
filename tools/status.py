@@ -24,12 +24,15 @@ def get_plan_status() -> Optional[dict]:
 
     total = len(plan["tasks"])
     done = sum(1 for t in plan["tasks"].values() if t["status"] == "completed")
-    sum(1 for t in plan["tasks"].values() if t["status"] == "blocked")
+    # Vorher ein nackter sum()-Ausdruck: die Zahl wurde berechnet und verworfen
+    # (Bughunt 2026-12-02, R13-19).
+    blocked = sum(1 for t in plan["tasks"].values() if t["status"] == "blocked")
 
     tasks_list = []
     for tid, tdef in plan["tasks"].items():
-        entry = {"id": tid, "name": tdef.get("name", tid), "status": tdef["status"]}
-        if tdef["status"] == "blocked":
+        status = tdef.get("status", "pending")
+        entry = {"id": tid, "name": tdef.get("name", tid), "status": status}
+        if status == "blocked":
             deps = [d for d in tdef.get("depends_on", [])
                     if plan["tasks"].get(d, {}).get("status") != "completed"]
             entry["blocked_by"] = deps
@@ -40,6 +43,7 @@ def get_plan_status() -> Optional[dict]:
         "goal": plan.get("goal", ""),
         "progress": f"{done}/{total} tasks ({total and done*100//total}%)",
         "current_task": plan.get("current_task"),
+        "blocked": blocked,
         "tasks": tasks_list,
     }
 
