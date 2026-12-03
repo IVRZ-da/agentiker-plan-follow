@@ -76,8 +76,12 @@ Coverage 95,98 % (Hook-Gate 90,55 %), Pre-Commit 13/13.
 
 ## Nacharbeiten (nicht Teil der Findings)
 
-1. GitHub-Mirror `github/main` steht auf 0.5.46 (Forgejo ist bei 0.5.49).
-2. Per-Modul-Coverage unter 90 %: `tools/tts_queue.py` 81,2 %, `plan_hooks.py` 88,0 %,
-   `tools/base.py` 88,4 %, `tools/auto.py` 88,9 %, `plan_suggest.py` 89,2 %,
-   `tools/plan_mgmt.py` 89,9 % (TOTAL 95,98 %).
-3. Laufender Gateway hält die alten Module im Cache — 0.5.49 greift erst nach Neustart.
+0. **Nachtrag R13-33 (beim Aufräumen gefunden, in 0.5.50 gefixt):**
+   `plan_coord_cleanup(dry_run=true)` meldete 32 freigebbare Locks, der echte Lauf
+   entfernte 0 — dry_run zählte nur nach Alter, der Cleanup verlangt zusätzlich eine
+   tote Besitzer-Session und löscht vorher die stale Sessions. Beide nutzen jetzt
+   `_stale_session_ids()` / `_stale_lock_paths()` gemeinsam.
+1. ~~GitHub-Mirror `github/main` steht auf 0.5.46~~ — nachgezogen (0.5.49/0.5.50, Tag gepusht).
+2. ~~Per-Modul-Coverage unter 90 %~~ — in 0.5.50 behoben, keine Produktionsdatei mehr
+   unter 90 % (TOTAL 96,91 %); Details im CHANGELOG.
+3. Laufender Gateway hält die alten Module im Cache — nach dem Neustart greift 0.5.50.

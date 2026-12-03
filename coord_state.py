@@ -253,8 +253,8 @@ def cleanup_stale_sessions(max_age_minutes: int = 60) -> int:
         return _cleanup_stale_sessions_locked(max_age_minutes)
 
 
-def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
-    sessions = _atomic_read(SESSIONS_FILE)
+def _stale_session_ids(sessions: dict, max_age_minutes: int) -> list[str]:
+    """Session-IDs, die cleanup_stale_sessions entfernen wuerde (Alter oder kaputter Stempel)."""
     now = datetime.now(timezone.utc)
     stale = []
     for sid, s in sessions.items():
@@ -265,6 +265,12 @@ def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
                 stale.append(sid)
         except (ValueError, TypeError):
             stale.append(sid)
+    return stale
+
+
+def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
+    sessions = _atomic_read(SESSIONS_FILE)
+    stale = _stale_session_ids(sessions, max_age_minutes)
     for sid in stale:
         sessions.pop(sid, None)
     if stale:
@@ -400,9 +406,13 @@ def cleanup_stale_locks(max_age_minutes: int = 120) -> int:
         return _cleanup_stale_locks_locked(max_age_minutes)
 
 
-def _cleanup_stale_locks_locked(max_age_minutes: int) -> int:
-    locks = _atomic_read(LOCKS_FILE)
-    sessions = _atomic_read(SESSIONS_FILE)
+def _stale_lock_paths(locks: dict, sessions: dict, max_age_minutes: int) -> list[str]:
+    """Pfade der Locks, die cleanup_stale_locks wirklich freigeben wuerde.
+
+    Eine Stelle fuer cleanup und dry_run: bis 0.5.49 zaehlte der dry_run nur
+    nach Alter und meldete 32 freigebbare Locks, waehrend der echte Lauf 0
+    entfernte (Bughunt 2026-12-02, R13-33).
+    """
     now = datetime.now(timezone.utc)
 
     def _owner_alive(session_id: str) -> bool:
@@ -429,6 +439,13 @@ def _cleanup_stale_locks_locked(max_age_minutes: int) -> int:
         if _owner_alive(lock.get("session_id", "")):
             continue
         stale.append(p)
+    return stale
+
+
+def _cleanup_stale_locks_locked(max_age_minutes: int) -> int:
+    locks = _atomic_read(LOCKS_FILE)
+    sessions = _atomic_read(SESSIONS_FILE)
+    stale = _stale_lock_paths(locks, sessions, max_age_minutes)
 
     for p in stale:
         locks.pop(p, None)
@@ -669,26 +686,16 @@ def plan_coord_cleanup_tool(args: dict, **kwargs) -> str:
     dry_run = args.get("dry_run", False)
 
     if dry_run:
-        from datetime import datetime, timezone
-        now = datetime.now(timezone.utc)
-        stale_sessions = 0
-        for s in get_sessions().values():
-            last = s.get("last_seen", s.get("registered", ""))
-            try:
-                age = (now - datetime.fromisoformat(last)).total_seconds() / 60
-                if age > session_max_age:
-                    stale_sessions += 1
-            except (ValueError, TypeError):
-                stale_sessions += 1
-        stale_locks = 0
-        for lock in get_locks().values():
-            since = lock.get("since", "")
-            try:
-                age = (now - datetime.fromisoformat(since)).total_seconds() / 60
-                if age > lock_max_age:
-                    stale_locks += 1
-            except (ValueError, TypeError):
-                stale_locks += 1
+        # Dieselbe Reihenfolge wie der echte Lauf: erst stale Sessions weg, dann
+        # Locks ohne lebenden Besitzer. Ohne das meldet der dry_run Locks einer
+        # Session als "bleibt", die der Cleanup eine Zeile spaeter mitentfernt
+        # (Bughunt 2026-12-02, R13-33).
+        sessions = get_sessions()
+        stale_ids = _stale_session_ids(sessions, session_max_age)
+        stale_set = set(stale_ids)
+        surviving = {sid: s for sid, s in sessions.items() if sid not in stale_set}
+        stale_sessions = len(stale_ids)
+        stale_locks = len(_stale_lock_paths(get_locks(), surviving, lock_max_age))
         return fmt_ok({
             "action": "dry_run",
             "stale_sessions": stale_sessions,

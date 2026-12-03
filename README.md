@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.49-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1866%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.50-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1895%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.49
+**Version:** 0.5.50
 
-**Tests:** 1866 tests
+**Tests:** 1895 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.50] — 2026-12-03
+
+### Nacharbeiten zu Runde 13: R13-33 und Per-Modul-Coverage
+
+**R13-33 — `dry_run` und `cleanup` widersprachen sich.** Beim Aufräumen des
+Coord-State meldete `plan_coord_cleanup(dry_run=true)` **32 freigebbare Locks**,
+der echte Lauf entfernte **0**. Ursache: der dry_run zählte nur nach Alter, während
+`cleanup_stale_locks` seit 0.5.33 zusätzlich verlangt, dass die Besitzer-Session fehlt
+oder selbst stale ist — und der echte Lauf zuerst die stale Sessions löscht, wodurch
+deren Locks besitzerlos werden. Jetzt berechnen beide Seiten dieselbe Menge:
+`_stale_session_ids()` und `_stale_lock_paths()` werden von Cleanup und dry_run
+gemeinsam genutzt, der dry_run simuliert die Reihenfolge (Sessions prunen, dann Locks).
+Damit stimmt die Vorschau wieder mit dem Ergebnis überein — auch im Grenzfall
+`session_max_age=0`, wo der Cleanup Lock und Session gemeinsam entfernt.
+
+**Per-Modul-Coverage ≥90 %.** Die Gesamtdeckung lag bei 95,98 %, sechs Module aber
+darunter (Fehler- und Randpfade, die kein Fix berührt hatte). Neu abgedeckt:
+
+| Modul | vorher | jetzt |
+|---|---|---|
+
 ## [0.5.49] — 2026-12-02
 
 ### Bug-Hunt Runde 13: 30 Befunde, alle im Frischprozess reproduziert
@@ -234,27 +255,6 @@ meldete damit bei jedem fehlenden File einen falschen PATH-Fehler; der Hinweis
 greift jetzt nur bei einer Shell-Meldung in der ersten Zeile (deutsch und
 englisch).
 
-
-## [0.5.47] — 2026-12-02
-
-### Honcho raus, fts5-Memory rein
-
-Der Plan-State-Spiegel ging bis hier an Honcho — und war seit 0.5.32 faktisch tot:
-der Lesepfad war ein No-op (Workspace/Peer passten nicht zu `~/.hermes/honcho.json`,
-der Query-Endpoint antwortete 422) und der Schreibpfad hing hinter
-`PLAN_FOLLOW_HONCHO_SYNC=1`, weil jeder Aufruf bei nicht laufendem Dienst 3 s
-Backoff kostete (Bughunt 2026-11-22, P1). Honcho ist auf diesem Host abgeschaltet
-(`honcho: {}`, keine Unit) — der Code schrieb also nur ins Leere.
-
-Jetzt spiegelt das Plugin den Plan-Zustand ins lokale agentiker-fts5-memory:
-
-- `_save_plan_state_to_memory()` schreibt
-  `plan_follow state: plan_id=… task=… status=… session=… updated=…` unter
-  origin `plan_follow/<plan_id>`. `Store.replace_origins()` ist ein Diff: pro Plan
-  bleibt genau EINE gültige Zeile, ein unveränderter Lauf schreibt null Zeilen.
-- `_load_plan_state_from_memory(plan_id="")` liest den Zustand zurück;
-  `base._get_active_plan()` nutzt ihn als dritten Recovery-Schritt — aber nur für
-  Pläne mit Status `active`/`in_progress` UND existierender Disk-Datei. Die Datei
 
 <!-- END README_AUTO -->
 

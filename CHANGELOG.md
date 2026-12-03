@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.5.50] — 2026-12-03
+
+### Nacharbeiten zu Runde 13: R13-33 und Per-Modul-Coverage
+
+**R13-33 — `dry_run` und `cleanup` widersprachen sich.** Beim Aufräumen des
+Coord-State meldete `plan_coord_cleanup(dry_run=true)` **32 freigebbare Locks**,
+der echte Lauf entfernte **0**. Ursache: der dry_run zählte nur nach Alter, während
+`cleanup_stale_locks` seit 0.5.33 zusätzlich verlangt, dass die Besitzer-Session fehlt
+oder selbst stale ist — und der echte Lauf zuerst die stale Sessions löscht, wodurch
+deren Locks besitzerlos werden. Jetzt berechnen beide Seiten dieselbe Menge:
+`_stale_session_ids()` und `_stale_lock_paths()` werden von Cleanup und dry_run
+gemeinsam genutzt, der dry_run simuliert die Reihenfolge (Sessions prunen, dann Locks).
+Damit stimmt die Vorschau wieder mit dem Ergebnis überein — auch im Grenzfall
+`session_max_age=0`, wo der Cleanup Lock und Session gemeinsam entfernt.
+
+**Per-Modul-Coverage ≥90 %.** Die Gesamtdeckung lag bei 95,98 %, sechs Module aber
+darunter (Fehler- und Randpfade, die kein Fix berührt hatte). Neu abgedeckt:
+
+| Modul | vorher | jetzt |
+|---|---|---|
+| `tools/tts_queue.py` | 81,21 % | 100,00 % |
+| `plan_hooks.py` | 87,99 % | 90,50 % |
+| `tools/base.py` | 88,38 % | 90,46 % |
+| `tools/auto.py` | 88,94 % | 93,00 % |
+| `plan_suggest.py` | 89,22 % | 90,95 % |
+| `tools/plan_mgmt.py` | 89,91 % | 91,23 % |
+| `_fmt.py` | 44,57 % | 100,00 % |
+| `__init__.py` | 89,42 % | 91,35 % |
+
+TOTAL 96,91 %, **keine Produktionsdatei mehr unter 90 %**. 30 neue Tests in
+`tests/test_bughunt_r13_welle6_coverage.py`; sie decken die Fehlerpfade der
+Queue (kaputtes JSON, falscher Wurzeltyp, OSError beim Lesen/Schreiben, TMP-Aufräumen,
+Event-Truncation, fremde Pläne, Watermark-Randfälle), die Banner-Zellbreite,
+`_session_is_live` (naive/kaputte/alte Zeitstempel), Plan-Signatur- und Index-Fehler,
+die Repo-Overlap-Warnung, die Tool-Wrapper-Gates und den kompletten **rich-losen
+Fallback** in `_fmt.py` (ImportError-Zweig, der im Testenv sonst toter Code ist).
+
+Der bestehende Test `test_hooks.py::TestCoordCleanup::test_cleanup_dry_run` blieb
+unverändert grün — er beschreibt jetzt das korrekte Verhalten.
+
 ## [0.5.49] — 2026-12-02
 
 ### Bug-Hunt Runde 13: 30 Befunde, alle im Frischprozess reproduziert
