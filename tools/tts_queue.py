@@ -205,13 +205,27 @@ def read_state() -> dict:
     return _read_unlocked()
 
 
+def _coerce_seq(value) -> int:
+    """seq robust lesen — Altdateien speichern Strings, int() darf nicht werfen."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def read_events(plan_id: str, session_id: str = "", since_seq: int = 0) -> list[dict]:
     """Events fuer diesen Plan seit ``since_seq`` — rein lesend."""
     state = _read_unlocked()
     floor = max(since_seq, _watermark_for(state, plan_id))
     result = []
     for event in state["events"]:
-        if int(event.get("seq") or 0) <= floor:
+        # seq ist in alten Queue-Dateien ein String — int() darf hier nicht
+        # werfen, sonst verschwinden alle folgenden TTS-Events still (R14, P3).
+        try:
+            seq_val = int(event.get("seq") or 0)
+        except (TypeError, ValueError):
+            seq_val = 0
+        if seq_val <= floor:
             continue
         if event.get("plan_id") != plan_id:
             continue
@@ -236,7 +250,7 @@ def commit_watermark(seq: int, plan_id: str = "") -> None:
     with _locked():
         state = _read_unlocked()
         marks = state["last_seq"]
-        if seq > int(marks.get(key, 0) or 0):
+        if seq > _coerce_seq(marks.get(key, 0)):
             marks[key] = seq
             state["last_seq"] = marks
             # Angesagte Events duerfen weg (die Datei bleibt klein) — aber nur
@@ -244,7 +258,7 @@ def commit_watermark(seq: int, plan_id: str = "") -> None:
             # fremde Events stehen.
             state["events"] = [
                 e for e in state["events"]
-                if not (int(e.get("seq") or 0) <= seq and e.get("plan_id") == plan_id)
+                if not (_coerce_seq(e.get("seq")) <= seq and e.get("plan_id") == plan_id)
             ]
             _write_unlocked(state)
 

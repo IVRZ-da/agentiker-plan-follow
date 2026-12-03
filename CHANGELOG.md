@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.5.51] — 2026-12-03
+
+### Bug-Hunt Runde 14 auf `plan_follow` — 26 Befunde (3× P1, 19× P2, 4× P3)
+
+Alle 26 Befunde im Frischprozess reproduziert (Skripte: `~/.hermes/cache/scratch/r14/`),
+nach dem Fix gegen dieselben Repros erneut geprüft. Deferred-Lauf mit drei parallelen
+Tiefenanalysen (State/Session, IO/Concurrency, Randmodule); die Vorrunden-Reste aus R13
+wurden vorher als geschlossen verifiziert.
+
+**P1 — Review-Gate: `status="skipped"` wurde als `passed=True` gespeichert.**
+`validate_review_result({"status": "skipped"})` setzte `passed = not has_errors` und
+normalisierte danach auf `status="passed"`. Die Tool-Ausgabe sagte „skipped", die
+Plan-Datei „passed", und `plan_complete` öffnete das Gate ohne Review. `skipped`
+gewinnt jetzt immer (`passed=False`).
+
+**P1 — MCP-stdio-Server starb bei einem falschen Tool-Argument.**
+`_TOOL_HANDLERS` sind `lambda a: fn(**a)`; ein unbekannter Parameter warf `TypeError`,
+der aus `run_stdio` entkam (nur der HTTP-Zweig fing Exception). Der Prozess endete mit
+Exit 1, der Client bekam keinen JSON-RPC-Fehler. Jetzt: `-32602` bei ungültigen
+Argumenten, `-32603` bei Handler-Fehlern, plus generisches `except` in `run_stdio`.
+
+**P1 — Session-Isolation war nur im Banner umgesetzt.**
+`plan_for_write` und `_get_active_plan(recover=True)` adoptierten per Disk-Recovery den
+Plan einer **fremden** Session; `plan_complete` mutierte dessen Tasks. `_foreign_plan_owner()`
+prüft jetzt `index_owner()` vor jeder Recovery (explizite `plan_id` bleibt erlaubt),
+auch im fts5-Spiegel.
+
+**P2 — Session-/State-Integrität**
+- `_clear_plans_index`/`_update_plans_index` löschten den Recovery-Anker einer fremden
+  Session und schrieben nicht-atomar → Besitzprüfung + `_write_json_atomic` (tempfile+replace).
+- Banner-Recovery lief nach Neustart mit History nie (`is_first_turn=False`) → an
+  `_recovered_sessions` gebunden; `on_session_end` (pro Turn) räumt nichts mehr auf.
+- Nudge „Kein aktiver Plan" war tot, weil `on_session_end` `_nudge_turns` pro Turn löschte.
+- Git-/Drift-Snapshot war prozessglobal → jetzt pro Session (`_snapshots[_snap_key()]`).
+- `plan_create` mit gleichem Ziel am selben Tag überschrieb den laufenden Plan →
+  Suffix `-2`, `-3`, … statt Overwrite.
+- `plan_write_lock` stahl den Lock eines **lebenden** Halters (nur mtime > 60 s) und
+  unlinkte danach fremde Locks → PID-Prüfung (`os.kill(pid, 0)`), atomarer Steal via
+  `os.replace`, `unlink` nur bei eigener Übernahme.
+
+**P2 — stille Erfolge**
+- `plan_git_init` meldete „1 initial commit" ohne HEAD → `rev-parse --verify HEAD`,
+  echte Commit-Anzahl; Commit mit expliziter Identität.
+- `plan_git_sync`/`plan_git_push` verpackten Totalausfall in „✅ Success".
+- `git_sync` verwarf den `git add`-Returncode (`add: ok` bei `index.lock`).
+- `fmt_ok()` rendert Payloads mit `status=error/partial`, `success=False` oder
+  `failed>0` jetzt als rotes „⚠️ Fehlgeschlagen" (deckt decompose/time/auto_review/review).
+- `plan_sync(action=import)` meldete „parsed" und schrieb nichts → speichert jetzt,
+  bei Kollision nicht-destruktiv mit Suffix.
+- `_git_commit_if_active` verwarf den Commit-Returncode → loggt jetzt.
+
+**P2 — Robustheit**
+- `_task_from_plan`/`_format_task`: KeyError auf decompose-Altbeständen ohne
+  `files`/`verify`/`depends_on` (2 echte Pläne betroffen).
+- `plan_roadmap`: `add-phase`/`create` validieren Typen **vor** dem Schreiben;
+  dangling `depends_on` crasht `status` nicht mehr; `edit-phase` hat mit `roadmap=`
+  einen echten Selektor (`name` ist Phasen-Eigenschaft).
+- Templates: `infrastructure` löste `{{service}}`/`{{test_command}}` nicht auf
+  (unbrauchbarer bzw. leerer verify); `plan_template save` zerlegte `files`-Strings
+  zeichenweise in Phantom-Dateien und crashte bei `tasks` als JSON-String.
+- Worktree-Blindheit an 6 verbliebenen `isdir(".git")`-Stellen (R13-25 war nur
+  teilweise gefixt) → `_is_git_repo()` überall; `check_drift` wertet `git status`-Fehler
+  nicht mehr als „kein Drift".
+
+**P3**
+- `STATE._slots` wuchs monoton (120 Sessions ≈ 0,5 MB) → `drop_scope()` in `on_session_finalize`.
+- `session_scope.runtime_session_id()` erbte in fremden Gateway-Threads die
+  prozessglobale Env → Main-Thread-Bedingung.
+- `tts_queue` verschluckte Events bei `seq` als String (`int()`-ValueError) → `_coerce_seq`.
+- Dashboard-API deckelte hart auf 50 Pläne (154 Dateien, falsche Completion-Rate).
+- `coverage.json` im Repo war ein 94-Byte-Artefakt (`num_statements: 100`, „95 %").
+
+**Tests:** 26 neue Regressionstests in `tests/test_r14_fixes.py`; Suite 1919 passed,
+5 skipped. Vier bestehende Tests wurden auf das neue Verhalten umgestellt
+(`skipped`-Gate, Recovery nach Neustart, MCP-Fehlerantwort, Git-Identität).
+
 ## [0.5.50] — 2026-12-03
 
 ### Nacharbeiten zu Runde 13: R13-33 und Per-Modul-Coverage

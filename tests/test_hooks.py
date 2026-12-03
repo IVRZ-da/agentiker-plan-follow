@@ -432,7 +432,8 @@ class TestBuildGitBanner:
         ph._refresh_snapshots()  # innerhalb TTL -> kein zweiter Aufruf
 
         assert calls == ["/r1"]
-        ph._git_snapshot_ts = _t.monotonic() - ph._SNAPSHOT_TTL - 1
+        # Snapshot pro Session altern: der TTL-Anker ist jetzt der Session-Eintrag.
+        ph._snapshot_entry()["git_ts"] = _t.monotonic() - ph._SNAPSHOT_TTL - 1
         ph._refresh_snapshots()
         assert calls == ["/r1", "/r1"]
 

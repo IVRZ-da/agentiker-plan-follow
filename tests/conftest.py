@@ -237,6 +237,7 @@ def reset_shared_state():
     hooks._git_snapshot_ts = 0.0
     hooks._drift_snapshot = []
     hooks._drift_snapshot_ts = 0.0
+    hooks._snapshots.clear()
     hooks._drift_reported = ()
     hooks._LAST_LOCKED_TASK = None
 

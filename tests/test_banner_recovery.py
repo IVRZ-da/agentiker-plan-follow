@@ -41,9 +41,18 @@ def plan_on_disk():
 
 
 def test_no_recovery_mid_turn(plan_on_disk):
-    """is_first_turn=False -> keine Recovery, keine Datei-Zugriffe."""
+    """Bereits in diesem Prozess geprueft -> keine erneute Recovery."""
+    plan_hooks._recovered_sessions.add("s1")
     plan_hooks._try_session_recovery({"session_id": "s1", "is_first_turn": False})
     assert STATE.active_plan is None
+
+
+def test_recovery_after_restart_without_first_turn(plan_on_disk):
+    """Neustart mit geladener History: is_first_turn ist False, Recovery muss laufen."""
+    plan_hooks._recovered_sessions.clear()
+    plan_hooks._try_session_recovery({"session_id": "s1", "is_first_turn": False})
+    assert STATE.active_plan is not None
+    assert STATE.active_plan["plan_id"] == "recovery-test-plan"
 
 
 def test_recovery_on_first_turn(plan_on_disk):
@@ -88,10 +97,18 @@ def test_recovery_runs_only_once_per_session(plan_on_disk, monkeypatch):
     assert STATE.active_plan is None, "Recovery darf pro Session nur einmal laufen"
 
 
-def test_session_end_clears_recovery_marker(plan_on_disk):
+def test_session_finalize_clears_recovery_marker(plan_on_disk):
     plan_hooks._recovered_sessions.add("s-clear")
-    plan_hooks.on_session_end(session_id="s-clear")
+    plan_hooks.on_session_finalize(session_id="s-clear")
     assert "s-clear" not in plan_hooks._recovered_sessions
+
+
+def test_session_end_does_not_clear_recovery_marker(plan_on_disk):
+    """on_session_end feuert pro Turn — der Marker darf dort nicht verschwinden."""
+    plan_hooks._recovered_sessions.add("s-keep")
+    plan_hooks.on_session_end(session_id="s-keep")
+    assert "s-keep" in plan_hooks._recovered_sessions
+    plan_hooks._recovered_sessions.discard("s-keep")
 
 
 def test_banner_still_uses_cache_and_skips_foreign_plan(plan_on_disk):

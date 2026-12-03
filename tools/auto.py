@@ -339,7 +339,9 @@ def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
         # files-Liste bleibt das bisherige Verhalten (alles Gestagte). Nur
         # `staged` uebergeben, weil dieselbe files-Liste an mehrere Repos geht
         # und ein Pfad aus Repo B in Repo A ein pathspec-Fehler waere.
-        commit_args = ["git", "commit", "-m", f"plan: {task_id} — auto-commit"]
+        commit_args = ["git", "-c", "user.name=plan-follow",
+                       "-c", "user.email=plan-follow@localhost",
+                       "commit", "-m", f"plan: {task_id} — auto-commit"]
         if staged:
             commit_args += ["--", *staged]
         result = subprocess.run(
@@ -552,7 +554,7 @@ def git_sync(repo: str, task_id: str, files: list[str],
 
     out: dict = {"repo": repo, "steps": []}
 
-    if not os.path.isdir(os.path.join(repo, ".git")):
+    if not _is_git_repo(repo):
         out["status"] = "skipped"
         out["message"] = "No .git in repo."
         return out
@@ -568,12 +570,23 @@ def git_sync(repo: str, task_id: str, files: list[str],
             "output": pull.stdout[:200] + pull.stderr[:200],
         })
 
+        add_failed: list[str] = []
         for f in files:
-            subprocess.run(
+            add = subprocess.run(
                 ["git", "add", "--", f],
                 cwd=repo, capture_output=True, text=True, timeout=10,
             )
-        out["steps"].append({"step": "add", "status": "ok"})
+            if add.returncode != 0:
+                add_failed.append(f"{f}: {(add.stderr or add.stdout).strip()[:120]}")
+        if add_failed:
+            # Ein verworfener Returncode meldete "add: ok", obwohl die Aenderung
+            # (z.B. bei .git/index.lock) nie im Index landete (Bughunt R14, P2).
+            out["steps"].append({
+                "step": "add", "status": "failed",
+                "output": "; ".join(add_failed)[:400],
+            })
+        else:
+            out["steps"].append({"step": "add", "status": "ok"})
 
         diff = subprocess.run(
             ["git", "diff", "--cached", "--stat"],
@@ -633,7 +646,7 @@ def git_stash(repo: str, action: str = "push", message: str = "") -> dict:
     """
     import subprocess
     result: dict = {"repo": repo, "action": action}
-    if not os.path.isdir(os.path.join(repo, ".git")):
+    if not _is_git_repo(repo):
         result["status"] = "skipped"
         result["message"] = "No .git in repo."
         return result
@@ -676,7 +689,7 @@ def git_branch(repo: str, action: str = "current", name: str = "",
     """
     import subprocess
     result: dict = {"repo": repo, "action": action}
-    if not os.path.isdir(os.path.join(repo, ".git")):
+    if not _is_git_repo(repo):
         result["status"] = "skipped"
         result["message"] = "No .git in repo."
         return result
@@ -730,7 +743,7 @@ def git_tag(repo: str, tag_name: str, message: str = "", action: str = "create")
     """
     import subprocess
     result: dict = {"repo": repo, "tag": tag_name, "action": action}
-    if not os.path.isdir(os.path.join(repo, ".git")):
+    if not _is_git_repo(repo):
         result["status"] = "skipped"
         result["message"] = "No .git in repo."
         return result
@@ -788,7 +801,7 @@ def _get_repos(plan: dict, fallback_repo: str | None = None) -> list[str]:
             return [fallback_repo]
         return []
     cwd = os.getcwd()
-    if os.path.isdir(os.path.join(cwd, ".git")):
+    if _is_git_repo(cwd):
         return [cwd]
     return []
 
@@ -830,8 +843,9 @@ def check_drift_report() -> dict:
     allowed = set(task.get("files", []))
     unplanned: list[str] = []
     checked_repos: list[str] = []
+    drift_errors: list[str] = []
     for repo in repos:
-        if not os.path.isdir(os.path.join(repo, ".git")):
+        if not _is_git_repo(repo):
             continue
         checked_repos.append(repo)
         try:
@@ -841,8 +855,12 @@ def check_drift_report() -> dict:
             )
         except Exception as e:
             logger.warning("Drift check failed for repo %s: %s", repo, e)
+            drift_errors.append(f"{repo}: {e}")
             continue
         if result.returncode != 0:
+            # Ein kaputtes .git lieferte rc!=0 und damit "checked=True, files=[]"
+            # — der Drift-Gate in plan_complete blieb offen (Bughunt R14, P3).
+            drift_errors.append(f"{repo}: {(result.stderr or '').strip()[:150]}")
             continue
         for line in result.stdout.splitlines():
             if len(line) < 4:
@@ -856,13 +874,21 @@ def check_drift_report() -> dict:
 
     if not checked_repos:
         return {
-            "checked": False, "files": [], "repos": [],
+            "checked": False, "files": [], "repos": [], "errors": drift_errors,
             "reason": "Keines der konfigurierten Repos ist ein Git-Repository.",
+        }
+
+    if drift_errors and not unplanned:
+        return {
+            "checked": False, "files": [], "repos": checked_repos,
+            "errors": drift_errors,
+            "reason": "git status fehlgeschlagen: " + "; ".join(drift_errors)[:300],
         }
 
     return {
         "checked": True,
         "files": sorted(set(unplanned)),
+        "errors": drift_errors,
         "reason": "",
         "repos": checked_repos,
     }

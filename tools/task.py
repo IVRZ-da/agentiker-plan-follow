@@ -117,6 +117,15 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         plan_id = plan_id_override
     else:
         plan_id = plan_id_from_goal(now[:10], goal)
+        # Gleicher Tag + gleiches Ziel ergab denselben plan_id und ueberschrieb
+        # den laufenden Plan still — Tasks sprangen auf in_progress zurueck
+        # (Bughunt R14, P2). Nicht-destruktiv: Suffix -2, -3, ...
+        if _load_plan(plan_id) is not None:
+            base = plan_id
+            n = 2
+            while _load_plan(plan_id) is not None:
+                plan_id = f"{base}-{n}"
+                n += 1
 
     tasks_dict = {}
     for t in tasks:
@@ -283,16 +292,19 @@ def _task_from_plan(plan: Optional[dict]) -> Optional[dict]:
     if not task:
         return None
     return {
-        "plan_id": plan["plan_id"],
-        "goal": plan["goal"],
+        # Altbestaende (v.a. aus plan_decompose) fuehren nicht alle Felder: ein
+        # harter Zugriff liess plan_current/plan_complete mit KeyError sterben
+        # (Bughunt R14, P2).
+        "plan_id": plan.get("plan_id", ""),
+        "goal": plan.get("goal", ""),
         "task_id": tid,
-        "name": task["name"],
-        "status": task["status"],
-        "files": task["files"],
-        "verify": task["verify"],
+        "name": task.get("name", tid),
+        "status": task.get("status", "pending"),
+        "files": task.get("files") or [],
+        "verify": task.get("verify") or "",
         "review_profile": task.get("review_profile", "none"),
         "review_result": task.get("review_result"),
-        "depends_on": task["depends_on"],
+        "depends_on": task.get("depends_on") or [],
         "progress": _format_progress(plan),
     }
 
@@ -345,16 +357,19 @@ def _tasks_from_plan(plan: Optional[dict]) -> list[dict]:
 def _format_task(tid: str, task: dict, plan: dict) -> dict:
     """Format a task dict for API responses."""
     return {
-        "plan_id": plan["plan_id"],
-        "goal": plan["goal"],
+        # Altbestaende (v.a. aus plan_decompose) fuehren nicht alle Felder: ein
+        # harter Zugriff liess plan_current/plan_complete mit KeyError sterben
+        # (Bughunt R14, P2).
+        "plan_id": plan.get("plan_id", ""),
+        "goal": plan.get("goal", ""),
         "task_id": tid,
-        "name": task["name"],
-        "status": task["status"],
-        "files": task["files"],
-        "verify": task["verify"],
+        "name": task.get("name", tid),
+        "status": task.get("status", "pending"),
+        "files": task.get("files") or [],
+        "verify": task.get("verify") or "",
         "review_profile": task.get("review_profile", "none"),
         "review_result": task.get("review_result"),
-        "depends_on": task["depends_on"],
+        "depends_on": task.get("depends_on") or [],
         "progress": _format_progress(plan),
     }
 

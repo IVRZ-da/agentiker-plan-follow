@@ -13,6 +13,7 @@ Tasks support {{param}} placeholders for parameterization:
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import os
 import re
@@ -63,7 +64,11 @@ TEMPLATE_DEFAULTS: dict[str, dict[str, str]] = {
         "test_command": "",
     },
     "infrastructure": {
-        "test_command": "",
+        # i3 nutzt {{test_command}}, i4 {{service}}/{{verify_url}}. Fehlte ein
+        # Default, blieb der Platzhalter LITERAL im verify (auto-verify nie
+        # gruen) bzw. wurde zu '' (gar kein verify) — Bughunt R14, P2.
+        "test_command": "test -d /etc",
+        "service": "app-service",
         "verify_url": "http://localhost:8080/health",
     },
     "go-setup": {
@@ -459,6 +464,35 @@ def save_user_template(name: str, tasks: list[dict],
         assert_writable(TEMPLATES_DIR)
         TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 
+    # Typen validieren, BEVOR geschrieben wird: tasks als JSON-String wurde
+    # zeichenweise iteriert und files="a.py" landete als 4 Phantom-Dateien,
+    # waehrend der Save "saved" meldete (Bughunt R14, P2).
+    if isinstance(tasks, str):
+        try:
+            tasks = json.loads(tasks)
+        except json.JSONDecodeError:
+            return {"status": "error", "message": "tasks muss eine Liste von Objekten sein."}
+    if not isinstance(tasks, list) or not tasks:
+        return {"status": "error", "message": "tasks muss eine nicht-leere Liste sein."}
+
+    cleaned: list[dict] = []
+    for idx, t in enumerate(tasks):
+        if not isinstance(t, dict):
+            return {"status": "error", "message": f"tasks[{idx}] ist kein Objekt."}
+        files = t.get("files") or []
+        if isinstance(files, str):
+            files = [files]
+        deps = t.get("depends_on") or []
+        if isinstance(deps, str):
+            deps = [deps]
+        cleaned.append({
+            "id": str(t.get("id", "")),
+            "name": str(t.get("name", "")),
+            "files": [str(f) for f in files],
+            "verify": str(t.get("verify", "")),
+            "depends_on": [str(d) for d in deps],
+        })
+
     # YAML ueber safe_dump statt f-Strings: ein ':' in description oder ein "'"
     # in verify machte die Datei unlesbar, waehrend der Save 'saved' meldete
     # (Bughunt 2026-12-02, R13-03).
@@ -466,16 +500,7 @@ def save_user_template(name: str, tasks: list[dict],
     if description:
         payload["description"] = description
     payload["review_profile"] = review_profile
-    payload["tasks"] = [
-        {
-            "id": t.get("id", ""),
-            "name": t.get("name", ""),
-            "files": list(t.get("files") or []),
-            "verify": t.get("verify", ""),
-            "depends_on": list(t.get("depends_on") or []),
-        }
-        for t in tasks
-    ]
+    payload["tasks"] = cleaned
     content = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
 
     filepath = TEMPLATES_DIR / f"{name}.yaml"
@@ -484,7 +509,7 @@ def save_user_template(name: str, tasks: list[dict],
     assert_writable(filepath)
     filepath.write_text(content, encoding="utf-8")
     logger.info("User-Template '%s' gespeichert als %s", name, filepath)
-    return {"status": "saved", "name": name, "path": str(filepath), "task_count": len(tasks)}
+    return {"status": "saved", "name": name, "path": str(filepath), "task_count": len(cleaned)}
 
 
 def delete_user_template(name: str) -> dict:

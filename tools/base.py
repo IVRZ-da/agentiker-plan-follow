@@ -225,6 +225,40 @@ def index_owner(plan_id: str, ttl_minutes: int = INDEX_OWNER_TTL_MINUTES) -> str
     return ""
 
 
+def _foreign_plan_owner(plan_id: str) -> str:
+    """Session-ID, die diesen Plan gerade haelt — ``""`` wenn frei oder eigener Plan.
+
+    Die Disk-Recovery ist kein Besitzakt: ohne diese Pruefung adoptiert eine
+    frische Session im selben Gateway den Plan einer anderen und mutiert dessen
+    Tasks (Bughunt R14, P1).
+    """
+    if not plan_id:
+        return ""
+    try:
+        return index_owner(plan_id)
+    except Exception:  # Koordination ist Komfort, nie Pflicht
+        logger.debug("Besitzpruefung fuer '%s' nicht moeglich", plan_id, exc_info=True)
+        return ""
+
+
+def _write_json_atomic(path: Path, data: dict) -> None:
+    """JSON atomar schreiben — tempfile + os.replace, kein halber Index bei Crash."""
+    assert_writable(path)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _register_own_plan(plan: dict) -> None:
     """Eigenen Plan in sessions.json führen, wenn der globale Index belegt ist."""
     try:
@@ -298,32 +332,44 @@ def _update_plans_index(plan: dict) -> None:
     else:
         # Erledigter/abgebrochener Plan darf nicht als "aktiv" gelten. Sonst
         # zeigt plans_index.json dauerhaft auf einen 14/14-Plan und jede
-        # Recovery adoptiert ihn erneut.
-        index.pop("active_plan_id", None)
-        index.pop("active_goal", None)
-        index.pop("active_since", None)
-    assert_writable(resolve_plans_index())
+        # Recovery adoptiert ihn erneut. Zeigt der Anker aber auf den Plan
+        # einer ANDEREN lebenden Session, bleibt er unangetastet (Bughunt R14).
+        current = (index.get("active_plan_id") or "").strip()
+        if current and index_owner(current):
+            logger.info("plans_index bleibt auf Plan '%s' (fremde lebende Session)", current)
+        else:
+            index.pop("active_plan_id", None)
+            index.pop("active_goal", None)
+            index.pop("active_since", None)
     try:
-        resolve_plans_index().write_text(json.dumps(index, indent=2), encoding="utf-8")
+        _write_json_atomic(resolve_plans_index(), index)
     except OSError:
         logger.warning("plans_index.json could not be written")
 
 
 def _clear_plans_index() -> None:
-    """Remove active plan entry from plans_index.json."""
+    """Remove active plan entry from plans_index.json — nur eigene/freie Anker.
+
+    Der Index ist geteilt: zeigt er auf den Plan einer anderen lebenden Session,
+    bleibt er stehen, sonst verliert diese Session ihren Recovery-Anker und
+    adoptiert beim naechsten Aufruf irgendeinen fremden Plan (Bughunt R14).
+    """
     index = {}
     if resolve_plans_index().exists():
         try:
             index = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             pass
+    current = (index.get("active_plan_id") or "").strip()
+    if current and index_owner(current):
+        logger.info("plans_index bleibt auf Plan '%s' (fremde lebende Session)", current)
+        return
     index.pop("active_plan_id", None)
     index.pop("active_goal", None)
     index.pop("active_since", None)
     index["last_updated"] = datetime.now(timezone.utc).isoformat()
-    assert_writable(resolve_plans_index())
     try:
-        resolve_plans_index().write_text(json.dumps(index, indent=2), encoding="utf-8")
+        _write_json_atomic(resolve_plans_index(), index)
     except OSError:
         logger.warning("plans_index.json could not be written")
 
@@ -450,20 +496,45 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
 
     lock_path = lock_dir / f"{plan_id}.lock"
     fd = None
+    owned = False
     deadline = time.monotonic() + timeout
     while True:
         try:
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.write(fd, f"{os.getpid()}".encode())
+            owned = True
             break
         except FileExistsError:
-            # Leichen-Lock (Prozess abgestuerzt) nach 60 s uebernehmen
+            # Nur echte Leichen uebernehmen: PID aus der Datei lesen und pruefen,
+            # ob der Prozess noch lebt. Die reine mtime-Regel stahl den Lock auch
+            # einem gesunden Halter >60 s (Bughunt R14, P2) — danach schrieben
+            # zwei Prozesse gleichzeitig und der finally-Block unlinkte einen
+            # fremden Lock.
+            stale = False
             try:
-                if time.time() - lock_path.stat().st_mtime > 60:
-                    lock_path.unlink(missing_ok=True)
-                    continue
-            except OSError:
+                raw = lock_path.read_text(encoding="utf-8", errors="replace").strip()
+                holder = int(raw.split()[0]) if raw else 0
+                if holder > 0:
+                    try:
+                        os.kill(holder, 0)
+                    except ProcessLookupError:
+                        stale = True
+                    except PermissionError:
+                        stale = False  # fremder Nutzer, aber lebendig
+                elif time.time() - lock_path.stat().st_mtime > 60:
+                    stale = True  # Altbestand ohne PID
+            except (OSError, ValueError):
                 pass
+            if stale:
+                # Atomar uebernehmen: ``os.replace`` gelingt nur einem Prozess,
+                # zwei gleichzeitige Stealer koennen nicht beide gewinnen.
+                stale_path = lock_path.with_name(f"{lock_path.name}.stale.{os.getpid()}")
+                try:
+                    os.replace(lock_path, stale_path)
+                    stale_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                continue
             if time.monotonic() > deadline:
                 logger.warning(
                     "plan_write_lock(%s): Timeout nach %.1fs — schreibe ohne Lock", plan_id, timeout
@@ -482,6 +553,7 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
                 os.close(fd)
             except OSError:
                 pass
+        if owned:
             try:
                 lock_path.unlink(missing_ok=True)
             except OSError:
@@ -748,6 +820,13 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
         return None
     plan_id = _recover_plan_from_disk()
     if plan_id:
+        owner = _foreign_plan_owner(plan_id)
+        if owner:
+            logger.info(
+                "Recovery uebersprungen: Plan '%s' gehoert der lebenden Session %s",
+                plan_id, owner[:8],
+            )
+            return None
         # Lazy import to avoid circular dependency
         from .task import set_active_plan  # noqa: F811
         if set_active_plan(plan_id):
@@ -770,6 +849,13 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
         if not _safe_plan_id(pid):
             logger.warning("fts5-Recovery: ungueltige plan_id %r ignoriert", pid)
             return None
+        owner = _foreign_plan_owner(pid)
+        if owner:
+            logger.info(
+                "fts5-Recovery uebersprungen: Plan '%s' gehoert der lebenden Session %s",
+                pid, owner[:8],
+            )
+            return None
         plan = _load_plan(pid)
         # Disk-Recovery verlangt ebenfalls einen offenen Task: ein
         # abgebrochener/abgeschlossener Plan liegt weiter auf der Platte und
@@ -791,7 +877,18 @@ def plan_for_write(plan_id: str = "") -> Optional[dict]:
     arbeiten: sonst wird eine Aenderung auf Basis eines veralteten Standes
     geschrieben (Lost Update). ``_save_plan`` prueft zusaetzlich die Signatur.
     """
-    pid = plan_id or STATE.active_plan_id or _recover_plan_from_disk() or ""
+    # Explizite ``plan_id`` ist eine bewusste Wahl (plan_select) und bleibt erlaubt.
+    pid = plan_id or STATE.active_plan_id or ""
+    if not pid:
+        candidate = _recover_plan_from_disk() or ""
+        owner = _foreign_plan_owner(candidate)
+        if owner:
+            logger.info(
+                "plan_for_write: Plan '%s' gehoert der lebenden Session %s — nicht adoptiert",
+                candidate, owner[:8],
+            )
+            candidate = ""
+        pid = candidate
     if not pid:
         return None
     plan = _load_plan(pid)

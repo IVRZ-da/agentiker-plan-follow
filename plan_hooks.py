@@ -57,6 +57,23 @@ _git_snapshot: dict = {}
 _git_snapshot_ts: float = 0.0
 _drift_snapshot: list = []
 _drift_snapshot_ts: float = 0.0
+#: Snapshots PRO SESSION. Die globalen Felder oben sind nur noch der Fallback
+#: fuer Aufrufe ohne Session (Tests/CLI) — bis 0.5.50 zeigte der Banner von
+#: Session B Repo und Branch von Session A (Bughunt R14, P2).
+_snapshots: dict[str, dict] = {}
+
+
+def _snap_key() -> str:
+    try:
+        return plan_core.get_session_id() or ""
+    except Exception:
+        return ""
+
+
+def _snapshot_entry() -> dict:
+    return _snapshots.setdefault(
+        _snap_key(), {"git": {}, "git_ts": 0.0, "drift": [], "drift_ts": 0.0}
+    )
 _drift_reported: tuple = ()
 _SNAPSHOT_TTL = 120.0
 
@@ -445,8 +462,9 @@ def _refresh_snapshots(force: bool = False) -> None:
     """
     global _git_snapshot, _git_snapshot_ts, _drift_snapshot, _drift_snapshot_ts
 
+    entry = _snapshot_entry()
     now = time.monotonic()
-    if not force and (now - _git_snapshot_ts) < _SNAPSHOT_TTL:
+    if not force and (now - entry["git_ts"]) < _SNAPSHOT_TTL:
         return
     try:
         plan = _hook_active_plan()
@@ -463,12 +481,16 @@ def _refresh_snapshots(force: bool = False) -> None:
                 snapshot[repo] = status
         _git_snapshot = snapshot
         _git_snapshot_ts = now
+        entry["git"] = snapshot
+        entry["git_ts"] = now
 
         try:
             _drift_snapshot = plan_core.check_drift() or []
         except Exception:
             _drift_snapshot = []
         _drift_snapshot_ts = now
+        entry["drift"] = _drift_snapshot
+        entry["drift_ts"] = now
     except Exception:
         logger.debug("_refresh_snapshots failed (non-blocking)", exc_info=True)
 
@@ -477,9 +499,11 @@ def _build_git_banner() -> list[str]:
     """Git-Status aus dem Snapshot — kein subprocess im Renderpfad."""
     lines = []
     try:
-        if not _git_snapshot:
+        entry = _snapshots.get(_snap_key())
+        snapshot = entry["git"] if entry is not None else _git_snapshot
+        if not snapshot:
             return lines
-        for repo, status in list(_git_snapshot.items())[:3]:
+        for repo, status in list(snapshot.items())[:3]:
             repo_name = repo.rstrip("/").split("/")[-1]
             parts = [f"{repo_name}", f"🌿{status.get('branch', '?')}"]
             if status.get("dirty"):
@@ -504,7 +528,8 @@ def _build_drift_banner() -> list[str]:
     global _drift_reported
     lines = []
     try:
-        drift = list(_drift_snapshot)
+        entry = _snapshots.get(_snap_key())
+        drift = list(entry["drift"] if entry is not None else _drift_snapshot)
         drift_warnings = plan_core.get_drift_warnings()
 
         signature = (tuple(drift), tuple(drift_warnings))
@@ -985,9 +1010,11 @@ def _try_session_recovery(kwargs: dict) -> None:
     der mehrere Sessions bedient, den Plan von Session A in Session B anzeigen
     (STATE ist prozessglobal) und zusaetzlich fremde Task-Dateien locken.
     """
-    if not kwargs.get("is_first_turn"):
-        return
-
+    # Nicht mehr an ``is_first_turn`` gebunden: nach einem Neustart mit geladener
+    # History ist der erste Hook-Aufruf nie "first turn", die Recovery lief dann
+    # nie und der Banner blieb dauerhaft stumm (Bughunt R14, P2). Die
+    # Einmaligkeit pro Session sichern ``_recovered_sessions`` und der
+    # STATE-Check unten; das Set wird erst in on_session_finalize geleert.
     session_id = str(kwargs.get("session_id") or "")
     if not session_id or session_id in _recovered_sessions:
         return
@@ -1434,14 +1461,15 @@ def on_post_tool_call(**kwargs: Any) -> None:
 
 
 def on_session_end(**kwargs: Any) -> None:
-    """Per-Turn-Aufraeumen — absichtlich folgenlos fuer Plaene und Locks."""
-    session_id = str(kwargs.get("session_id") or "")
-    if not session_id:
-        return
-    _recovered_sessions.discard(session_id)
-    # Nudge-State nicht unbegrenzt wachsen lassen (langlebige Gateways).
-    _nudge_turns.pop(session_id, None)
-    _NUDGE_SESSIONS.discard(session_id)
+    """Per-Turn-Aufraeumen — absichtlich folgenlos fuer Plaene und Locks.
+
+    Hier darf KEIN per-Session-Zustand geloescht werden: der Hook feuert am Ende
+    jedes Turns, nicht am Sitzungsrand. ``_nudge_turns`` wurde so jeden Turn
+    geleert, der "Kein aktiver Plan"-Nudge feuerte nie (Bughunt R14, P2);
+    ``_recovered_sessions`` liess die Banner-Recovery jeden Turn neu laufen.
+    Das echte Aufraeumen macht ``on_session_finalize``.
+    """
+    return
 
 
 def on_session_finalize(**kwargs: Any) -> None:
@@ -1457,6 +1485,14 @@ def on_session_finalize(**kwargs: Any) -> None:
             _recovered_sessions.discard(session_id)
             _nudge_turns.pop(session_id, None)
             _NUDGE_SESSIONS.discard(session_id)
+            # Session-Slot freigeben — ohne das wuchs STATE._slots monoton
+            # (Bughunt R14, P3: 120 Sessions ≈ 0,5 MB, nie zurueck).
+            try:
+                from .tools.state import STATE as _STATE
+
+                _STATE.drop_scope(session_id)
+            except Exception:
+                logger.debug("on_session_finalize: slot drop failed", exc_info=True)
         # 1. Persist current plan state
         plan = _hook_active_plan()
         if plan:

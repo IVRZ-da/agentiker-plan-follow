@@ -300,11 +300,16 @@ def _git_commit_if_active(plan: dict) -> None:
         if not diff.stdout.strip():
             return  # No changes — silent skip
 
-        # Commit
-        subprocess.run(
-            ["git", "commit", "-m", msg],
+        # Commit — mit expliziter Identitaet: ohne globale git-Config (Server,
+        # CI, frisches Test-Root) schlug er fehl und der Plan blieb
+        # unversioniert, ohne dass es jemand merkte (Bughunt R14).
+        commit = subprocess.run(
+            ["git", "-c", "user.name=plan-follow", "-c", "user.email=plan-follow@localhost",
+             "commit", "-m", msg],
             cwd=resolve_plans_dir(), capture_output=True, text=True, timeout=30,
         )
+        if commit.returncode != 0:
+            logger.debug("Auto Git-commit skipped: %s", (commit.stderr or "").strip()[:200])
     except Exception:
         logger.debug("Auto Git-commit failed (best-effort)")
         pass  # Silent skip — Git-Fehler blockieren nicht

@@ -427,6 +427,13 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
       Lint-/Format-Tools den Binary-Pfad aufrufen (`/home/jo/.local/bin/ruff check .`),
       nie `-m` — gilt genauso für `black`, `eslint`, `prettier`. Die Modul-Form nur nehmen,
       wenn du sie in genau diesem Interpreter einmal erfolgreich geprüft hast.
+    - **Laufzeit: der Verify muss ins Zeitfenster passen, nicht nur grün sein.** Eine Suite,
+      die im Terminal 150 s braucht, endet im `auto_verify` mit `exit_code: None` (kein
+      stdout, keine Meldung) — das sieht wie ein kaputter Verify aus, ist aber ein Abbruch
+      nach Zeit. In den Task-`verify` gehört der schnelle, aussagekräftige Ausschnitt (die
+      berührten Testdateien plus `version_check`), die Gesamtsuite bleibt beim
+      Pre-Commit-Hook, der sie beim Release ohnehin fährt. Kommt `exit_code: None` ohne
+      Ausgabe zurück, den Befehl im Terminal timen und kürzen — nicht am Test zweifeln.
     - **Verify gegen die echte Ausgabestruktur schreiben, nicht gegen die erwartete.** Ein
       JSON-Verify auf Keys, die das Skript anders benennt (`fts5_only` vs. `kcases.k4`),
       scheitert erst beim Abschließen. Nach dem ersten Lauf die Ausgabe ansehen und den
@@ -582,6 +589,12 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
    getrennte Gates; nur beide gruen lassen den Task durch.
 6. `plan_complete(task_id)` → Review-Gate gibt frei
 7. Bei Fail: Issues fixen → erneut reviewen
+8. **Ein fehlgeschlagener `auto_verify` verwirft das gespeicherte Review**
+   (`review_invalidated: true`), auch wenn der Fehler im Verify-Befehl lag und nicht im
+   Code. Nach dem Korrigieren des Verify (`plan_update` mit dem neuen `verify`) muss das
+   Review **erneut** per `plan_review_save_result` gesetzt werden — sonst blockiert
+   `plan_complete` mit `Review verweigert`, obwohl der Code unverändert richtig ist. Die
+   `summary` nennt dann, warum neu gespeichert wurde (Verify gekürzt, Suite extern belegt).
 
 **Zwei Gates scheitern an der Umgebung, nicht am Code — beide haben einen legalen Ausweg,
 der den Review trotzdem stattfinden lässt:**

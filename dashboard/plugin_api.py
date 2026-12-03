@@ -49,7 +49,7 @@ def _load_plans() -> list[dict]:
             })
         except (json.JSONDecodeError, OSError):
             continue
-    return plans[:50]
+    return plans
 
 
 @router.get("/plans")

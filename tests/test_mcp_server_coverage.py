@@ -273,7 +273,7 @@ class TestMCPHandlerDoPOST:
         assert response["error"]["code"] == -32700
 
     def test_do_POST_exception_in_tool(self, mcp_handler_class):
-        """do_POST antwortet mit HTTP 500 und -32603, wenn ein Tool wirft."""
+        """Ein werfendes Tool liefert eine JSON-RPC-Fehlerantwort (HTTP 200), der Handler lebt."""
         with patch.object(mcp, "list_plans", side_effect=RuntimeError("boom")):
             body = json.dumps({
                 "method": "tools/call", "id": 7,
@@ -283,7 +283,9 @@ class TestMCPHandlerDoPOST:
 
             handler.do_POST()
 
-        handler.send_response.assert_called_once_with(500)
+        # Seit R14 faengt handle_request selbst: MCP-konform kein HTTP 500,
+        # sondern ein JSON-RPC-Fehler (sonst stirbt der stdio-Server).
+        handler.send_response.assert_called_once_with(200)
         response = json.loads(handler.wfile.getvalue())
         assert response["error"]["code"] == -32603
 

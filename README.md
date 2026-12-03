@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.50-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1895%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.51-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.50
+**Version:** 0.5.51
 
-**Tests:** 1895 tests
+**Tests:** 1924 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.51] — 2026-12-03
+
+### Bug-Hunt Runde 14 auf `plan_follow` — 26 Befunde (3× P1, 19× P2, 4× P3)
+
+Alle 26 Befunde im Frischprozess reproduziert (Skripte: `~/.hermes/cache/scratch/r14/`),
+nach dem Fix gegen dieselben Repros erneut geprüft. Deferred-Lauf mit drei parallelen
+Tiefenanalysen (State/Session, IO/Concurrency, Randmodule); die Vorrunden-Reste aus R13
+wurden vorher als geschlossen verifiziert.
+
+**P1 — Review-Gate: `status="skipped"` wurde als `passed=True` gespeichert.**
+`validate_review_result({"status": "skipped"})` setzte `passed = not has_errors` und
+normalisierte danach auf `status="passed"`. Die Tool-Ausgabe sagte „skipped", die
+Plan-Datei „passed", und `plan_complete` öffnete das Gate ohne Review. `skipped`
+gewinnt jetzt immer (`passed=False`).
+
+**P1 — MCP-stdio-Server starb bei einem falschen Tool-Argument.**
+`_TOOL_HANDLERS` sind `lambda a: fn(**a)`; ein unbekannter Parameter warf `TypeError`,
+der aus `run_stdio` entkam (nur der HTTP-Zweig fing Exception). Der Prozess endete mit
+Exit 1, der Client bekam keinen JSON-RPC-Fehler. Jetzt: `-32602` bei ungültigen
+Argumenten, `-32603` bei Handler-Fehlern, plus generisches `except` in `run_stdio`.
+
 ## [0.5.50] — 2026-12-03
 
 ### Nacharbeiten zu Runde 13: R13-33 und Per-Modul-Coverage
@@ -234,27 +255,6 @@ geführt.
   machten read-modify-write ohne die Lock, die der eigene Kommentar ab Z. 126 für alle
   mutierenden Funktionen verlangt. Messung mit 24 Prozessen: 22/24 Sessions und 22/24
   Notifications verloren — und `index_owner()` verliert damit den Besitzer, was den
-
-## [0.5.48] — 2026-12-02
-
-### Auto-Verify nennt die Umgebung als Ursache
-
-Scheitert ein verify-Befehl, weil der Interpreter kein pytest hat oder der Befehl
-im PATH des Gateway-Prozesses fehlt, trug das Ergebnis bisher nur `exit_code` und
-`stderr` — gesucht wurde der Fehler dann im Code, obwohl die Umgebung schuld war.
-`auto_verify_task` liefert jetzt ein `hint`-Feld:
-
-- `No module named pytest` → Interpreter absolut setzen
-  (`/usr/bin/python3 -m pytest …`), nicht bloss `python3`.
-- Shell-eigenes „Kommando nicht gefunden" → absoluter Pfad oder ein Script unter
-  `~/.hermes/scripts/`.
-
-Ein fehlendes Eingabefile (`cat: daten.csv: No such file or directory`) erzeugt
-bewusst **keinen** PATH-Hinweis. Die erste Fassung prüfte auf `No such file` und
-meldete damit bei jedem fehlenden File einen falschen PATH-Fehler; der Hinweis
-greift jetzt nur bei einer Shell-Meldung in der ersten Zeile (deutsch und
-englisch).
-
 
 <!-- END README_AUTO -->
 

@@ -221,8 +221,12 @@ def validate_review_result(result: dict) -> dict[str, Any]:
         passed = not has_errors
     if has_errors:
         passed = False
-    if raw_status == "skipped" and not passed:
+    # Ein Review, das nie stattfand (``skipped``), darf niemals als bestanden
+    # gelten — sonst oeffnet plan_complete das Gate ohne Review (Bughunt R14,
+    # P1: {"status": "skipped"} wurde zu passed=True/status="passed").
+    if raw_status == "skipped":
         status = "skipped"
+        passed = False
     elif raw_status == "pending":
         status = "pending"  # Review laeuft noch — kein Urteil
         passed = False

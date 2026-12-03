@@ -61,6 +61,15 @@ class PlanState:
         if key and all(v is None for v in slot.values()):
             self._slots.pop(key, None)
 
+    def drop_scope(self, key: str) -> None:
+        """Slot einer beendeten Session freigeben (Bughunt R14, P3).
+
+        ``on_session_finalize`` rief das nie: jeder Session-Besuch blieb als
+        eigener Slot im Prozess (120 Sessions ≈ 0,5 MB, monoton wachsend).
+        """
+        if key:
+            self._slots.pop(key, None)
+
     # ─── Properties (Aufrufstellen bleiben unveraendert) ───────────────────────
     @property
     def active_plan(self) -> Optional[dict]:

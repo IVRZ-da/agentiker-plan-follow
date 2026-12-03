@@ -312,7 +312,34 @@ def handle_request(request: dict) -> dict:
                 "id": req_id,
                 "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
             }
-        text = handler(tool_args)
+        if not isinstance(tool_args, dict):
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {
+                    "code": -32602,
+                    "message": f"Invalid arguments for {tool_name}: object expected",
+                },
+            }
+        # Die Handler sind ``lambda a: fn(**a)`` — ein unbekanntes oder falsch
+        # typisiertes Argument wuerde als TypeError entweichen und den
+        # stdio-Server toeten (Bughunt R14, P1). Der HTTP-Zweig fing das schon
+        # ab, der stdio-Zweig nicht: pro Aufruf eine JSON-RPC-Fehlerantwort.
+        try:
+            text = handler(tool_args)
+        except TypeError as e:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": f"Invalid arguments for {tool_name}: {e}"},
+            }
+        except Exception as e:  # noqa: BLE001 — Fehler gehoert in die Antwort, nicht in den Prozess
+            logger.exception("plan-mcp: tool %s failed", tool_name)
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32603, "message": f"{tool_name} failed: {e}"},
+            }
         result = {"content": [{"type": "text", "text": text}]}
     elif method in ("notifications/initialized", "initialized", "ping"):
         result = {}
@@ -344,10 +371,24 @@ def run_stdio():
             sys.stdout.flush()
         except json.JSONDecodeError:
             continue
+        except UnicodeDecodeError:
+            continue
         except EOFError:
             break
         except KeyboardInterrupt:
             break
+        except Exception as e:  # noqa: BLE001 — ein Aufruf darf den Server nie beenden
+            logger.exception("plan-mcp: request failed")
+            try:
+                sys.stdout.write(json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32603, "message": f"Internal error: {e}"},
+                }) + "\n")
+                sys.stdout.flush()
+            except Exception:
+                pass
+            continue
 
     logger.info("plan-mcp: Server stopped.")
 

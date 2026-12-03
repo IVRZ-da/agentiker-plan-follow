@@ -154,7 +154,7 @@ def _get_next_phases(roadmap: dict) -> list[dict]:
         if not deps:
             ready.append(p)
         elif all(
-            _get_phase(roadmap, d).get("status") == "completed" for d in deps
+            (_get_phase(roadmap, d) or {}).get("status") == "completed" for d in deps
         ):
             ready.append(p)
     return ready
@@ -294,7 +294,12 @@ def plan_roadmap_handler(args: dict, **kwargs: Any) -> str:
         name = args.get("name", "")
         goal = args.get("goal", "")
         phases = args.get("phases", [])
-        if not name or not phases:
+        if isinstance(phases, str):
+            try:
+                phases = json.loads(phases)
+            except json.JSONDecodeError:
+                return "Fehler: phases ist kein gueltiges JSON-Array."
+        if not name or not isinstance(phases, list) or not phases:
             return "Bitte name= und phases= (Liste) angeben."
         data = {
             "name": name,
@@ -310,23 +315,32 @@ def plan_roadmap_handler(args: dict, **kwargs: Any) -> str:
             return f"Roadmap '{name}' erstellt mit {len(phases)} Phasen."
         return f"Konnte Roadmap '{name}' nicht speichern."
 
-    # Remaining commands need an active roadmap
-    # Note: for edit-phase, "name" is a phase property, not a roadmap selector
-    if cmd not in ("edit-phase",):
-        roadmap_name = args.get("name", "")
-        if roadmap_name:
-            if not set_active_roadmap(roadmap_name):
-                avail = [r["name"] for r in _list_roadmaps()]
-                return f"Roadmap '{roadmap_name}' nicht gefunden. Verfuegbar: {avail}"
-        elif _active_roadmap_name is None:
-            roadmaps = _list_roadmaps()
-            if not roadmaps:
-                return (
-                    "Keine Roadmaps verfuegbar. Lege eine unter ~/.hermes/roadmaps/ an "
-                    "oder nenne eine Roadmap mit name=<name>."
-                )
-            if not set_active_roadmap(roadmaps[0]["name"]):
-                return f"Konnte Roadmap '{roadmaps[0]['name']}' nicht laden"
+    # Remaining commands need an active roadmap.
+    # ``name`` ist bei edit-phase/add-phase eine PHASEN-Eigenschaft; die Roadmap
+    # waehlt dort ``roadmap=`` (Bughunt R14, P2: ohne Selektor wurde die Phase
+    # der aktiven Roadmap A umbenannt, obwohl B gemeint war).
+    roadmap_selector = args.get("roadmap") or (
+        "" if cmd in ("edit-phase", "add-phase", "remove-phase") else args.get("name", "")
+    )
+    if roadmap_selector:
+        if not set_active_roadmap(roadmap_selector):
+            avail = [r["name"] for r in _list_roadmaps()]
+            return f"Roadmap '{roadmap_selector}' nicht gefunden. Verfuegbar: {avail}"
+    elif cmd not in ("edit-phase", "add-phase", "remove-phase") and _active_roadmap_name is None:
+        roadmaps = _list_roadmaps()
+        if not roadmaps:
+            return (
+                "Keine Roadmaps verfuegbar. Lege eine unter ~/.hermes/roadmaps/ an "
+                "oder nenne eine Roadmap mit name=<name>."
+            )
+        if not set_active_roadmap(roadmaps[0]["name"]):
+            return f"Konnte Roadmap '{roadmaps[0]['name']}' nicht laden"
+    elif _active_roadmap_name is None:
+        avail = [r["name"] for r in _list_roadmaps()]
+        return (
+            "Keine aktive Roadmap. Waehle eine mit roadmap=<name> "
+            f"(verfuegbar: {avail})."
+        )
 
     rname, rdata = _active_roadmap_name, _active_roadmap
     if rdata is None:
@@ -409,10 +423,23 @@ def plan_roadmap_handler(args: dict, **kwargs: Any) -> str:
 
     elif cmd == "add-phase":
         phase_data = args.get("phase_data")
-        if not phase_data:
-            return "Bitte phase_data= (dict) angeben."
-        phases = rdata.setdefault("phases", [])
+        if isinstance(phase_data, str):
+            try:
+                phase_data = json.loads(phase_data)
+            except json.JSONDecodeError:
+                return "Fehler: phase_data ist kein gueltiges JSON-Objekt."
+        if not isinstance(phase_data, dict) or not phase_data:
+            return "Bitte phase_data= (Objekt mit id/name) angeben."
+        phases = list(rdata.get("phases", []))
         phases.append(phase_data)
+        # Vor dem Schreiben validieren: ungeprueft landete ein JSON-String in der
+        # YAML, das .get() danach warf AttributeError und die Roadmap war
+        # dauerhaft defekt (Bughunt R14, P2).
+        candidate = {**rdata, "phases": phases}
+        errors = _validate_roadmap(candidate)
+        if errors:
+            return "Fehler:\n" + "\n".join(f"  - {e}" for e in errors)
+        rdata["phases"] = phases
         _save_roadmap(rname or "", rdata)
         return f"Phase '{phase_data.get('id', '?')}' hinzugefügt ({len(phases)} Phasen)."
 

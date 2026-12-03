@@ -556,7 +556,9 @@ class TestGitCommitIfActive:
 
                 assert mock_run.call_count == 3
                 commit_call = mock_run.call_args_list[2]
-                assert commit_call[0][0][:2] == ["git", "commit"]
+                assert commit_call[0][0][0] == "git"
+                # Seit R14 mit expliziter Identitaet (-c user.name/-c user.email)
+                assert "commit" in commit_call[0][0]
 
     @patch("plan_follow.tools.coordination.logger")
     def test_exception_during_git_logs_debug(self, mock_logger):

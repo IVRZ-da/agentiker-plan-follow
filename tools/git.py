@@ -98,19 +98,40 @@ def plan_git_init_tool(args: dict, **kwargs) -> str:
             gitignore.write_text("*.tmp\n.session-logs/\n", encoding="utf-8")
 
         # git add + initial commit
-        subprocess.run(
+        add = subprocess.run(
             ["git", "add", "--", "."],
             cwd=plan_core.PLANS_DIR, capture_output=True, text=True, timeout=10,
         )
-        subprocess.run(
-            ["git", "commit", "-m", commit_msg],
+        if add.returncode != 0:
+            return fmt_err(f"git add failed: {(add.stderr or add.stdout)[:200]}")
+        commit = subprocess.run(
+            # Identitaet explizit: ohne globale git-Config (Server, CI, Tests)
+            # scheiterte der Commit und der Plan blieb unversioniert.
+            ["git", "-c", "user.name=plan-follow", "-c", "user.email=plan-follow@localhost",
+             "commit", "-m", commit_msg],
             cwd=plan_core.PLANS_DIR, capture_output=True, text=True, timeout=30,
         )
+        # Ein fehlgeschlagener Commit darf nicht als "1 initial commit" gemeldet
+        # werden (Bughunt R14, P2). Maßgeblich ist, ob HEAD existiert — "nothing
+        # to commit" ist bei vorhandener History kein Fehler.
+        head = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=plan_core.PLANS_DIR, capture_output=True, text=True, timeout=10,
+        )
+        if head.returncode != 0:
+            return fmt_err(
+                f"git commit failed (kein HEAD): {(commit.stderr or commit.stdout)[:300]}"
+            )
+        count = subprocess.run(
+            ["git", "rev-list", "--count", "HEAD"],
+            cwd=plan_core.PLANS_DIR, capture_output=True, text=True, timeout=10,
+        )
+        commits = count.stdout.strip() if count.returncode == 0 else "1"
 
         return fmt_ok({
             "status": "initialized",
             "path": str(plan_core.PLANS_DIR),
-            "commits": "1 initial commit with all existing plans",
+            "commits": f"{commits} commit(s) with all existing plans",
             "message": "Git-Versionierung aktiviert. Pläne werden jetzt automatisch versioniert.",
         })
     except Exception as e:
@@ -138,7 +159,20 @@ def plan_git_push_tool(args: dict, **kwargs) -> str:
     branch = args.get("branch", None)
 
     result = plan_core.auto_push(repos, remote, branch)
-    return fmt_ok(result)
+    rows = (result or {}).get("results")
+    if not isinstance(rows, list):
+        # Alte/andere Rueckgabeform ({"pushed": True, ...}) unveraendert
+        # durchreichen — nur ein explizites False wird zum Fehler-Panel.
+        if isinstance(result, dict) and result.get("pushed") is False:
+            return fmt_ok({**result, "status": "error"})
+        return fmt_ok(result if isinstance(result, dict) else {"status": "ok"})
+    bad = [r for r in rows if isinstance(r, dict)
+           and r.get("status") in ("failed", "error", "cancelled")]
+    if bad:
+        # fmt_ok rendert status=error/partial selbst als Fehler-Panel (R14).
+        return fmt_ok({"status": "error" if len(bad) == len(rows) else "partial",
+                       "results": rows})
+    return fmt_ok({"status": "ok", "results": rows})
 
 
 def plan_git_status_tool(args: dict, **kwargs) -> str:
@@ -193,6 +227,11 @@ def plan_git_sync_tool(args: dict, **kwargs) -> str:
     for repo in repos:
         results.append(plan_core.git_sync(repo, task_id, files, remote, branch, push))
 
+    bad = [r for r in results if isinstance(r, dict)
+           and r.get("status") in ("failed", "error", "cancelled", "blocked")]
+    if bad:
+        return fmt_ok({"status": "error" if len(bad) == len(results) else "partial",
+                       "results": results})
     return fmt_ok({"status": "ok", "results": results})
 
 

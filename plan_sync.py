@@ -420,7 +420,26 @@ def plan_sync_tool(args: dict, **kwargs) -> str:
         result = import_from_markdown(markdown)
         if not result:
             return fmt_err("Could not parse plan from markdown")
-        return fmt_ok({"status": "parsed", "plan_id": result.get("plan_id"),
-                       "goal": result.get("goal"), "task_count": len(result.get("tasks", {}))})
+        result.setdefault("plan_version", "1")
+        # Bis 0.5.50 meldete der Handler "parsed" mit plan_id, ohne irgendetwas
+        # zu schreiben — der Import war ein stiller No-Op (Bughunt R14, P2).
+        # Kollision nicht ueberschreiben, sondern nicht-destruktiv importieren.
+        base_id = str(result["plan_id"])
+        plan_id = base_id
+        n = 2
+        while (plan_core.PLANS_DIR / f"{plan_id}.json").exists():
+            plan_id = f"{base_id}-{n}"
+            n += 1
+        result["plan_id"] = plan_id
+        target = plan_core.PLANS_DIR / f"{plan_id}.json"
+        try:
+            plan_core._save_plan(result)
+        except Exception as e:  # noqa: BLE001 — Fehler gehoert in die Ausgabe
+            return fmt_err(f"Plan konnte nicht gespeichert werden: {e}")
+        if not target.exists():
+            return fmt_err(f"Plan-Datei {target} fehlt nach dem Speichern")
+        return fmt_ok({"status": "imported", "plan_id": result.get("plan_id"),
+                       "goal": result.get("goal"), "task_count": len(result.get("tasks", {})),
+                       "path": str(target)})
 
     return fmt_err(f"Unknown action '{action}'")

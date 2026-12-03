@@ -187,6 +187,30 @@ def _capture(renderable) -> str:
 # Standard-Responses: fmt_ok / fmt_err
 # ═══════════════════════════════════════════════════════════════════
 
+_FAILURE_STATUS = {"error", "failed", "failure", "aborted", "cancelled", "blocked", "partial"}
+
+
+def _payload_failed(data: dict) -> bool:
+    """True, wenn der Payload einen Fehlschlag beschreibt.
+
+    Bis 0.5.50 rendert ``fmt_ok({"status": "error"})`` ein gruenes
+    "✅ Success"-Panel — die Tool-Ausgabe widersprach dem Inhalt (Bughunt R14).
+    """
+    if not isinstance(data, dict):
+        return False
+    if str(data.get("status") or "").strip().lower() in _FAILURE_STATUS:
+        return True
+    if data.get("success") is False or data.get("ok") is False:
+        return True
+    for key in ("failed", "failed_count", "errors"):
+        val = data.get(key)
+        if isinstance(val, int) and val > 0:
+            return True
+        if isinstance(val, (list, tuple)) and len(val) > 0:
+            return True
+    return False
+
+
 def fmt_ok(data: dict, title: str = "✅ Success") -> str:
     """Format success response as green ROUNDED Panel.
 
@@ -197,6 +221,13 @@ def fmt_ok(data: dict, title: str = "✅ Success") -> str:
     Returns:
         ANSI-formatted String für Terminal-Ausgabe
     """
+    if title == "✅ Success" and _payload_failed(data):
+        return _capture(Panel(
+            _dict_to_table(data, title=""),
+            title="⚠️ Fehlgeschlagen",
+            border_style=STYLE_ERROR,
+            box=rich_box.ROUNDED,
+        ))
     return _capture(Panel(
         _dict_to_table(data, title=""),
         title=title,
