@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.54] — 2026-12-03
+
+### Host-Isolation — Fehlschlag sichtbar machen
+
+- **Eager-Markierung im Plugin-Host übersprungen.** `plugins.isolation: host` lädt
+  Plugin-Code in einem eigenen Prozess mit einer eigenen Kopie der Core-Module; der
+  Append an `toolsets._HERMES_CORE_TOOLS` erreicht Hermes dort nie. Bisher blieb das
+  still: die Hot-Path-Tools (`plan_create`, `plan_current`, `plan_complete`) wurden
+  deferred, ohne dass jemand es merkte. Jetzt erkennt `_mark_tools_eager()` den
+  Host-Prozess (`HERMES_PLUGIN_HOST_PROCESS=1`), überspringt den Patch und loggt eine
+  Warnung mit den betroffenen Tools. In-process unverändert.
+
 ## [0.5.53] — 2026-12-03
 
 ### Hygiene — Manifest, Dependencies, Doku

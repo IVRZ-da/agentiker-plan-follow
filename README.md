@@ -84,9 +84,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.53-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.54-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.53
+**Version:** 0.5.54
 
 **Tests:** 1924 tests
 
@@ -193,6 +193,18 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.54] — 2026-12-03
+
+### Host-Isolation — Fehlschlag sichtbar machen
+
+- **Eager-Markierung im Plugin-Host übersprungen.** `plugins.isolation: host` lädt
+  Plugin-Code in einem eigenen Prozess mit einer eigenen Kopie der Core-Module; der
+  Append an `toolsets._HERMES_CORE_TOOLS` erreicht Hermes dort nie. Bisher blieb das
+  still: die Hot-Path-Tools (`plan_create`, `plan_current`, `plan_complete`) wurden
+  deferred, ohne dass jemand es merkte. Jetzt erkennt `_mark_tools_eager()` den
+  Host-Prozess (`HERMES_PLUGIN_HOST_PROCESS=1`), überspringt den Patch und loggt eine
+  Warnung mit den betroffenen Tools. In-process unverändert.
+
 ## [0.5.53] — 2026-12-03
 
 ### Hygiene — Manifest, Dependencies, Doku
@@ -227,22 +239,6 @@ legte pro Versuch einen neuen Env-Baum an.
 - `requires = ["setuptools>=69", "wheel"]`.
 - Verifiziert mit `uv build --wheel` und dem echten PM-Pfad (Member-Snapshot
   `plugin-sources/plan_follow-2c1dc191bbd636df`).
-
-## [0.5.51] — 2026-12-03
-
-### Bug-Hunt Runde 14 auf `plan_follow` — 26 Befunde (3× P1, 19× P2, 4× P3)
-
-Alle 26 Befunde im Frischprozess reproduziert (Skripte: `~/.hermes/cache/scratch/r14/`),
-nach dem Fix gegen dieselben Repros erneut geprüft. Deferred-Lauf mit drei parallelen
-Tiefenanalysen (State/Session, IO/Concurrency, Randmodule); die Vorrunden-Reste aus R13
-wurden vorher als geschlossen verifiziert.
-
-**P1 — Review-Gate: `status="skipped"` wurde als `passed=True` gespeichert.**
-`validate_review_result({"status": "skipped"})` setzte `passed = not has_errors` und
-normalisierte danach auf `status="passed"`. Die Tool-Ausgabe sagte „skipped", die
-Plan-Datei „passed", und `plan_complete` öffnete das Gate ohne Review. `skipped`
-gewinnt jetzt immer (`passed=False`).
-
 
 <!-- END README_AUTO -->
 

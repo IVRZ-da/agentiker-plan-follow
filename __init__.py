@@ -108,6 +108,17 @@ def _mark_tools_eager() -> None:
     34 bleiben zuordenbar). Bewusst akzeptiert.
     """
     try:
+        import os
+
+        if os.environ.get("HERMES_PLUGIN_HOST_PROCESS") == "1":
+            # Im Plugin-Host-Prozess laeuft eine eigene Kopie der Core-Module: der Append erreicht
+            # Hermes nie, die Tools bleiben dort deferred. Klar sagen statt still wirkungslos.
+            logger.warning(
+                "plan_follow: die eager-Markierung wirkt im Plugin-Host nicht "
+                "(plugins.isolation: host) — %s sind dort nur ueber die Tool-Bridge erreichbar",
+                ", ".join(EAGER_TOOLS),
+            )
+            return
         import toolsets  # type: ignore[import-not-found]
 
         core = getattr(toolsets, "_HERMES_CORE_TOOLS", None)
