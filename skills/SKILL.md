@@ -440,6 +440,12 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
       wird grün. Ausschließlich `&&` verketten.
     - **Vor dem Abschließen syntaktisch prüfen:** `bash -n -c "<verify>"` über alle Tasks.
       Ein Verify mit Syntaxfehler ist ein garantiert roter Task.
+      **Dasselbe vor `plan_create`.** Der Auto-Peer-Review prueft die Verify-Strings mit
+      `bash -n` und meldet einen Syntaxfehler als `verify_executable` (important) -- er kann
+      ihn aber nicht reparieren, und der Plan wird trotzdem persistiert. Dann liegen Tasks
+      mit unmoeglichem Verify auf Disk und muessen per `plan_update` nachgezogen werden.
+      Mehrzeilige/verschachtelte Kommandos deshalb vorher einmal durch `bash -n -c` schicken
+      oder in ein Skript unter `scripts/` auslagern.
     - **Remote-Vergleich nicht über lokale Refs.** `git rev-parse github/main` schlägt fehl,
       wenn der Ref lokal nie gefetcht wurde, obwohl der Push klappte. Stattdessen
       `test "$(git rev-parse HEAD)" = "$(git ls-remote <remote> refs/heads/main | cut -f1)"`.
@@ -501,6 +507,12 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     auf den echten Ort nachziehen, sonst arbeitest du gegen eine Prüfung, die nie etwas
     prüfen kann. Exit 5 heißt immer „kein Test gesammelt“: entweder falscher Pfad oder
     `-k`-Filter ohne Treffer — beides ein Plan-Fehler, kein Testfehler.
+    **Ein verify, der ein Repo-Skript aufruft, braucht einen Existenzbeleg.**
+    `scripts/version_check.py && …` ist syntaktisch korrekt, wird vom Peer-Review
+    durchgewinkt und faellt erst beim Abschluss auf (`can't open file … [Errno 2]`) —
+    eine ganze Runde fuer einen Tippfehler im Skriptnamen. Vor dem Anlegen `test -f
+    <skript>` laufen lassen; Skriptnamen wandern zwischen Projekten, ein Name, der im
+    Nachbarprojekt existiert, ist kein Beleg fuer dieses.
 17. **Einen erledigten Task sofort abschließen, nicht „später mitsammeln“.** Wer nach
     erledigter Arbeit direkt den nächsten Task beginnt, bekommt beim nächsten
     `plan_complete` die Meldung `Task 'X' is not the current task. Aktuell: <vorheriger>`
