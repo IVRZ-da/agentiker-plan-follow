@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.52] — 2026-12-03
+
+### Build-Fix — Plugin ließ sich nicht installieren (Flat-Layout)
+
+Ohne Paket-Deklaration im `pyproject.toml` scheiterte der Wheel-Build an der
+Flat-Layout-Autoerkennung: `error: Multiple top-level packages discovered in a
+flat-layout: ['data', 'skills', 'dashboard', 'references']`. Der Plugin-Manager
+konnte die Dependencies dadurch nicht installieren (`hermes status` brach mit
+`Call to setuptools.build_meta.get_requires_for_build_editable failed` ab) und
+legte pro Versuch einen neuen Env-Baum an.
+
+- `[tool.setuptools] packages = []` — Hermes lädt das Plugin aus seinem
+  Verzeichnis als Paket `plan_follow`; eine Kopie in `site-packages` würde diese
+  Fassung verschatten und nach Updates veralteten Code ausliefern.
+- `requires = ["setuptools>=69", "wheel"]`.
+- Verifiziert mit `uv build --wheel` und dem echten PM-Pfad (Member-Snapshot
+  `plugin-sources/plan_follow-2c1dc191bbd636df`).
+
 ## [0.5.51] — 2026-12-03
 
 ### Bug-Hunt Runde 14 auf `plan_follow` — 26 Befunde (3× P1, 19× P2, 4× P3)

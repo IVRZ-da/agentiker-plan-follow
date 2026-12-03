@@ -1,10 +1,19 @@
 [build-system]
-requires = ["setuptools>=64.0", "wheel"]
+requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# Kein Code im Wheel: Hermes laedt das Plugin aus seinem Verzeichnis
+# (~/.hermes/plugins/plan_follow) als Paket ``plan_follow``. Eine Kopie in
+# site-packages wuerde diese Fassung verschatten und nach Updates veralteten
+# Code ausliefern. Ohne diese Angabe bricht die Flat-Layout-Erkennung mit
+# "Multiple top-level packages discovered" ab (data, skills, dashboard,
+# references) und der Plugin-Manager kann die Dependencies nicht installieren.
+packages = []
 
 [project]
 name = "agentiker-plan-follow"
-version = "0.5.51"
+version = "0.5.52"
 description = "Plan-Follow Plugin for Hermes Agent — task enforcement, peer review, cross-session coordination"
 requires-python = ">=3.11"
 # rich: Ausgabe-Formatierung (Fallback in _fmt.py, falls nicht vorhanden)
