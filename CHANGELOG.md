@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.53] — 2026-12-03
+
+### Hygiene — Manifest, Dependencies, Doku
+
+- **Dependency-Obergrenzen:** `rich>=13` → `rich>=13,<15`, `PyYAML>=6` → `PyYAML>=6,<7`
+  — in `pyproject.toml` **und** `plugin.yaml` gleichlautend (Doctor-Policy verlangt
+  Obergrenzen; Drift zwischen beiden Quellen ist damit ausgeschlossen).
+- **`repo:` aus `plugin.yaml` entfernt.** Das Feld steht nicht im Manifest-v2-Schema
+  (`_KNOWN_MANIFEST_FIELDS`) und erzeugte bei jedem Boot
+  `unknown manifest field(s) ignored: repo`. Die Repo-URL steht im README.
+- **`registry.deregister("todo")` entfernt.** Das Builtin heißt `todo_list` (Toolset
+  `todo`); ein Tool `todo` existiert nicht mehr. Der Aufruf war ein No-op, loggte aber
+  „built-in 'todo' tool deregistered“ — eine falsche Erfolgsmeldung. Tests
+  (`test_init.py`) prüfen jetzt das Gegenteil (`assert_not_called`), der Companion-Skill
+  beschreibt das Verhalten korrekt.
+- **Companion-Skill-Kopf** auf 0.5.53 gezogen (stand noch auf v0.5.44/1.8.1).
+
 ## [0.5.52] — 2026-12-03
 
 ### Build-Fix — Plugin ließ sich nicht installieren (Flat-Layout)

@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 3 hooks · 13 templates · 1556 tests · 0.5.33
+> 39 tools · 4 hooks · 13 templates · 1924 tests · 0.5.53
 
-[![Version](https://img.shields.io/badge/version-0.5.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1556%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.53-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -84,9 +84,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.51-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.53-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.51
+**Version:** 0.5.53
 
 **Tests:** 1924 tests
 
@@ -193,6 +193,41 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.53] — 2026-12-03
+
+### Hygiene — Manifest, Dependencies, Doku
+
+- **Dependency-Obergrenzen:** `rich>=13` → `rich>=13,<15`, `PyYAML>=6` → `PyYAML>=6,<7`
+  — in `pyproject.toml` **und** `plugin.yaml` gleichlautend (Doctor-Policy verlangt
+  Obergrenzen; Drift zwischen beiden Quellen ist damit ausgeschlossen).
+- **`repo:` aus `plugin.yaml` entfernt.** Das Feld steht nicht im Manifest-v2-Schema
+  (`_KNOWN_MANIFEST_FIELDS`) und erzeugte bei jedem Boot
+  `unknown manifest field(s) ignored: repo`. Die Repo-URL steht im README.
+- **`registry.deregister("todo")` entfernt.** Das Builtin heißt `todo_list` (Toolset
+  `todo`); ein Tool `todo` existiert nicht mehr. Der Aufruf war ein No-op, loggte aber
+  „built-in 'todo' tool deregistered“ — eine falsche Erfolgsmeldung. Tests
+  (`test_init.py`) prüfen jetzt das Gegenteil (`assert_not_called`), der Companion-Skill
+  beschreibt das Verhalten korrekt.
+- **Companion-Skill-Kopf** auf 0.5.53 gezogen (stand noch auf v0.5.44/1.8.1).
+
+## [0.5.52] — 2026-12-03
+
+### Build-Fix — Plugin ließ sich nicht installieren (Flat-Layout)
+
+Ohne Paket-Deklaration im `pyproject.toml` scheiterte der Wheel-Build an der
+Flat-Layout-Autoerkennung: `error: Multiple top-level packages discovered in a
+flat-layout: ['data', 'skills', 'dashboard', 'references']`. Der Plugin-Manager
+konnte die Dependencies dadurch nicht installieren (`hermes status` brach mit
+`Call to setuptools.build_meta.get_requires_for_build_editable failed` ab) und
+legte pro Versuch einen neuen Env-Baum an.
+
+- `[tool.setuptools] packages = []` — Hermes lädt das Plugin aus seinem
+  Verzeichnis als Paket `plan_follow`; eine Kopie in `site-packages` würde diese
+  Fassung verschatten und nach Updates veralteten Code ausliefern.
+- `requires = ["setuptools>=69", "wheel"]`.
+- Verifiziert mit `uv build --wheel` und dem echten PM-Pfad (Member-Snapshot
+  `plugin-sources/plan_follow-2c1dc191bbd636df`).
+
 ## [0.5.51] — 2026-12-03
 
 ### Bug-Hunt Runde 14 auf `plan_follow` — 26 Befunde (3× P1, 19× P2, 4× P3)
@@ -208,53 +243,6 @@ normalisierte danach auf `status="passed"`. Die Tool-Ausgabe sagte „skipped", 
 Plan-Datei „passed", und `plan_complete` öffnete das Gate ohne Review. `skipped`
 gewinnt jetzt immer (`passed=False`).
 
-**P1 — MCP-stdio-Server starb bei einem falschen Tool-Argument.**
-`_TOOL_HANDLERS` sind `lambda a: fn(**a)`; ein unbekannter Parameter warf `TypeError`,
-der aus `run_stdio` entkam (nur der HTTP-Zweig fing Exception). Der Prozess endete mit
-Exit 1, der Client bekam keinen JSON-RPC-Fehler. Jetzt: `-32602` bei ungültigen
-Argumenten, `-32603` bei Handler-Fehlern, plus generisches `except` in `run_stdio`.
-
-## [0.5.50] — 2026-12-03
-
-### Nacharbeiten zu Runde 13: R13-33 und Per-Modul-Coverage
-
-**R13-33 — `dry_run` und `cleanup` widersprachen sich.** Beim Aufräumen des
-Coord-State meldete `plan_coord_cleanup(dry_run=true)` **32 freigebbare Locks**,
-der echte Lauf entfernte **0**. Ursache: der dry_run zählte nur nach Alter, während
-`cleanup_stale_locks` seit 0.5.33 zusätzlich verlangt, dass die Besitzer-Session fehlt
-oder selbst stale ist — und der echte Lauf zuerst die stale Sessions löscht, wodurch
-deren Locks besitzerlos werden. Jetzt berechnen beide Seiten dieselbe Menge:
-`_stale_session_ids()` und `_stale_lock_paths()` werden von Cleanup und dry_run
-gemeinsam genutzt, der dry_run simuliert die Reihenfolge (Sessions prunen, dann Locks).
-Damit stimmt die Vorschau wieder mit dem Ergebnis überein — auch im Grenzfall
-`session_max_age=0`, wo der Cleanup Lock und Session gemeinsam entfernt.
-
-**Per-Modul-Coverage ≥90 %.** Die Gesamtdeckung lag bei 95,98 %, sechs Module aber
-darunter (Fehler- und Randpfade, die kein Fix berührt hatte). Neu abgedeckt:
-
-| Modul | vorher | jetzt |
-|---|---|---|
-
-## [0.5.49] — 2026-12-02
-
-### Bug-Hunt Runde 13: 30 Befunde, alle im Frischprozess reproduziert
-
-Vollständiger Hunt über alle 14 k LOC (Baseline 1805 Tests grün, 96 % Coverage).
-Referenz mit Repro-Pfaden: `references/bughunt-2026-12-02.md`. Ein Subagenten-Befund
-wurde widerlegt (`STATE.active_plan_sig` ist session-scoped) und als False Positive
-geführt.
-
-**P1 — Daten und Pfade**
-
-- **Template-Name war ungeprüft** (`plan_templates.py`): `save_user_template("../../x")`
-  schrieb `*.yaml` außerhalb `TEMPLATES_DIR`, `delete_user_template` löschte dort. Jetzt
-  Whitelist (`A-Z a-z 0-9 . _ -`, kein `..`) plus `resolve()`-Prüfung, Fehler als
-  `status=error`.
-- **`coord_state` ohne `_state_lock`**: `register_session`, `update_session`,
-  `unregister_session`, `send_notification`, `get_notifications`, `clear_notifications`
-  machten read-modify-write ohne die Lock, die der eigene Kommentar ab Z. 126 für alle
-  mutierenden Funktionen verlangt. Messung mit 24 Prozessen: 22/24 Sessions und 22/24
-  Notifications verloren — und `index_owner()` verliert damit den Besitzer, was den
 
 <!-- END README_AUTO -->
 

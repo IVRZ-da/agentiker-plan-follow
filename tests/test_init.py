@@ -150,13 +150,14 @@ class TestRegisterSkill:
 # ─── _inject_steering_hints ───────────────────────────────────────────────────
 
 class TestInjectSteeringHints:
-    def test_deregisters_todo(self):
-        """Built-in 'todo' tool is deregistered."""
+    def test_does_not_deregister_builtin_tools(self):
+        """Kein deregister: das Builtin heisst ``todo_list``, ein Tool ``todo`` gibt es nicht."""
         from plan_follow.__init__ import _inject_steering_hints
         registry = MagicMock()
+        registry.get_entry.return_value = None
         with patch.dict("sys.modules", {"tools.registry": MagicMock(registry=registry)}):
             _inject_steering_hints()
-        registry.deregister.assert_called_once_with("todo")
+        registry.deregister.assert_not_called()
 
     def test_adds_hint_to_plan_create(self):
         """plan_create gets a steering hint appended."""
@@ -183,11 +184,11 @@ class TestInjectSteeringHints:
         """Handles generic exception from registry gracefully."""
         from plan_follow.__init__ import _inject_steering_hints
         registry = MagicMock()
-        registry.deregister.side_effect = RuntimeError("Registry error")
+        registry.get_entry.side_effect = RuntimeError("Registry error")
 
         with patch.dict("sys.modules", {"tools.registry": MagicMock(registry=registry)}):
-            _inject_steering_hints()
-        registry.deregister.assert_called_once_with("todo")
+            _inject_steering_hints()  # darf nicht raisen
+        assert "steering hints failed" in caplog.text
 
     def test_skips_hint_when_already_present(self):
         """Does not add duplicate hint to plan_create description."""

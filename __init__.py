@@ -295,13 +295,12 @@ def _register_skill(ctx: PluginContext) -> None:
 
 def _inject_steering_hints() -> None:
     """Add usage hints to existing tool descriptions (like code_intel does).
-    Also deregisters the built-in `todo` tool since plan_todo replaces it.
+
+    Das Builtin heisst ``todo_list`` (Toolset ``todo``); ein Tool ``todo`` gibt es
+    nicht mehr, ein Deregister waere ein No-op mit irrefuehrender Logzeile.
     """
     try:
         from tools.registry import registry
-
-        registry.deregister("todo")
-        logger.info("plan_follow: built-in 'todo' tool deregistered (replaced by plan_todo)")
 
         hints = [
             ("plan_create", "\n\nAfter creating a plan, call plan_current() to see the first task. Complete tasks in order: plan_complete(task_id) when done, then plan_current() shows the next one."),
@@ -311,9 +310,9 @@ def _inject_steering_hints() -> None:
             if entry and "description" in entry.schema and hint_text not in entry.schema.get("description", ""):
                 entry.schema["description"] = entry.schema.get("description", "") + hint_text
     except ImportError:
-        logger.warning("plan_follow: could not import tools.registry — todo deregistration + hints skipped")
+        logger.warning("plan_follow: could not import tools.registry — steering hints skipped")
     except Exception as e:
-        logger.warning("plan_follow: could not deregister 'todo': %s", e)
+        logger.warning("plan_follow: steering hints failed: %s", e)
 
 
 def register(ctx: PluginContext) -> None:

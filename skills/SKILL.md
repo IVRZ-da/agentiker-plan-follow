@@ -1,15 +1,15 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 39 Tools, 3 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.8.1
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 39 Tools, 4 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+version: 1.9.0
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.8.1
+# Plan-Follow Skill v1.9.0
 
-**Plugin-provided skill (plan_follow plugin, v0.5.44).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.5.53).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
@@ -153,7 +153,8 @@ Bei erledigtem Plan ist der Banner stumm, bis auf zwei Zeilen, genau einmal pro 
 - **TTS Marker:** `[TTS:event=plan_created]` bei create, `[TTS:event=task_completed]` bei complete
 - **Cross-Session Koordination:** Sessions, Locks, Notifications via `coord_state.py` (atomic JSON)
 - **Roadmap-Management:** YAML-basierte Phasen mit Abhängigkeiten und Prioritäten
-- **plan_todo ersetzt built-in todo:** `registry.deregister("todo")` beim Plugin-Start
+- **Kein Eingriff in Builtin-Tools:** das Builtin heisst `todo_list` (Toolset `todo`); ein Tool
+  `todo` gibt es nicht, ein Deregister waere ein No-op. `plan_todo` ergaenzt es nur.
 - **Coverage Enforcement:** `plan_coverage.py` misst pytest-cov Coverage + Mutation Testing (mutmut),
   Schwellwert 90 %. Ohne belegbaren Projektpfad (kein `repo` am Plan, kein `coverage_path` am Task,
   keine existierende Task-Datei) wird **nicht** im CWD gemessen — `plan_auto_review` antwortet
