@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 4 hooks · 13 templates · 1924 tests · 0.5.53
+> 39 tools · 4 hooks · 13 templates · 1924 tests · 0.5.54
 
-[![Version](https://img.shields.io/badge/version-0.5.53-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.54-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 

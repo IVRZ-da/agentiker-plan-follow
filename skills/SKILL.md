@@ -9,7 +9,7 @@ related_skills: [requesting-code-review, code-intel-code-review, plan-peer-revie
 
 # Plan-Follow Skill v1.9.0
 
-**Plugin-provided skill (plan_follow plugin, v0.5.53).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.5.54).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
@@ -322,6 +322,14 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
    Laufreihenfolge neu sortieren, dann `plan_select(plan_id)` + `plan_validate(plan_id)`.
    Task-IDs müssen nicht numerisch fortlaufend sein — `P5G` zwischen `P5` und `P6` ist
    zulässig, die Laufreihenfolge steuert allein `depends_on`.
+   **`plan_update` setzt keinen Status.** Erlaubt sind nur `files`, `verify`, `depends_on`,
+   `name`, `review_profile` und `parallel_groups`; `changes: {"status": "pending"}` wird mit
+   `Additional properties are not allowed ('status' was unexpected)` abgewiesen. Ein
+   versehentlich abgeschicktes `plan_complete` lässt sich deshalb nur in der Plan-JSON
+   zurücknehmen: `tasks` ist ein Dict (Key = Task-ID), dort `status` auf `pending`,
+   `completed_at` entfernen, `current_task` auf die Task-ID setzen. Danach `plan_current()`
+   gegenprüfen — die TTS-Meldung „Aufgabe abgeschlossen“ kommt schon aus dem abgelehnten
+   Aufruf und ist kein Beleg.
 10. **Zwei Sessions, ein Index.** `plans_index.json` ist geteilt: eine parallele Session, die
     `plan_select`/`plan_create` aufruft, verschiebt den aktiven Plan. Dein `plan_complete`
     scheitert dann mit `P3 is not the current task (current: P5)` oder — wenn der fremde
