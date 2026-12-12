@@ -81,6 +81,16 @@ _drift_reported: dict[str, tuple] = {}
 _SNAPSHOT_TTL = 120.0
 
 
+def _drop_session_maps(session_id: str) -> None:
+    """Session-gebundene Prozess-Maps freigeben (Bughunt R15-A10)."""
+    _snapshots.pop(session_id, None)
+    _hook_cache.pop(session_id, None)
+    _epilogue_shown.discard(session_id)
+    for mapping in (_tts_announced_seq, _tts_pending_watermark):
+        for key in [k for k in mapping if session_id in str(k)]:
+            mapping.pop(key, None)
+
+
 def _hook_active_plan():
     """Plan fuer den Renderpfad: disk-frisch, aber OHNE Adoption.
 
@@ -1500,6 +1510,10 @@ def on_session_finalize(**kwargs: Any) -> None:
             _NUDGE_SESSIONS.discard(session_id)
             # Drift-Dedupe je Session sonst monoton (R15-A5)
             _drift_reported.pop(session_id, None)
+            # Session-Maps: bis 0.5.57 blieben Snapshot, TTS-Wasserzeichen,
+            # Epilog-Merker und Hook-Cache pro Session im Prozess haengen
+            # (Bughunt R15-A10).
+            _drop_session_maps(session_id)
             # Session-Slot freigeben — ohne das wuchs STATE._slots monoton
             # (Bughunt R14, P3: 120 Sessions ≈ 0,5 MB, nie zurueck).
             try:

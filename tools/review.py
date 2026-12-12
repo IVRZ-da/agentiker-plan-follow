@@ -195,7 +195,15 @@ def plan_review_save_result_tool(args: dict, **kwargs) -> str:
     - summary (str, optional): Review summary
     """
     task_id = args.get("task_id", "")
-    status = args.get("status", "passed")
+    # Kein Default "passed": ein Aufruf ohne status speicherte bisher einen
+    # bestandenen Review — der Task war damit ohne Pruefung freigegeben
+    # (Bughunt R15-B15).
+    raw_status = args.get("status")
+    if raw_status is None:
+        return fmt_err("status ist Pflicht: 'passed' oder 'failed'.")
+    status = str(raw_status).strip().lower()
+    if status not in ("passed", "failed"):
+        return fmt_err(f"Ungueltiger status {raw_status!r}: erlaubt sind 'passed' und 'failed'.")
     issues = args.get("issues", [])
     summary = args.get("summary", "")
     if not task_id:

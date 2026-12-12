@@ -136,7 +136,10 @@ def _update_phase_status(roadmap: dict, phase_id: str, new_status: str) -> tuple
     if new_status == "completed":
         for p in roadmap.get("phases", []):
             if p.get("status") == "blocked" and all(
-                _get_phase(roadmap, d).get("status") == "completed"
+                # or {}: remove-phase loescht Phasen, ohne depends_on zu
+                # bereinigen — der harte Zugriff warf AttributeError und der
+                # Handler starb (Bughunt R15-C6).
+                (_get_phase(roadmap, d) or {}).get("status") == "completed"
                 for d in p.get("depends_on", [])
             ):
                 p["status"] = "pending"
@@ -407,6 +410,19 @@ def plan_roadmap_handler(args: dict, **kwargs: Any) -> str:
         for key in editable:
             val = args.get(key)
             if val is not None:
+                if key == "status":
+                    # cmd=set validiert Wert UND Dependencies; edit-phase schrieb
+                    # jeden String direkt ins YAML (Bughunt R15-C7).
+                    ok, msg = _update_phase_status(rdata, phase_id, str(val))
+                    if not ok:
+                        return f"❌ {msg}"
+                    changed.append(f"status={val}")
+                    continue
+                if key == "priority" and str(val) not in VALID_PRIORITIES:
+                    return (
+                        f"❌ Ungültige Priorität '{val}'. "
+                        f"Erlaubt: {', '.join(VALID_PRIORITIES)}"
+                    )
                 phase[key] = val
                 changed.append(f"{key}={val}")
 

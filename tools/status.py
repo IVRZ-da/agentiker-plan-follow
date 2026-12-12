@@ -149,13 +149,18 @@ def _format_progress(plan: dict) -> str:
         return f"{done}/{total} " + " \u2192 ".join(group_parts)
 
     # Linear mode: show individual task progress
+    # Status-basiert, nicht positionsbasiert: mit dem Index-Sprung wurden
+    # abgeschlossene Tasks hinter dem Cursor als offen gerendert (Bughunt R15-B11).
     task_ids = list(plan["tasks"].keys())
-    current_idx = task_ids.index(plan.get("current_task")) if plan.get("current_task") in task_ids else -1
+    current = plan.get("current_task")
     parts = []
-    for i, tid in enumerate(task_ids):
-        if i < current_idx:
+    for tid in task_ids:
+        st = plan["tasks"][tid].get("status")
+        if st == "completed":
             parts.append(f"\u2705{tid}")
-        elif i == current_idx:
+        elif st == "aborted":
+            parts.append(f"\u26d4{tid}")
+        elif tid == current or st == "in_progress":
             parts.append(f"\u25b6\ufe0f{tid}")
         else:
             parts.append(f"\u2b1c{tid}")

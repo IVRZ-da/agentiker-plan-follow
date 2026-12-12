@@ -14,6 +14,8 @@ import logging
 import os
 import tempfile
 import threading
+import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,6 +99,11 @@ def _atomic_write(path: Path, data: dict) -> None:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
+                # fsync vor replace: ohne Flush auf Platte liefert ein Crash eine
+                # halbe Datei, die _atomic_read als korrupt quarantaeniert
+                # (Bughunt R15-A6).
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp, str(path))
         except Exception as e:
             logger.warning("atomic_write failed for %s: %s", path, e)
@@ -114,6 +121,11 @@ def _atomic_read(path: Path) -> dict:
 
     Uses shared fcntl flock to prevent reading stale/corrupted data
     while another session is writing.
+
+    Eine korrupte Datei wird in Quarantaene verschoben (``*.corrupt-<ts>``)
+    statt still als ``{}`` gelesen: sonst persistierte der naechste
+    Read-modify-write das leere Dict und der gesamte Koordinations-State
+    (Sessions, Locks, Notifications) war kommentarlos verloren (Bughunt R15-A6).
     """
     if not path.exists():
         return {}
@@ -121,7 +133,20 @@ def _atomic_read(path: Path) -> dict:
     try:
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError:
+            try:
+                quarantine = path.with_name(f"{path.name}.corrupt-{int(time.time())}")
+                os.replace(path, quarantine)
+                logger.error(
+                    "coord_state: %s war korrupt, nach %s verschoben",
+                    path.name, quarantine.name,
+                )
+            except OSError:
+                logger.error(
+                    "coord_state: %s korrupt, Quarantaene fehlgeschlagen", path.name
+                )
+            return {}
+        except OSError:
             return {}
     finally:
         _release_file_lock(lock_fd)
@@ -526,10 +551,10 @@ def send_notification(
     """
     with _state_lock():
         notifs = _atomic_read(NOTIFICATIONS_FILE)
-        # Zaehler pro Empfaenger fuehren: len(notifs) zaehlt Empfaenger, nicht
-        # Nachrichten — bis 0.5.48 kollidierten die IDs dadurch (R13-02).
-        seq = len(notifs.get(to_session, [])) + 1
-        notif_id = f"{from_session}-{seq}"
+        # Fortlaufende Nummern (len+1) kollidieren nach einem Drain, weil
+        # get_notifications die Liste leert: die naechste Nachricht bekam wieder
+        # dieselbe ID (Bughunt R15-A14). Kurze UUID bleibt lesbar.
+        notif_id = f"{from_session}-{uuid.uuid4().hex[:8]}"
         entry = {
             "id": notif_id,
             "from": from_session,

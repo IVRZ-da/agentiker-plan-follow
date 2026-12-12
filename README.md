@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 4 hooks · 13 templates · 1999 tests · 0.5.57
+> 39 tools · 4 hooks · 13 templates · 2024 tests · 0.5.58
 
-[![Version](https://img.shields.io/badge/version-0.5.57-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1999%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.58-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2024%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.57-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1999%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.58-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2024%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.57
+**Version:** 0.5.58
 
-**Tests:** 1999 tests
+**Tests:** 2024 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.58] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 4 — Decompose/Roadmap, Persistenz, Randmodule
+
+Letzter Block der Runde: 6 P2 und 8 P3-Befunde (Sammel-Findings aufgeloest).
+
+**Subtask-Dependencies blockierten die Substructure (R15-C1).**
+`expand` haengte jedem promoteten Subtask den Parent als `depends_on` an — der
+Parent ist danach `in_progress` und damit nie `completed`. Nach dem Abschluss des
+ersten Subtasks war kein weiterer "ready", der Cursor sprang aus der Gruppe heraus,
+alle restlichen Subtasks blieben ewig `pending`. Neu: der erste Subtask erbt die
+Dependencies des Compounds, Folgesubtasks haengen am Vorgaenger; die promoteten
+Subtasks werden direkt hinter den Compound einsortiert, und ein expandierter
+Compound gilt nicht mehr als Kandidat fuer `_advance_linear`.
+
+**`collapse` setzte den Cursor auf den abgeschlossenen Compound (R15-C2)**, und der
+Zaehler meldete nicht-promotete Subtasks als entfernt (R15-C11). Neu: bei
+`completed`/`aborted` sucht `collapse` den naechsten offenen Task (oder laesst
+`current_task` leer) und meldet `len(expanded_ids)`.
+
+
 ## [0.5.57] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 3 — Session-Isolation
@@ -229,25 +250,6 @@ Repo-Pfad faellt mit Warnung auf den Prozess-cwd zurueck.
 danach ueber die Buchstaben und staggte per `git add -- .` den ganzen Worktree.
 `files`/`depends_on` werden jetzt auf Listen normalisiert (`_as_str_list`), andere
 Typen weist `_validate_changes` mit Klartext ab.
-
-
-## [0.5.55] — 2026-12-12
-
-### Bug-Hunt Runde 15, Fixwelle 1 — Gates zu, stille Erfolge weg
-
-Runde 15 (Session `722f9d7a-adb`) fand 49 Einzelbefunde, davon 1× P1, 22× P2. Diese
-Welle schließt alle Gate- und Erfolgsmeldungs-Befunde; Datenintegritaet,
-Session-Isolation und die Randmodule folgen in Wellen 2–4.
-
-**P1 — Review-Gate war fail-open.**
-`validate_review_result` normalisierte Severities nur gegen
-`error|warning|suggestion` und machte aus allem anderen `warning`. `plan_peer_review`
-vergibt aber selbst `critical`/`important`/`cosmetic` — ein kritisches Finding
-(SQL-Injection) erzeugte damit `passed=True`, und `plan_complete` oeffnete das Gate
-ohne Review. Neu: `_SEVERITY_MAP` (critical|blocker|high|important → error,
-cosmetic|low|info|note → suggestion), case-insensitiv, **unbekannte Severity →
-`error` (fail-closed)**. Zusaetzlich wird `issues` als einzelnes dict gewrappt
-statt verworfen, und ein ungueltiger Typ ergibt einen `parse`-Fehler statt `[]`.
 
 
 <!-- END README_AUTO -->

@@ -703,10 +703,22 @@ def git_stash(repo: str, action: str = "push", message: str = "") -> dict:
             cmd = ["git", "stash", "push", "-u"]
             if message:
                 cmd.extend(["-m", message])
+
+            def _stash_count() -> int:
+                listing = subprocess.run(
+                    ["git", "stash", "list"], cwd=repo,
+                    capture_output=True, text=True, timeout=10,
+                )
+                return len([ln for ln in listing.stdout.splitlines() if ln.strip()])
+
+            before = _stash_count()
             out = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=30)
             result["status"] = "ok" if out.returncode == 0 else "failed"
             result["output"] = (out.stdout[:300] + out.stderr[:300])
-            result["stashed"] = "No local changes" not in out.stdout
+            # "No local changes to save" ist lokalisiert (deutsch: "Keine
+            # lokalen Aenderungen") — der Stash-Zaehler ist sprachunabhaengig
+            # (Bughunt R15-B16).
+            result["stashed"] = _stash_count() > before
         elif action == "pop":
             out = subprocess.run(["git", "stash", "pop"], cwd=repo, capture_output=True, text=True, timeout=30)
             result["status"] = "ok" if out.returncode == 0 else "failed"
@@ -917,6 +929,11 @@ def check_drift_report() -> dict:
                 path = path.split(" -> ")[-1]
             path = path.strip('"')
             if path and path not in allowed:
+                # Untracked Verzeichnisse erscheinen als "dir/", erlaubte
+                # Dateien als "dir/file.py" — der Sammel-Eintrag ist kein
+                # Drift, wenn er eine erlaubte Datei enthaelt (Bughunt R15-B18).
+                if path.endswith("/") and any(a.startswith(path) for a in allowed):
+                    continue
                 unplanned.append(path)
 
     if not checked_repos:

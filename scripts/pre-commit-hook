@@ -701,7 +701,6 @@ def run_tests(test_files: list[str]) -> bool:
 
     env = {**os.environ, "PYTHONPATH": os.path.expanduser("~/.hermes/plugins")}
     r = run_cmd(args, timeout=600, cwd=REPO_ROOT, env=env)
-
     if r.returncode == 0:
         summary = [l for l in r.stdout.strip().split("\n") if "passed" in l]
         print(f"  ✅ Tests bestanden ({summary[-1] if summary else 'OK'})")

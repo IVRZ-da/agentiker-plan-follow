@@ -163,6 +163,14 @@ def _apply_write(todos: list) -> list:
             # Verify gelten hier genauso (Bughunt R15-C4).
             if not _complete_with_gates(tid):
                 continue
+        elif new_status == "cancelled":
+            # 'cancelled' ist der LESE-Status fuer 'aborted'; der Rueckschreib-
+            # pfad war ein stiller No-op — der Aufruf meldete Erfolg, der Task
+            # blieb in_progress (Bughunt R15-C5).
+            try:
+                plan_core.update_task(tid, {"status": "aborted"})
+            except Exception as e:
+                logger.warning("plan_todo: cancelled -> aborted fuer '%s' fehlgeschlagen: %s", tid, e)
         elif new_status in ("in_progress", "pending"):
             # Bei in_progress/pending: Versuche update_task (wenn unterstützt)
             try:

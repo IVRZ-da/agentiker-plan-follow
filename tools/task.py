@@ -523,7 +523,14 @@ def _advance_linear(plan: dict) -> None:
     """Find next task in linear mode (first pending with satisfied deps)."""
     next_task = None
     for tid, tdef in plan["tasks"].items():
-        if tdef["status"] != "pending":
+        # in_progress zaehlt wie pending: ein schon laufender (z.B. parallel
+        # aktivierter) Task war sonst unsichtbar und der Plan meldete "kein
+        # Task", obwohl Arbeit offen ist (Bughunt R15-C3).
+        if tdef.get("status") not in ("pending", "in_progress"):
+            continue
+        # Ein expandierter Compound ist ein Container, kein Arbeitsschritt —
+        # seine Subtasks tragen den Fortschritt (Bughunt R15-C1).
+        if tdef.get("subtasks_expanded"):
             continue
         deps = tdef.get("depends_on", [])
         if all(plan["tasks"].get(d, {}).get("status") == "completed" for d in deps):
@@ -580,6 +587,9 @@ def _as_str_list(value) -> list[str] | None:
 
 
 _VALID_GROUP_STATUS = ("pending", "in_progress", "completed", "aborted")
+# Status, die per plan_update/plan_todo gesetzt werden duerfen. 'completed'
+# fehlt bewusst: das laeuft ueber plan_complete mit Review-Gate und Verify.
+_SETTABLE_STATUSES = ("pending", "in_progress", "aborted", "blocked")
 
 
 def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
@@ -595,11 +605,30 @@ def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
             problems.append(
                 f"'{key}' muss Liste oder String sein, ist {type(changes[key]).__name__}"
             )
-    for key in ("verify", "name", "review_profile"):
+    for key in ("verify", "name"):
         if key in changes and not isinstance(changes[key], str):
             problems.append(
                 f"'{key}' muss String sein, ist {type(changes[key]).__name__}"
             )
+    if "review_profile" in changes:
+        rp = changes["review_profile"]
+        if not isinstance(rp, str):
+            problems.append(
+                f"'review_profile' muss String sein, ist {type(rp).__name__}"
+            )
+        else:
+            try:
+                from ..review_profiles import PROFILE_NAMES
+
+                known = set(PROFILE_NAMES or [])
+            except Exception:  # pragma: no cover - Registry nicht verfuegbar
+                known = set()
+            if known and rp not in known:
+                # Ein unbekanntes Profil liess Gate und Review unterschiedlich
+                # antworten ('skipped' vs. blockiert, Bughunt R15-B9).
+                problems.append(
+                    f"unbekanntes review_profile {rp!r} (erlaubt: {', '.join(sorted(known))})"
+                )
     if "depends_on" in changes:
         deps = _as_str_list(changes["depends_on"]) or []
         task_ids = set((plan or {}).get("tasks", {}) or {})
@@ -610,6 +639,13 @@ def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
                     "unbekannte depends_on-IDs: " + ", ".join(missing)
                     + " (dangling dependencies blockieren den Plan)"
                 )
+    if "status" in changes:
+        st = changes["status"]
+        if not isinstance(st, str) or st not in _SETTABLE_STATUSES:
+            problems.append(
+                f"'status' muss einer von {', '.join(_SETTABLE_STATUSES)} sein, "
+                f"ist {st!r} (Abschluss laeuft ueber plan_complete)"
+            )
     if "parallel_groups" in changes:
         groups = changes["parallel_groups"]
         if not isinstance(groups, dict):
@@ -685,6 +721,15 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
             if isinstance(val, str):
                 task[key] = val
                 updated = True
+
+    # Status: bisher gar nicht unterstuetzt — plan_todo(in_progress/pending/
+    # cancelled) war ein stiller No-op (Bughunt R15-C5). 'completed' bleibt dem
+    # Gate-Pfad (plan_complete) vorbehalten.
+    if "status" in changes:
+        val = changes["status"]
+        if isinstance(val, str) and val in _SETTABLE_STATUSES:
+            task["status"] = val
+            updated = True
 
     # Plan-level updates (applied to plan, not task)
     if "parallel_groups" in changes:
@@ -877,7 +922,11 @@ def plan_create_tool(args: dict, **kwargs) -> str:
     template_params = dict(args.get("params", {}) or {})
     parallel_groups = args.get("parallel_groups")
     # p0-Peer-Review-Task voranstellen? (Default: ja — bisheriges Verhalten)
-    template_params.setdefault("p0_review", bool(args.get("p0_review", True)))
+    # bool("false") ist True: ein String-Opt-out wurde bisher still ignoriert
+    # und der p0-Review-Task trotzdem angelegt (Bughunt R15-B13).
+    from ..plan_templates import _as_bool as _as_bool_param
+
+    template_params.setdefault("p0_review", _as_bool_param(args.get("p0_review"), default=True))
 
     normalized_notes: list = []
     tasks_raw = args.get("tasks")

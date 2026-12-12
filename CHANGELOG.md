@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.5.58] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 4 — Decompose/Roadmap, Persistenz, Randmodule
+
+Letzter Block der Runde: 6 P2 und 8 P3-Befunde (Sammel-Findings aufgeloest).
+
+**Subtask-Dependencies blockierten die Substructure (R15-C1).**
+`expand` haengte jedem promoteten Subtask den Parent als `depends_on` an — der
+Parent ist danach `in_progress` und damit nie `completed`. Nach dem Abschluss des
+ersten Subtasks war kein weiterer "ready", der Cursor sprang aus der Gruppe heraus,
+alle restlichen Subtasks blieben ewig `pending`. Neu: der erste Subtask erbt die
+Dependencies des Compounds, Folgesubtasks haengen am Vorgaenger; die promoteten
+Subtasks werden direkt hinter den Compound einsortiert, und ein expandierter
+Compound gilt nicht mehr als Kandidat fuer `_advance_linear`.
+
+**`collapse` setzte den Cursor auf den abgeschlossenen Compound (R15-C2)**, und der
+Zaehler meldete nicht-promotete Subtasks als entfernt (R15-C11). Neu: bei
+`completed`/`aborted` sucht `collapse` den naechsten offenen Task (oder laesst
+`current_task` leer) und meldet `len(expanded_ids)`.
+
+**`expand` eines abgeschlossenen Compounds oeffnete ihn still wieder (R15-C12)** —
+jetzt `status: error` mit Hinweis auf `plan_update(status='pending')`.
+`create_compound_task` vergibt kollisionsfreie IDs statt `ct{len+1}` (R15-C13).
+
+**Auto-Advance uebersah `in_progress`-Tasks (R15-C3).** Ein bereits laufender Task
+(z. B. aus einer Parallel-Gruppe) galt nicht als "naechster"; `next_task` wurde
+`None` bei offener Arbeit. Neu: `pending` und `in_progress` sind gleichrangig.
+
+**`plan_todo` ignorierte `cancelled` still (R15-C5)** und `update_task` kannte gar
+kein `status`-Feld — deshalb waren auch `in_progress`/`pending` No-ops. Neu:
+`_SETTABLE_STATUSES = (pending, in_progress, aborted, blocked)` (Abschluss bleibt
+dem Gate-Pfad vorbehalten), `cancelled` wird auf `aborted` abgebildet, und
+`_validate_changes` weist unbekannte Werte mit Klartext ab.
+
+**Roadmap-Handler starb mit `AttributeError` (R15-C6)**, sobald eine `blocked`-Phase
+auf eine geloeschte Phase zeigte: `_get_phase(...).get(...)` ohne `or {}`. Und
+`edit-phase` schrieb `status`/`priority` unvalidiert ins YAML (R15-C7) — jetzt
+laufen beide durch `_update_phase_status` bzw. `VALID_PRIORITIES`.
+
+**`validation.py` war worktree-blind (R15-C9 / R14-Restfall).** `.git` ist im
+Worktree eine Datei; `isdir` uebersprang die Branch-Konventionspruefung still.
+Jetzt `os.path.exists` wie in `tools/auto._is_git_repo`.
+
+**Persistenz-Robustheit (R15-A6..A9).** Eine korrupte `sessions.json` wurde still
+als `{}` gelesen und beim naechsten Write persistiert (Session-/Lock-/Notification-
+Verlust) — jetzt Quarantaene nach `*.corrupt-<ts>` plus `fsync` vor `os.replace`.
+`plan_write_lock` validiert die `plan_id` **vor** dem Lock-Pfad (kein `*.lock`
+ausserhalb `PLANS_DIR`), und ein alter Lock auf eine lebende, aber nicht-Python-PID
+(PID-Reuse nach Reboot) gilt als Leiche statt jeden Write 5 s zu blockieren.
+`stat()` im Recovery-Sort-Key ist abgesichert (baumelnder Symlink), und
+`_write_json_atomic` legt den Zielordner an.
+
+**Session-Maps, Slot-Leak, Notification-IDs (R15-A10/A11/A14).** `on_session_finalize`
+gibt jetzt `_snapshots`, `_hook_cache`, `_epilogue_shown` und die TTS-Maps frei;
+der State-Getter legt keine leeren Slots mehr an; Notification-IDs sind kurze UUIDs
+statt `len+1` (kollidierte nach einem Drain).
+
+**Validierung/Randmodule (R15-B9..B18).** Unbekanntes `review_profile` wird beim
+Update abgewiesen; `due="heute"` ist nicht mehr ab Mitternacht ueberfaellig (Frist
+gilt bis Tagesende); `plan_review_save_result` verlangt `status` (kein Default
+"passed" mehr); `plan_delete` deregistriert nur die eigene Session; `git_stash`
+zaehlt Stashes statt eines lokalisierten Strings; `p0_review="false"` als String
+schaltet den Peer-Review-Task wirklich ab; die Progress-Zeile rendert nach Status
+statt nach Index; untracked Verzeichnisse (`dir/`) sind kein Drift, wenn sie
+erlaubte Dateien enthalten.
+
+**Bewusst offen (dokumentiert):** R15-B17 (ein Review bleibt nach Scope-Wachstum
+gueltig) braucht eine Designentscheidung zur Review-Signatur und bleibt im
+Hunt-Store offen.
+
+**Tests:** 26 neue in `tests/test_r15_welle4.py` (echte git-Repos/Worktrees,
+PID-Reuse via `sleep`-Kindprozess). Vier Bestandstests auf die neue Semantik
+umgestellt (`test_plan_decompose` Expand/Collapse, `test_validation` Worktree-Check).
+
 ## [0.5.57] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 3 — Session-Isolation

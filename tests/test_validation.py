@@ -203,7 +203,9 @@ class TestGitBranchCheck:
         plan = _make_plan({"repo": "/tmp"})
         with patch("plan_follow.tools.validation._get_active_plan", return_value=plan):
             with patch("subprocess.run", return_value=self._git_mock("random-branch")):
-                with patch("os.path.isdir", return_value=True):
+                # Seit 0.5.58 prueft der Code os.path.exists (Worktree: .git ist
+                # eine Datei), nicht mehr isdir (Bughunt R15-C9).
+                with patch("os.path.exists", return_value=True):
                     result = validate_plan()
         assert "warnings" in result
         assert any("doesn't follow convention" in w for w in result["warnings"])

@@ -160,7 +160,9 @@ def validate_plan(plan_id: str = "") -> dict:
             repos_to_check = [single_repo]
 
         for repo in repos_to_check:
-            if not _os.path.isdir(_os.path.join(repo, ".git")):
+            # .git kann eine DATEI sein (Worktree/Submodul); isdir uebersprang
+            # die Branch-Pruefung dort still (Bughunt R15-C9).
+            if not _os.path.exists(_os.path.join(repo, ".git")):
                 continue
             br = subprocess.run(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],

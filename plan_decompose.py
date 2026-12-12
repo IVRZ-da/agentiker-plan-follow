@@ -39,13 +39,33 @@ def expand_task(task_id: str) -> dict:
     if not subtasks:
         return {"status": "error", "message": f"Task '{task_id}' has no sub-tasks."}
 
+    # Ein abgeschlossener/abgebrochener Compound darf nicht still wieder
+    # aufgehen (Bughunt R15-C12).
+    if task.get("status") in ("completed", "aborted"):
+        return {
+            "status": "error",
+            "message": (
+                f"Task '{task_id}' ist {task.get('status')} — expand wuerde ihn wieder "
+                f"oeffnen. Erst plan_update(status='pending') setzen."
+            ),
+        }
+
     promoted = []
+    prev_id = None
+    parent_deps = list(task.get("depends_on", []) or [])
     for st in subtasks:
         stid = st.get("id", "")
         if not stid:
             continue
-        # Promote sub-task to top-level task
         if stid not in plan["tasks"]:
+            # Ketten-Dependencies statt Parent-Dependency: der Parent bleibt nach
+            # dem Expand in_progress und ist damit NIE "completed" — jeder Subtask
+            # mit depends_on=[parent] war dauerhaft blockiert, nach dem ersten
+            # Abschluss sprang der Cursor aus der Gruppe heraus (Bughunt R15-C1).
+            if prev_id is None:
+                deps = parent_deps + list(st.get("depends_on", []) or [])
+            else:
+                deps = [prev_id]
             st_entry = {
                 "id": stid,
                 "name": st.get("name", stid),
@@ -54,11 +74,27 @@ def expand_task(task_id: str) -> dict:
                 "verify": st.get("verify", ""),
                 "review_profile": st.get("review_profile", task.get("review_profile", "none")),
                 "review_result": None,
-                "depends_on": [task_id] + st.get("depends_on", []),
+                "depends_on": deps,
                 "_parent_task": task_id,
             }
             plan["tasks"][stid] = st_entry
             promoted.append(stid)
+        prev_id = stid
+
+    # Promotete Subtasks direkt hinter den Compound haengen: am Listenende
+    # standen sie hinter spaeteren Tasks, und _advance_linear (sucht ab dem
+    # Listenanfang) sprang nach dem ersten Subtask aus der Gruppe heraus
+    # (Bughunt R15-C1).
+    if promoted:
+        ordered: dict = {}
+        for tid, tdef in plan["tasks"].items():
+            if tid in promoted:
+                continue
+            ordered[tid] = tdef
+            if tid == task_id:
+                for st_id in promoted:
+                    ordered[st_id] = plan["tasks"][st_id]
+        plan["tasks"] = ordered
 
     # Update compound task status
     task["status"] = "in_progress"
@@ -159,14 +195,31 @@ def collapse_task(task_id: str) -> dict:
         task["status"] = "pending"
 
     task["subtasks_expanded"] = False
-    plan["current_task"] = task_id
+    # Cursor nur auf einen offenen Compound setzen: vorher zeigte plan_current
+    # nach dem Collapse den gerade abgeschlossenen Task (Bughunt R15-C2).
+    if task["status"] in ("completed", "aborted"):
+        plan["current_task"] = None
+        try:
+            from .tools.auto import _find_next_linear
+
+            nxt = _find_next_linear(plan["tasks"], task_id)
+        except Exception:  # pragma: no cover - Anzeige darf nie werfen
+            nxt = None
+        if nxt:
+            plan["current_task"] = nxt
+            plan["tasks"][nxt]["status"] = "in_progress"
+    else:
+        plan["current_task"] = task_id
 
     _save_plan(plan)
     return {
         "status": "collapsed",
         "task_id": task_id,
         "aggregate_status": task["status"],
-        "subtasks_collapsed": len(subtasks),
+        # len(subtasks) meldete auch nicht-promotete Subtasks als entfernt
+        # (Bughunt R15-C11).
+        "subtasks_collapsed": len(expanded_ids),
+        "current_task": plan.get("current_task"),
     }
 
 
@@ -235,7 +288,15 @@ def create_compound_task(name: str, subtasks: list[dict], task_id: str = "") -> 
     if not plan:
         return {"status": "error", "message": "No active plan."}
 
-    tid = task_id or f"ct{len(plan['tasks']) + 1}"
+    if not task_id:
+        # ct{len+1} kollidierte, sobald ein anderer Task geloescht wurde
+        # (Bughunt R15-C13).
+        n = len(plan["tasks"]) + 1
+        while f"ct{n}" in plan["tasks"]:
+            n += 1
+        tid = f"ct{n}"
+    else:
+        tid = task_id
     if tid in plan["tasks"]:
         return {"status": "error", "message": f"Task '{tid}' already exists."}
 

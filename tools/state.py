@@ -43,12 +43,17 @@ class PlanState:
         self.drift_warnings_scope: Optional[str] = None
 
     # ─── intern ────────────────────────────────────────────────────────────────
-    def _slot(self) -> dict[str, Any]:
+    def _slot(self, create: bool = True) -> dict[str, Any]:
         key = scope_key()
         if not key:
             return self._fallback
         slot = self._slots.get(key)
         if slot is None:
+            if not create:
+                # Lesepfad: keinen Slot anlegen. Der Getter lief in jedem
+                # Banner-Turn und hinterliess pro Session einen leeren Slot,
+                # den nur der Setter wieder aufraeumte (Bughunt R15-A11).
+                return dict(_EMPTY)
             slot = dict(_EMPTY)
             self._slots[key] = slot
         return slot
@@ -73,7 +78,7 @@ class PlanState:
     # ─── Properties (Aufrufstellen bleiben unveraendert) ───────────────────────
     @property
     def active_plan(self) -> Optional[dict]:
-        return self._slot()["active_plan"]
+        return self._slot(create=False)["active_plan"]
 
     @active_plan.setter
     def active_plan(self, value: Optional[dict]) -> None:
@@ -81,7 +86,7 @@ class PlanState:
 
     @property
     def active_plan_id(self) -> Optional[str]:
-        return self._slot()["active_plan_id"]
+        return self._slot(create=False)["active_plan_id"]
 
     @active_plan_id.setter
     def active_plan_id(self, value: Optional[str]) -> None:
@@ -89,7 +94,7 @@ class PlanState:
 
     @property
     def active_plan_sig(self) -> Optional[tuple]:
-        return self._slot()["active_plan_sig"]
+        return self._slot(create=False)["active_plan_sig"]
 
     @active_plan_sig.setter
     def active_plan_sig(self, value: Optional[tuple]) -> None:

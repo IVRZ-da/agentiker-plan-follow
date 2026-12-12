@@ -155,11 +155,16 @@ def delete_plan(plan_id: str) -> dict:
         except Exception:
             logger.debug("Plans index clear failed (best-effort)")
 
-    # Cross-Session: Deregistrierung bei Löschung
+    # Cross-Session: Deregistrierung NUR, wenn der geloeschte Plan der eigene
+    # ist. Vorher deregistrierte jedes plan_delete die aufrufende Session —
+    # auch wenn sie einen fremden Plan loeschte und selbst weiterarbeitete
+    # (Bughunt R15-B14).
     try:
-        from ..coord_state import unregister_session  # noqa: F811 — tools/ liegt eine Ebene tiefer
+        from .. import coord_state
 
-        unregister_session(get_session_id())
+        own = coord_state.get_session(get_session_id()) or {}
+        if own.get("plan_id") == plan_id:
+            coord_state.unregister_session(get_session_id())
     except Exception as exc:
         logger.warning("Session-Deregistrierung fehlgeschlagen: %s", exc)
 
@@ -204,7 +209,10 @@ def _parse_relative_date(s: str) -> str | None:
     now = datetime.now(timezone.utc)
     s = s.strip().lower()
 
-    if s == "tomorrow":
+    if s in ("today", "heute"):
+        return now.strftime("%Y-%m-%d")
+
+    if s in ("tomorrow", "morgen"):
         return (now + timedelta(days=1)).strftime("%Y-%m-%d")
 
     m = re.match(r"^\+(\d+)\s*(d|day|days|w|week|weeks)$", s)
@@ -285,6 +293,11 @@ def get_task_due_info(task_id: str = "") -> Optional[dict]:
         due_dt = datetime.fromisoformat(due)
         if due_dt.tzinfo is None:
             due_dt = due_dt.replace(tzinfo=timezone.utc)
+        # Ein Datum ohne Uhrzeit bedeutet "bis Ende dieses Tages": mit
+        # due_dt=00:00 war eine Frist fuer HEUTE schon ab Mitternacht UTC
+        # ueberfaellig (Bughunt R15-B10).
+        if len(str(due).strip()) <= 10:
+            due_dt = due_dt + timedelta(days=1)
         now = datetime.now(timezone.utc)
         delta = (due_dt - now).days
         days_remaining = max(delta, 0) if delta >= 0 else delta

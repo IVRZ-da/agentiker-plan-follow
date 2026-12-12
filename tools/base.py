@@ -267,6 +267,13 @@ def _foreign_plan_owner(plan_id: str) -> str:
 def _write_json_atomic(path: Path, data: dict) -> None:
     """JSON atomar schreiben — tempfile + os.replace, kein halber Index bei Crash."""
     assert_writable(path)
+    # parent anlegen: mkstemp scheiterte in einem frischen PLANS_DIR und der
+    # OSError wurde vom Aufrufer als Warnung geschluckt — der Index blieb still
+    # veraltet (Bughunt R15-A13).
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        logger.debug("mkdir fuer %s fehlgeschlagen", path.parent, exc_info=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -476,9 +483,19 @@ def _recover_plan_from_disk() -> Optional[str]:
             pass
 
     # 2. Neueste JSON mit current_task != null
+    # stat() im Sort-Key absichern: zwischen glob() und stat() kann eine andere
+    # Session die Datei loeschen (plan_delete/plan_archive) — der
+    # FileNotFoundError traf sonst _get_active_plan und jeden Lesepfad
+    # (Bughunt R15-A9).
+    def _mtime_key(p: Path) -> float:
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return 0.0
+
     json_files = sorted(
         resolve_plans_dir().glob("*.json"),
-        key=lambda p: p.stat().st_mtime, reverse=True,
+        key=_mtime_key, reverse=True,
     )
     for f in json_files:
         if f.name == "plans_index.json":
@@ -553,6 +570,20 @@ def _plan_disk_signature(plan_id: str) -> Optional[tuple]:
     return (mtime, len(data), hashlib.sha256(data).hexdigest())
 
 
+def _looks_like_python_process(pid: int) -> bool:
+    """True, wenn /proc/<pid>/cmdline auf einen Python-Prozess deutet.
+
+    Fuer die Stale-Erkennung des Plan-Locks: eine lebende PID, die nicht zu
+    einem Python-Prozess gehoert, ist nach einem Reboot eine wiederverwendete
+    PID (Bughunt R15-A8).
+    """
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace")
+    except OSError:
+        return False
+    return "python" in cmdline.lower()
+
+
 @contextmanager
 def plan_write_lock(plan_id: str, timeout: float = 5.0):
     """Exklusiver Lock um das Schreiben eines Plans (Bughunt 2026-11-22, P1).
@@ -566,6 +597,11 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
     geschrieben (mit Warnung) — ein haengender Lock darf den Plan nicht sperren.
     """
     _ensure_dirs()
+    # Pfad-Validierung VOR dem Lock-Pfad: bis 0.5.56 entstand die Datei
+    # "{plan_id}.lock" auch fuer plan_id="../../x" ausserhalb von PLANS_DIR
+    # (Bughunt R15-A7).
+    if not _safe_plan_id(plan_id):
+        raise ValueError(invalid_plan_id_message(plan_id))
     lock_dir = resolve_plans_dir() / ".locks"
     try:
         lock_dir.mkdir(parents=True, exist_ok=True)
@@ -600,6 +636,18 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
                         stale = True
                     except PermissionError:
                         stale = False  # fremder Nutzer, aber lebendig
+                    else:
+                        # Lebt die PID, kann sie trotzdem fremd sein (Reboot mit
+                        # PID-Reuse, anderer PID-Namespace): dann blockierte die
+                        # Datei JEDEN Write dauerhaft 5 s (Bughunt R15-A8).
+                        # Nur ein alter Lock auf einen Nicht-Python-Prozess gilt
+                        # als Leiche; ein echter Halter schreibt in Sekunden.
+                        try:
+                            age = time.time() - lock_path.stat().st_mtime
+                        except OSError:
+                            age = 0.0
+                        if age > 300 and not _looks_like_python_process(holder):
+                            stale = True
                 elif time.time() - lock_path.stat().st_mtime > 60:
                     stale = True  # Altbestand ohne PID
             except (OSError, ValueError):

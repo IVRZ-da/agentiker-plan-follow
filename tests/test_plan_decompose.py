@@ -245,7 +245,12 @@ class TestExpandTask:
             st = plan["tasks"][sid]
             assert st["status"] == "pending"
             assert st["_parent_task"] == self.COMPOUND_TASK_ID
-            assert self.COMPOUND_TASK_ID in st["depends_on"]
+            # Seit R15-C1 haengen Subtasks NICHT am Parent (der ist nach dem
+            # Expand in_progress und damit nie "completed"): der erste Subtask
+            # erbt dessen Dependencies, Folgesubtasks haengen am Vorgaenger.
+            assert self.COMPOUND_TASK_ID not in st["depends_on"]
+        first, second = self.SUBTASK_IDS[0], self.SUBTASK_IDS[1]
+        assert plan["tasks"][second]["depends_on"] == [first]
 
         # Compound task should be marked expanded
         assert plan["tasks"][self.COMPOUND_TASK_ID]["subtasks_expanded"] is True
@@ -421,7 +426,7 @@ class TestCollapseTask:
         assert result["aggregate_status"] == "pending"
 
     def test_collapse_resets_current_task(self, mock_base):
-        """After collapse, current_task reverts to the compound task."""
+        """After collapse, current_task no longer points at the finished compound."""
         mock_get, mock_save = mock_base
         plan = self._make_expanded_plan({"s_done": "completed", "s_wip": "completed", "s_abort": "completed"})
         plan["current_task"] = "s_wip"
@@ -431,7 +436,8 @@ class TestCollapseTask:
 
         collapse_task(self.COMPOUND_TASK_ID)
 
-        assert plan["current_task"] == self.COMPOUND_TASK_ID
+        # R15-C2: ein abgeschlossener Compound ist kein current_task mehr
+        assert plan["current_task"] != self.COMPOUND_TASK_ID
 
     def test_task_not_found(self, mock_base):
         """Return error for unknown task."""
