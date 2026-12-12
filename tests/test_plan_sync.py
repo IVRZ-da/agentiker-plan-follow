@@ -226,8 +226,8 @@ class TestSyncToGithub:
         plan = make_plan()
 
         with patch(f"{MODULE_PATH}._check_gh", return_value=True), patch(
-            f"{MODULE_PATH}._run_gh"
-        ) as mock_run_gh:
+            f"{MODULE_PATH}._fetch_plan_issues", return_value={}
+        ), patch(f"{MODULE_PATH}._run_gh") as mock_run_gh:
             mock_run_gh.return_value = {
                 "success": True,
                 "data": {"url": "https://github.com/owner/repo/issues/1"},
@@ -257,8 +257,8 @@ class TestSyncToGithub:
         plan = make_plan()
 
         with patch(f"{MODULE_PATH}._check_gh", return_value=True), patch(
-            f"{MODULE_PATH}._run_gh"
-        ) as mock_run_gh:
+            f"{MODULE_PATH}._fetch_plan_issues", return_value={}
+        ), patch(f"{MODULE_PATH}._run_gh") as mock_run_gh:
             # First task succeeds, second fails
             mock_run_gh.side_effect = [
                 {"success": True, "data": {"url": "https://github.com/owner/repo/issues/1"}},

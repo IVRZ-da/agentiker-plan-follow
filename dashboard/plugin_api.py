@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
+import sys
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
@@ -15,9 +18,53 @@ logger = logging.getLogger("plan-follow-dashboard")
 
 router = APIRouter(prefix="/plan-follow-dashboard", tags=["plan-follow"])
 
+# plan_id landet im Dateinamen und (bei der Prefix-Suche) in einem glob-Muster.
+# Nur harmlose Zeichen zulassen, ".." ausschliessen: sonst liest
+# GET /plans/../../../etc/passwd beliebige JSON-Dateien (Bughunt R15-C15).
+_SAFE_PLAN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
 
 def _get_plans_dir() -> Path:
+    """Plans-Verzeichnis, das auch der Rest des Plugins benutzt.
+
+    Vorher hartkodiert auf ~/.hermes/plans: PLAN_FOLLOW_PLANS_DIR und ein
+    gepatchtes plan_core.PLANS_DIR (Tests, mehrere Instanzen) wurden ignoriert
+    (Bughunt R15-C15).
+    """
+    env = os.environ.get("PLAN_FOLLOW_PLANS_DIR")
+    if env:
+        return Path(env)
+    for name in ("plan_follow.plan_core", "plan_core"):
+        mod = sys.modules.get(name)
+        if mod is not None and getattr(mod, "PLANS_DIR", None):
+            return Path(mod.PLANS_DIR)
+    for name, mod in list(sys.modules.items()):
+        if name.endswith("plan_core") and getattr(mod, "PLANS_DIR", None):
+            return Path(mod.PLANS_DIR)
     return Path.home() / ".hermes" / "plans"
+
+
+def _safe_plan_path(plans_dir: Path, plan_id: str) -> Path:
+    """Loest plan_id zu einer Datei INNERHALB von plans_dir auf."""
+    if not plan_id or not _SAFE_PLAN_ID.match(plan_id) or ".." in plan_id:
+        raise HTTPException(status_code=400, detail="ungueltige plan_id")
+
+    root = plans_dir.resolve()
+    candidate = (plans_dir / f"{plan_id}.json")
+    target: Path | None = candidate if candidate.exists() else None
+    if target is None:
+        for pf in sorted(plans_dir.glob(f"{plan_id}*.json")):
+            target = pf
+            break
+
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"Plan '{plan_id}' not found")
+
+    resolved = target.resolve()
+    if resolved != root and root not in resolved.parents:
+        # Symlink oder Pfad-Ausbruch — nach aussen wie "nicht gefunden".
+        raise HTTPException(status_code=404, detail=f"Plan '{plan_id}' not found")
+    return resolved
 
 
 def _load_plans() -> list[dict]:
@@ -63,14 +110,7 @@ async def list_plans(limit: int = Query(20, ge=1, le=100)):
 async def get_plan(plan_id: str):
     """Get a plan by ID with full task details."""
     plans_dir = _get_plans_dir()
-    f = plans_dir / f"{plan_id}.json"
-    if not f.exists():
-        # Try with .json appended
-        for pf in plans_dir.glob(f"{plan_id}*.json"):
-            f = pf
-            break
-        else:
-            raise HTTPException(status_code=404, detail=f"Plan '{plan_id}' not found")
+    f = _safe_plan_path(plans_dir, plan_id)
     try:
         data = json.loads(f.read_text(encoding="utf-8"))
         tasks = data.get("tasks", {})

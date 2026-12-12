@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.5.59] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 5 — offene Reste (C14–C17, B17)
+
+Abschluss der Runde: die vier Randbefunde und die eine bewusst offen gelassene
+Designfrage.
+
+**C15 — Pfad-Traversal in der Dashboard-API (Sicherheit).** `GET
+/api/plugins/plan-follow-dashboard/plans/{plan_id}` setzte die ID ungeprueft zu
+`plans_dir / f"{id}.json"` zusammen und suchte danach per `glob(f"{id}*.json")`:
+`../../…/x` las jede JSON-Datei auf dem Host, ein Symlink im Plans-Ordner
+reichte ebenfalls. Zusaetzlich war das Verzeichnis auf `~/.hermes/plans`
+hartkodiert und ignorierte `PLAN_FOLLOW_PLANS_DIR` bzw. ein gepatchtes
+`plan_core.PLANS_DIR`. Neu: `_SAFE_PLAN_ID` (nur `[A-Za-z0-9._-]`, kein `..`),
+`_safe_plan_path()` mit `resolve()`-Containment-Pruefung (Ausbruch → 404) und
+`_get_plans_dir()` in dieser Reihenfolge: Env-Var → geladenes `plan_core.PLANS_DIR`
+→ Default.
+
+**C16 — MCP-Aufrufweg.** `python3 -m plan_follow.mcp_server` stand als einziger
+Weg in der Doku, funktioniert aber nur mit gesetztem `PYTHONPATH`/cwd. Der
+Server selbst ist gesund (stdio-`initialize` liefert `serverInfo.version` aus
+`VERSION`); die Doku nennt jetzt zuerst den direkten Dateiaufruf. Ein
+Regressionstest startet den Server als Subprozess und prueft den Handshake —
+damit faellt ein stiller Bruch des Einstiegs sofort auf.
+
+**C14 — GitHub-Sync war nicht idempotent.** `sync_to_github` rief fuer jeden
+Task bedingungslos `gh issue create`; jeder zweite Lauf erzeugte ein komplettes
+Duplikat-Set. Neu: Body enthaelt den Marker
+`<!-- plan-follow-key:<plan_id>:<task_id> -->`, ein `gh issue list`
+(`--label plan-follow --state all`) indexiert vorhandene Issues einmal, danach
+`gh issue edit` statt `create`. Schlaegt das Listing fehl, faellt der Sync auf
+das alte Verhalten zurueck (create) statt abzubrechen; das Ergebnis meldet
+`created` und `updated` getrennt.
+
+**B17 — Review galt fuer immer.** Ein gespeichertes `passed` blieb gueltig,
+auch wenn danach Dateien ergaenzt oder `verify` umgestellt wurden — der Task
+war damit ohne Pruefung des neuen Umfangs freigabefaehig. Neu: `review_result`
+traegt `scope` (sha1 ueber `files`+`verify`+`review_profile`), `is_review_passed`
+vergleicht ihn, `get_task_review_state` meldet `stale`, und `update_task`
+verwirft ein vorhandenes Review-Ergebnis, sobald sich der Umfang aendert.
+Ergebnisse ohne `scope` (aeltere Plaene) bleiben gueltig.
+
+**C17 — bewusst nicht geaendert.** Der Env-Var-Name `HERMES_PLUGIN_HOST_PROCESS`
+ist im Host real und war zum Fundzeitpunkt korrekt; ein Umbenennen haette nur
+Risiko ohne Nutzen. Im Hunt-Store als `fixed/INFO` vermerkt.
+
+**Tests:** 13 neue in `tests/test_r15_welle5.py` (Traversal inkl. Symlink-Ausbruch,
+echter MCP-stdio-Handshake, idempotenter Sync mit drei Laeufen, Scope-Invalidierung).
+Drei Bestandstests in `tests/test_plan_sync.py` mocken `_fetch_plan_issues` mit.
+
 ## [0.5.58] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 4 — Decompose/Roadmap, Persistenz, Randmodule

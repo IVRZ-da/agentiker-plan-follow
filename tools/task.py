@@ -29,6 +29,7 @@ from .coordination import (
     _save_plan_state_to_memory,
 )
 from .naming import plan_id_from_goal
+from .review import _scope_fingerprint
 from .state import STATE
 from .status import _format_progress
 
@@ -709,6 +710,8 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
     # Typen normalisieren: files/depends_on als String wurden bis 0.5.55
     # zeichenweise gespeichert (auto_commit iterierte dann ueber "src/main.py"
     # und staggte den ganzen Worktree — Bughunt R15-B8).
+    scope_before = task.get("review_result", {}).get("scope") if isinstance(
+        task.get("review_result"), dict) else None
     for key in ("files", "depends_on"):
         if key in changes:
             norm = _as_str_list(changes[key])
@@ -721,6 +724,13 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
             if isinstance(val, str):
                 task[key] = val
                 updated = True
+
+    # Aendert sich der gepruefte Umfang, ist ein vorhandenes Review-Ergebnis
+    # wertlos: es deckt den neuen Stand nicht ab (Bughunt R15-B17). Ein neuer
+    # Scope-Fingerprint wird nur beim Speichern eines Reviews gesetzt.
+    if scope_before is not None and _scope_fingerprint(task) != scope_before:
+        task.pop("review_result", None)
+        updated = True
 
     # Status: bisher gar nicht unterstuetzt — plan_todo(in_progress/pending/
     # cancelled) war ein stiller No-op (Bughunt R15-C5). 'completed' bleibt dem

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -17,6 +19,24 @@ logger = logging.getLogger("plan_follow")
 # ─── Review Helpers ────────────────────────────────────────────────────────────
 
 
+def _scope_fingerprint(task: dict) -> str:
+    """Signatur des geprueften Umfangs: files + verify + review_profile.
+
+    Ein Review gilt fuer genau diesen Umfang. Waechst der Scope danach (Datei
+    ergaenzt, verify geaendert), deckt das alte ``passed`` den neuen Stand nicht
+    mehr ab (Bughunt R15-B17).
+    """
+    payload = json.dumps(
+        {
+            "files": sorted(str(f) for f in (task.get("files") or [])),
+            "verify": task.get("verify") or "",
+            "review_profile": task.get("review_profile") or "none",
+        },
+        sort_keys=True, ensure_ascii=False,
+    )
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+
+
 def save_review_result(task_id: str, result: dict) -> bool:
     """Persist review result for a task.
 
@@ -25,6 +45,10 @@ def save_review_result(task_id: str, result: dict) -> bool:
     0.5.41 konnte ein Agent ``{"status": "passed", "issues": [error, …]}``
     speichern — ``passed`` und ``status`` sagten dann Verschiedenes, und das
     Gate glaubte dem Status.
+
+    Zusaetzlich wird der gepruefte Umfang als ``scope`` gespeichert
+    (Bughunt R15-B17): nur so laesst sich spaeter feststellen, ob das Review
+    noch zu den aktuellen ``files``/``verify`` passt.
 
     Args:
         task_id: Task ID
@@ -45,6 +69,7 @@ def save_review_result(task_id: str, result: dict) -> bool:
         "passed": normalized["passed"],
         "issues": normalized["issues"],
         "summary": normalized["summary"],
+        "scope": _scope_fingerprint(plan["tasks"][task_id]),
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
     }
     _save_plan(plan)
@@ -94,7 +119,19 @@ def is_review_passed(task: dict) -> bool:
     result = task.get("review_result")
     if not result:
         return False
-    return result.get("status") == "passed"
+    if result.get("status") != "passed":
+        return False
+    stored_scope = result.get("scope")
+    if stored_scope and stored_scope != _scope_fingerprint(task):
+        # Der Scope hat sich seit dem Review geaendert (Datei ergaenzt, verify
+        # umgestellt): das alte passed deckt den neuen Stand nicht ab
+        # (Bughunt R15-B17). Alte Ergebnisse ohne ``scope`` bleiben gueltig.
+        logger.info(
+            "Review fuer %s ist veraltet (Scope geaendert) — gilt als nicht bestanden",
+            task.get("id") or task.get("name") or "?",
+        )
+        return False
+    return True
 
 
 def get_task_review_state(task: dict) -> str:
@@ -121,6 +158,9 @@ def get_task_review_state(task: dict) -> str:
         return "in_review"
     status = result.get("status", "pending")
     if status in ("passed", "failed"):
+        stored_scope = result.get("scope")
+        if status == "passed" and stored_scope and stored_scope != _scope_fingerprint(task):
+            return "stale"
         return status
     return "pending"
 

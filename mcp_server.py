@@ -3,8 +3,12 @@
 Ermöglicht externen Tools (Cursor, Claude Code, etc.) Zugriff auf
 plan_follow Pläne via Model Context Protocol (MCP).
 
-Usage:
-    python3 -m plan_follow.mcp_server
+Usage (Bughunt R15-C16: der Aufrufweg in der Doku war nicht copy-paste-fähig):
+    # direkt — funktioniert immer, ohne PYTHONPATH/cwd-Tricks
+    python3 "$HOME/.hermes/plugins/plan_follow/mcp_server.py" --transport stdio
+
+    # als Modul, wenn das Plugin-Verzeichnis im Importpfad liegt
+    PYTHONPATH="$HOME/.hermes/plugins" python3 -m plan_follow.mcp_server
 
     # Oder via systemd: systemctl --user start plan-mcp.service
 

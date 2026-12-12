@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 from datetime import datetime, timezone
 from typing import Optional
@@ -17,6 +18,9 @@ from typing import Optional
 logger = logging.getLogger("plan_follow")
 
 _GH_AVAILABLE = None
+
+# Marker im Issue-Body -> idempotenter Sync (Bughunt R15-C14).
+_PLAN_KEY_RE = re.compile(r"<!--\s*plan-follow-key:([^\s>]+)\s*-->")
 
 
 def _check_gh() -> bool:
@@ -94,32 +98,54 @@ def sync_to_github(plan: dict, repo: str = "", prefix: str = "[Plan] ") -> dict:
     tasks = plan.get("tasks", {})
     results = []
 
+    # Bestehende Issues EINMAL laden und per Marker indexieren: vorher rief der
+    # Sync fuer jeden Task unbedingt `issue create`, jeder zweite Lauf erzeugte
+    # also ein komplettes Duplikat-Set (Bughunt R15-C14).
+    existing = _fetch_plan_issues(repo) if tasks else {}
+
     for tid, task in tasks.items():
         title = f"{prefix}{task.get('name', tid)} ({plan_id})"
+        key = f"{plan_id}:{tid}"
+        marker = f"<!-- plan-follow-key:{key} -->"
         body = (
             f"## Plan: {goal}\n"
             f"**Task ID:** {tid}\n"
             f"**Status:** {task.get('status', 'pending')}\n"
             f"**Files:** {', '.join(task.get('files', []))}\n\n"
             f"**Verify:** `{task.get('verify', '')}`\n\n"
+            f"{marker}\n"
             f"---\n"
             f"*Synced from plan_follow*"
         )
-        gh_result = _run_gh([
-            "issue", "create",
-            "--repo", repo,
-            "--title", title,
-            "--body", body,
-            "--label", "plan-follow",
-        ])
+        known = existing.get(key)
+        if known:
+            gh_result = _run_gh([
+                "issue", "edit", str(known["number"]),
+                "--repo", repo,
+                "--title", title,
+                "--body", body,
+            ])
+            outcome = "updated"
+        else:
+            gh_result = _run_gh([
+                "issue", "create",
+                "--repo", repo,
+                "--title", title,
+                "--body", body,
+                "--label", "plan-follow",
+            ])
+            outcome = "created"
+
         if gh_result["success"]:
             # _run_gh liefert data=None, wenn stdout leer ist; ein .get() auf
             # None brach den Sync mitten in der Task-Liste ab (R13-17).
             data = gh_result.get("data") or {}
             results.append({
                 "task_id": tid,
-                "status": "created",
-                "url": data.get("url", "") if isinstance(data, dict) else str(data),
+                "status": outcome,
+                "url": known["url"] if known else (
+                    data.get("url", "") if isinstance(data, dict) else str(data)
+                ),
             })
         else:
             results.append({
@@ -134,8 +160,36 @@ def sync_to_github(plan: dict, repo: str = "", prefix: str = "[Plan] ") -> dict:
         "plan_id": plan_id,
         "results": results,
         "created": sum(1 for r in results if r["status"] == "created"),
+        "updated": sum(1 for r in results if r["status"] == "updated"),
         "failed": sum(1 for r in results if r["status"] == "error"),
     }
+
+
+def _fetch_plan_issues(repo: str) -> dict[str, dict]:
+    """Indexiert vorhandene Sync-Issues nach `plan_id:task_id` (Marker im Body).
+
+    Ein Fehler beim Listing ist kein Abbruch: dann gilt alles als neu, und der
+    Sync verhaelt sich wie vor dem Fix (nur ohne Idempotenz).
+    """
+    listing = _run_gh([
+        "issue", "list", "--repo", repo,
+        "--label", "plan-follow", "--state", "all",
+        "--limit", "500", "--json", "number,body,url",
+    ])
+    index: dict[str, dict] = {}
+    data = listing.get("data")
+    if not listing.get("success") or not isinstance(data, list):
+        return index
+    for issue in data:
+        if not isinstance(issue, dict):
+            continue
+        found = _PLAN_KEY_RE.search(issue.get("body") or "")
+        if found:
+            index[found.group(1)] = {
+                "number": issue.get("number"),
+                "url": issue.get("url", ""),
+            }
+    return index
 
 
 # ─── Markdown Export ────────────────────────────────────────────────────────────
