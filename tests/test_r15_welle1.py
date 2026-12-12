@@ -252,7 +252,7 @@ class TestPlanTodoGate:
         monkeypatch.setattr(plan_todo.plan_core, "get_task_review_state",
                             lambda t: {"status": "pending" if not review_passed else "passed"})
 
-        def _verify(_cmd):
+        def _verify(_cmd, **kwargs):
             calls["verify"] += 1
             return {"status": verify_status}
 

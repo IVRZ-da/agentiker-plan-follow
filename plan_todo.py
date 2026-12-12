@@ -110,7 +110,9 @@ def _complete_with_gates(tid: str) -> bool:
     verify_cmd = str(current.get("verify") or "").strip()
     if verify_cmd:
         try:
-            verify_result = plan_core.auto_verify_task(verify_cmd)
+            # Plan-Repo statt Session-cwd (R15-B19).
+            verify_cwd = plan_core.plan_verify_cwd(plan_core._get_active_plan())
+            verify_result = plan_core.auto_verify_task(verify_cmd, cwd=verify_cwd)
         except Exception as e:
             logger.warning("plan_todo: auto_verify fuer '%s' fehlgeschlagen: %s", tid, e)
             return False

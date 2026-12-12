@@ -196,6 +196,9 @@ _FAILURE_STATUS = {
     "not_found", "not_holder", "not_locked", "invalid_status",
     "review_files_missing", "coverage_failed", "coverage_unmeasured",
     "degraded", "timeout", "denied", "missing", "expired", "unchecked",
+    # Offene Tasks ohne freigebbaren Nachfolger (dangling depends_on, Zyklus):
+    # ein solcher Plan ist nicht fertig, nur blockiert (R15-B5).
+    "stalled",
 }
 
 

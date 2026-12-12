@@ -182,14 +182,42 @@ def _kill_process_group(proc) -> None:
             pass
 
 
-def auto_verify_task(verify_cmd: str, timeout: int = 120) -> dict:
+def plan_verify_cwd(plan: dict | None) -> str | None:
+    """Arbeitsverzeichnis fuer verify-Kommandos aus dem Plan ableiten.
+
+    ``plan["repo"]`` (Einzel-Repo) oder das erste ``plan["repos"]``; nur wenn
+    das Verzeichnis existiert. Ohne Plan/Repo bleibt es beim Prozess-cwd
+    (Bughunt R15-B19: verify mit relativen Pfaden scheiterte mit pytest exit 4,
+    weil der Handler im Session-cwd statt im Plan-Repo lief).
+    """
+    if not isinstance(plan, dict):
+        return None
+    candidates = [plan.get("repo")]
+    repos = plan.get("repos")
+    if isinstance(repos, list):
+        candidates.extend(repos)
+    for cand in candidates:
+        if not cand or not isinstance(cand, str):
+            continue
+        if os.path.isdir(cand):
+            return cand
+        logger.warning("plan_verify_cwd: Repo-Pfad '%s' existiert nicht", cand)
+    return None
+
+
+def auto_verify_task(verify_cmd: str, timeout: int = 120, cwd: str | None = None) -> dict:
     """Run a verify command as a subprocess and return results.
 
     Der Befehl laeuft in einer EIGENEN Prozessgruppe (``start_new_session``),
-    damit ein Timeout wirklich alle Kinder erwischt.
+    damit ein Timeout wirklich alle Kinder erwischt. ``cwd`` ist das
+    Plan-Repo (siehe ``plan_verify_cwd``); ohne Angabe der Prozess-cwd.
     """
     if not verify_cmd or not verify_cmd.strip():
         return {"status": "skipped", "message": "No verify command configured."}
+
+    if cwd and not os.path.isdir(cwd):
+        logger.warning("auto_verify_task: cwd '%s' fehlt, nutze Prozess-cwd", cwd)
+        cwd = None
 
     import subprocess
     try:
@@ -201,6 +229,7 @@ def auto_verify_task(verify_cmd: str, timeout: int = 120) -> dict:
             # der Retry-Zweig wurde nie erreicht (Bughunt 2026-12-02, R13-24).
             text=True, encoding="utf-8", errors="replace",
             start_new_session=True,
+            cwd=cwd,
         )
     except Exception as e:  # noqa: BLE001 — Startfehler = Verify fehlgeschlagen
         return {"status": "failed", "message": str(e), "exit_code": None}
@@ -589,24 +618,36 @@ def git_sync(repo: str, task_id: str, files: list[str],
             out["steps"].append({"step": "add", "status": "ok"})
 
         diff = subprocess.run(
-            ["git", "diff", "--cached", "--stat"],
+            ["git", "diff", "--cached", "--stat", "--", *files],
             cwd=repo, capture_output=True, text=True, timeout=10,
-        )
-        if diff.stdout.strip():
+        ) if files else None
+        committed = False
+        if add_failed:
+            # Ohne gestagte Dateien gibt es nichts zu committen; ein Commit
+            # wuerde fremde Staging-Reste mitnehmen (Bughunt R15-B3).
+            out["steps"].append({"step": "commit", "status": "skipped",
+                                 "message": "git add fehlgeschlagen — kein Commit."})
+        elif not files:
+            out["steps"].append({"step": "commit", "status": "skipped",
+                                 "message": "Task nennt keine Dateien — nichts committet."})
+        elif diff is not None and diff.stdout.strip():
+            # Pathspec-Commit: nur die Dateien DIESES Tasks, nie fremdgestagtes
+            # (R13-21 war nur in _commit_in_repo gefixt — Bughunt R15-B3).
             commit = subprocess.run(
-                ["git", "commit", "-m", f"plan: {task_id} — auto-sync"],
+                ["git", "commit", "-m", f"plan: {task_id} — auto-sync", "--", *files],
                 cwd=repo, capture_output=True, text=True, timeout=30,
             )
+            committed = commit.returncode == 0
             out["steps"].append({
                 "step": "commit",
-                "status": "ok" if commit.returncode == 0 else "failed",
+                "status": "ok" if committed else "failed",
                 "output": commit.stdout[:200] + commit.stderr[:200],
             })
         else:
             out["steps"].append({"step": "commit", "status": "skipped",
                                  "message": "No changes to commit."})
 
-        if push_flag:
+        if push_flag and committed:
             br = branch or subprocess.run(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                 cwd=repo, capture_output=True, text=True, timeout=10,
@@ -621,10 +662,16 @@ def git_sync(repo: str, task_id: str, files: list[str],
                 "output": push_result.stdout[:200] + push_result.stderr[:200],
             })
 
-        out["status"] = "ok" if all(
-            s["status"] == "ok" or s["status"] == "skipped"
-            for s in out["steps"]
-        ) else "failed"
+        if not files and not add_failed:
+            # Nichts committet, weil der Task keine Dateien nennt: das ist kein
+            # Erfolg und keine stilles "ok" (R15-B3).
+            out["status"] = "skipped"
+            out["message"] = "Task nennt keine Dateien — nichts synchronisiert."
+        else:
+            out["status"] = "ok" if all(
+                s["status"] == "ok" or s["status"] == "skipped"
+                for s in out["steps"]
+            ) else "failed"
 
     except Exception as e:
         out["status"] = "error"

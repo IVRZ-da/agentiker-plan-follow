@@ -140,9 +140,9 @@ def _format_progress(plan: dict) -> str:
             g_tasks = group.get("tasks", [])
             g_done = sum(1 for t in g_tasks if plan["tasks"].get(t, {}).get("status") == "completed")
             g_total = len(g_tasks)
-            if group["status"] == "completed":
+            if group.get("status") == "completed":
                 group_parts.append(f"\u2705{gid}({g_done}/{g_total})")
-            elif group["status"] == "in_progress":
+            elif group.get("status") == "in_progress":
                 group_parts.append(f"\u25b6\ufe0f{gid}({g_done}/{g_total})")
             else:
                 group_parts.append(f"\u2b1c{gid}({g_done}/{g_total})")
@@ -171,6 +171,23 @@ def plan_current_tool(args: dict, **kwargs) -> str:
     """Show the current task. Only ONE task is visible at a time."""
     current = plan_core.get_current_task()
     if not current:
+        # Ein aktiver Plan mit offenen Tasks, aber ohne current_task ist
+        # blockiert, nicht "kein Plan" (Bughunt R15-B5).
+        plan = plan_core._get_active_plan()
+        if isinstance(plan, dict) and plan.get("tasks"):
+            open_tasks = [
+                tid for tid, tdef in plan["tasks"].items()
+                if tdef.get("status") in ("pending", "in_progress")
+            ]
+            if open_tasks:
+                reason = plan.get("stall_reason") or "kein Task ist freigebbar (depends_on/Zyklus)"
+                return fmt_info(
+                    f"Plan '{plan.get('plan_id')}' ist blockiert: {len(open_tasks)} offene "
+                    f"Task(s), aber kein freigebbarer — {reason}. "
+                    "Korrigiere die Abhaengigkeiten mit plan_update(task_id, "
+                    "{depends_on: [...]}) oder breche die Tasks mit plan_abort ab.",
+                    title="⛔ Plan blockiert",
+                )
         hint = index_status_hint()
         if hint:
             return fmt_info("No active plan in dieser Session. " + hint

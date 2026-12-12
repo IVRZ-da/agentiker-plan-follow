@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.5.56] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 2 — Datenintegritaet
+
+Schliesst die sechs Datenintegritaets-Befunde aus Runde 15 (Session `722f9d7a-adb`).
+
+**`auto_verify` lief im Prozess-cwd statt im Plan-Repo (R15-B19).**
+Ein verify mit relativen Pfaden (`pytest tests/...`) scheiterte mit pytest exit 4
+„no tests ran", obwohl das Kommando im Repo gruen laeuft. Neu:
+`auto_verify_task(verify_cmd, timeout=120, cwd=None)` plus `plan_verify_cwd(plan)`
+(`plan.repo`, sonst erstes `plan.repos`, nur bei existierendem Verzeichnis).
+`plan_complete` und `plan_todo` reichen das Verzeichnis durch; ein fehlender
+Repo-Pfad faellt mit Warnung auf den Prozess-cwd zurueck.
+
+**`plan_update` schrieb kaputte Strukturen (R15-B8).**
+`files="src/main.py"` wurde zeichenweise gespeichert — `auto_commit` iterierte
+danach ueber die Buchstaben und staggte per `git add -- .` den ganzen Worktree.
+`files`/`depends_on` werden jetzt auf Listen normalisiert (`_as_str_list`), andere
+Typen weist `_validate_changes` mit Klartext ab.
+
+**`plan_update(parallel_groups=…)` erzeugte unlesbare Plaene (R15-B2).**
+Ein Gruppen-Dict ohne `status` liess `plan_current`, `plan_complete` und
+`plan_verify` mit `KeyError 'status'` sterben, waehrend `plan_validate` „valid"
+meldete. Neu: Struktur- und ID-Validierung in `_validate_changes` (tasks-Liste,
+existierende Task-IDs, Status aus `pending|in_progress|completed|aborted`),
+`status` default `pending` beim Schreiben, und `group.get("status")` an allen
+Lesestellen (`_advance_parallel_group`, `_format_progress`).
+
+**Dangling `depends_on` liess den Plan stumm „fertig" werden (R15-B5).**
+`_advance_linear` fand keinen Nachfolger, meldete `status="completed"` mit
+`next_task=None`, und `plan_current` antwortete „No active plan. Use
+plan_create()" — mitten in offener Arbeit. Neu: bleiben `pending`/`in_progress`
+Tasks uebrig, setzt der Plan `status="stalled"` mit `stall_reason` (offene Tasks
++ unerfuellbare Dependencies), `complete_task` liefert `status="stalled"` plus
+Klartext, `plan_current` erklaert die Blockade, und `stalled` zaehlt in `_fmt`
+als Fehlerzustand. `plan_update` weist unbekannte `depends_on`-IDs ab.
+
+**Abgebrochene Tasks in `parallel_groups` waren wieder abschliessbar (R15-B4).**
+`_find_next_in_group` behandelte `aborted` wie `pending`; der Task wurde wieder
+current und `plan_complete` setzte ihn auf `completed` — der Abbruch verschwand
+spurlos. Neu: nur `pending`/`in_progress` sind offen, `complete_task` verweigert
+`aborted`-Tasks mit Klartext-Hinweis, und eine Gruppe ohne offene Tasks wird
+`aborted` (nicht `completed`) geschlossen.
+
+**`git_sync` committete fremdgestagte Dateien (R15-B3).**
+R13-21 war nur in `_commit_in_repo` gefixt; der zweite Pfad rief
+`git commit -m …` ohne Pathspec und nahm mit, was eine andere Session gestaged
+hatte — und pushte es. Neu: Pathspec-Commit (`git commit … -- <files>`),
+`git diff --cached -- <files>`, kein Commit bei fehlgeschlagenem `git add`, kein
+Commit/Push bei leerer `files`-Liste (Status `skipped` mit Hinweis).
+
+**Tests:** 24 neue Regressionstests in `tests/test_r15_welle2.py` (echte
+Bare-Origins fuer die git_sync-Faelle), ein Welle-1-Test auf die neue
+`auto_verify_task`-Signatur angepasst.
+
 ## [0.5.55] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 1 — Gates zu, stille Erfolge weg

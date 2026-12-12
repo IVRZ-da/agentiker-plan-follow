@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 4 hooks · 13 templates · 1960 tests · 0.5.55
+> 39 tools · 4 hooks · 13 templates · 1960 tests · 0.5.56
 
-[![Version](https://img.shields.io/badge/version-0.5.55-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1960%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.56-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1960%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.55-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1960%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.56-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1984%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.55
+**Version:** 0.5.56
 
-**Tests:** 1960 tests
+**Tests:** 1984 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.56] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 2 — Datenintegritaet
+
+Schliesst die sechs Datenintegritaets-Befunde aus Runde 15 (Session `722f9d7a-adb`).
+
+**`auto_verify` lief im Prozess-cwd statt im Plan-Repo (R15-B19).**
+Ein verify mit relativen Pfaden (`pytest tests/...`) scheiterte mit pytest exit 4
+„no tests ran", obwohl das Kommando im Repo gruen laeuft. Neu:
+`auto_verify_task(verify_cmd, timeout=120, cwd=None)` plus `plan_verify_cwd(plan)`
+(`plan.repo`, sonst erstes `plan.repos`, nur bei existierendem Verzeichnis).
+`plan_complete` und `plan_todo` reichen das Verzeichnis durch; ein fehlender
+Repo-Pfad faellt mit Warnung auf den Prozess-cwd zurueck.
+
+**`plan_update` schrieb kaputte Strukturen (R15-B8).**
+`files="src/main.py"` wurde zeichenweise gespeichert — `auto_commit` iterierte
+danach ueber die Buchstaben und staggte per `git add -- .` den ganzen Worktree.
+`files`/`depends_on` werden jetzt auf Listen normalisiert (`_as_str_list`), andere
+Typen weist `_validate_changes` mit Klartext ab.
+
+
 ## [0.5.55] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 1 — Gates zu, stille Erfolge weg
@@ -223,23 +244,6 @@ statt verworfen, und ein ungueltiger Typ ergibt einen `parse`-Fehler statt `[]`.
   deferred, ohne dass jemand es merkte. Jetzt erkennt `_mark_tools_eager()` den
   Host-Prozess (`HERMES_PLUGIN_HOST_PROCESS=1`), überspringt den Patch und loggt eine
   Warnung mit den betroffenen Tools. In-process unverändert.
-
-## [0.5.53] — 2026-12-03
-
-### Hygiene — Manifest, Dependencies, Doku
-
-- **Dependency-Obergrenzen:** `rich>=13` → `rich>=13,<15`, `PyYAML>=6` → `PyYAML>=6,<7`
-  — in `pyproject.toml` **und** `plugin.yaml` gleichlautend (Doctor-Policy verlangt
-  Obergrenzen; Drift zwischen beiden Quellen ist damit ausgeschlossen).
-- **`repo:` aus `plugin.yaml` entfernt.** Das Feld steht nicht im Manifest-v2-Schema
-  (`_KNOWN_MANIFEST_FIELDS`) und erzeugte bei jedem Boot
-  `unknown manifest field(s) ignored: repo`. Die Repo-URL steht im README.
-- **`registry.deregister("todo")` entfernt.** Das Builtin heißt `todo_list` (Toolset
-  `todo`); ein Tool `todo` existiert nicht mehr. Der Aufruf war ein No-op, loggte aber
-  „built-in 'todo' tool deregistered“ — eine falsche Erfolgsmeldung. Tests
-  (`test_init.py`) prüfen jetzt das Gegenteil (`assert_not_called`), der Companion-Skill
-  beschreibt das Verhalten korrekt.
-- **Companion-Skill-Kopf** auf 0.5.53 gezogen (stand noch auf v0.5.44/1.8.1).
 
 <!-- END README_AUTO -->
 

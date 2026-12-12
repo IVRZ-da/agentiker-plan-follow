@@ -136,6 +136,9 @@ _SUBMODULE_ATTRS = {
     "git_branch": ".tools.auto",
     "git_tag": ".tools.auto",
     "auto_verify_task": ".tools.auto",
+    "plan_verify_cwd": ".tools.auto",
+    "_validate_changes": ".tools.task",
+    "_as_str_list": ".tools.task",
     "check_drift": ".tools.auto",
     "check_drift_report": ".tools.auto",
     # tools/review

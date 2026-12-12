@@ -393,6 +393,17 @@ def complete_task(task_id: str) -> dict:
     if plan.get("current_task") != task_id:
         return {"status": "error", "message": f"Task '{task_id}' is not the current task."}
 
+    # Ein Abbruch ist eine Entscheidung, kein Zwischenschritt: bis 0.5.55 liess
+    # sich ein abgebrochener Task einfach "fertig" klicken, sobald er wieder
+    # current war (Bughunt R15-B4).
+    if task.get("status") == "aborted":
+        return {
+            "status": "error",
+            "message": f"Task '{task_id}' ist abgebrochen und kann nicht abgeschlossen "
+                       "werden. Setze ihn zuerst per plan_update(status='pending') "
+                       "zurueck, wenn er wieder offen sein soll.",
+        }
+
     # Mark as completed
     task["status"] = "completed"
     _save_plan_state_to_memory(plan["plan_id"], task_id, "completed")
@@ -418,10 +429,15 @@ def complete_task(task_id: str) -> dict:
         logger.warning("Session-Update fehlgeschlagen: %s", exc)
 
     result = {
-        "status": "completed",
+        "status": "stalled" if plan.get("status") == "stalled" else "completed",
         "task_id": task_id,
         "next_task": plan.get("current_task"),
     }
+    if plan.get("status") == "stalled":
+        result["message"] = (
+            "Task abgeschlossen, aber kein freigebbarer Nachfolger — "
+            + str(plan.get("stall_reason") or "")
+        )
     return result
 
 
@@ -429,7 +445,9 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
     """Advance to next group when all tasks in current group are done."""
     current_group_id = None
     for gid, group in groups.items():
-        if group["status"] == "in_progress":
+        # .get(): ein von Hand gesetztes parallel_groups ohne status liess die
+        # Hot-Path-Tools mit KeyError sterben (Bughunt R15-B2).
+        if group.get("status") == "in_progress":
             current_group_id = gid
             break
 
@@ -442,17 +460,21 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
     # Check if ALL tasks in current group are completed
     all_done = all(
         plan["tasks"].get(tid, {}).get("status") == "completed"
-        for tid in current_group["tasks"]
+        for tid in current_group.get("tasks", [])
     )
 
     if not all_done:
         # Keep current group, set current_task to next incomplete task
         next_task = _find_next_in_group(plan, current_group)
-        plan["current_task"] = next_task
-        return
-
-    # Current group is fully done → mark as completed
-    current_group["status"] = "completed"
+        if next_task:
+            plan["current_task"] = next_task
+            return
+        # Kein offener Task mehr (nur abgebrochene): Gruppe schliessen, aber
+        # nicht als "completed" ausgeben (Bughunt R15-B4).
+        current_group["status"] = "aborted"
+    else:
+        # Current group is fully done → mark as completed
+        current_group["status"] = "completed"
 
     # Find next pending group
     next_group_id = None
@@ -461,7 +483,7 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
         if gid == current_group_id:
             found_current = True
             continue
-        if found_current and groups[gid]["status"] == "pending":
+        if found_current and groups[gid].get("status") == "pending":
             next_group_id = gid
             break
 
@@ -484,10 +506,15 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
 
 
 def _find_next_in_group(plan: dict, group: dict) -> Optional[str]:
-    """Find the next incomplete task in a group (for progress within group)."""
-    for tid in group["tasks"]:
+    """Find the next open task in a group (for progress within group).
+
+    Nur ``pending``/``in_progress`` gelten als offen: bis 0.5.55 wurde auch
+    ``aborted`` geliefert, der Task wurde wieder current und liess sich
+    abschliessen (Bughunt R15-B4).
+    """
+    for tid in group.get("tasks", []):
         t = plan["tasks"].get(tid)
-        if t and t["status"] != "completed":
+        if t and t.get("status") in ("pending", "in_progress"):
             return tid
     return None
 
@@ -510,11 +537,112 @@ def _advance_linear(plan: dict) -> None:
         _save_plan_state_to_memory(plan["plan_id"], next_task, "in_progress")
         _auto_lock_task_files(plan["tasks"][next_task])
     else:
+        # Offene Tasks ohne freigebbaren Nachfolger: dangling depends_on ist
+        # erreichbar (plan_update validiert erst seit R15), deshalb NICHT still
+        # "done" melden — der Plan lief sonst ins Leere und plan_current sagte
+        # "No active plan" mitten in offener Arbeit (Bughunt R15-B5).
+        open_tasks = [
+            tid for tid, tdef in plan["tasks"].items()
+            if tdef.get("status") in ("pending", "in_progress")
+        ]
         plan["current_task"] = None
-        _save_plan_state_to_memory(plan["plan_id"], "active", "done")
+        if open_tasks:
+            blockers = sorted({
+                dep
+                for tid in open_tasks
+                for dep in (plan["tasks"].get(tid, {}).get("depends_on") or [])
+                if plan["tasks"].get(dep, {}).get("status") != "completed"
+            })
+            plan["status"] = "stalled"
+            plan["stall_reason"] = (
+                f"offene Tasks: {', '.join(open_tasks)}; "
+                f"unerfüllbare depends_on: {', '.join(blockers) or 'keine (Zyklus?)'}"
+            )
+            _save_plan_state_to_memory(plan["plan_id"], "active", "stalled")
+        else:
+            plan.pop("stall_reason", None)
+            _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 
-def update_task(task_id: str, changes: dict, plan_id: str = "") -> Optional[dict]:
+def _as_str_list(value) -> list[str] | None:
+    """Normalisiert ein Datei-/Dependency-Feld auf eine Liste von Strings.
+
+    ``"src/main.py"`` → ``["src/main.py"]`` (nicht die Zeichen).
+    Unbekannte Typen ergeben ``None`` — der Aufrufer laesst das Feld dann
+    unangetastet, statt eine kaputte Struktur zu schreiben (Bughunt R15-B8).
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        return [text] if text else []
+    if isinstance(value, (list, tuple)):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return None
+
+
+_VALID_GROUP_STATUS = ("pending", "in_progress", "completed", "aborted")
+
+
+def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
+    """Meldet Fehler in ``plan_update``-changes im Klartext.
+
+    Deckt Typfehler (R15-B8) und kaputte ``parallel_groups`` ab (R15-B2): ein
+    von Hand gesetztes Gruppen-Dict ohne ``status`` liess plan_current,
+    plan_complete und plan_verify mit KeyError 'status' sterben.
+    """
+    problems: list[str] = []
+    for key in ("files", "depends_on"):
+        if key in changes and not isinstance(changes[key], (str, list, tuple)):
+            problems.append(
+                f"'{key}' muss Liste oder String sein, ist {type(changes[key]).__name__}"
+            )
+    for key in ("verify", "name", "review_profile"):
+        if key in changes and not isinstance(changes[key], str):
+            problems.append(
+                f"'{key}' muss String sein, ist {type(changes[key]).__name__}"
+            )
+    if "depends_on" in changes:
+        deps = _as_str_list(changes["depends_on"]) or []
+        task_ids = set((plan or {}).get("tasks", {}) or {})
+        if task_ids:
+            missing = [d for d in deps if d not in task_ids]
+            if missing:
+                problems.append(
+                    "unbekannte depends_on-IDs: " + ", ".join(missing)
+                    + " (dangling dependencies blockieren den Plan)"
+                )
+    if "parallel_groups" in changes:
+        groups = changes["parallel_groups"]
+        if not isinstance(groups, dict):
+            problems.append(
+                f"'parallel_groups' muss ein dict sein, ist {type(groups).__name__}"
+            )
+        else:
+            task_ids = set((plan or {}).get("tasks", {}) or {})
+            for gid, group in groups.items():
+                if not isinstance(group, dict):
+                    problems.append(f"parallel_group '{gid}' muss ein dict sein")
+                    continue
+                tasks = group.get("tasks")
+                if not isinstance(tasks, list) or not all(isinstance(t, str) for t in tasks):
+                    problems.append(
+                        f"parallel_group '{gid}': 'tasks' muss eine Liste von Task-IDs sein"
+                    )
+                elif task_ids:
+                    missing = [t for t in tasks if t not in task_ids]
+                    if missing:
+                        problems.append(
+                            f"parallel_group '{gid}': unbekannte Task-IDs {', '.join(missing)}"
+                        )
+                status = group.get("status")
+                if status is not None and status not in _VALID_GROUP_STATUS:
+                    problems.append(
+                        f"parallel_group '{gid}': status '{status}' ungültig "
+                        f"(erlaubt: {', '.join(_VALID_GROUP_STATUS)})"
+                    )
+    return problems
+
+
+def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
     """Update a task's properties (files, verify, depends_on, name, review_profile).
 
     Also supports updating plan-level properties (parallel_groups) by passing
@@ -542,15 +670,36 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> Optional[dict
     updated = False
 
     # Task-level updates
-    for key in ("files", "verify", "depends_on", "name", "review_profile"):
+    # Typen normalisieren: files/depends_on als String wurden bis 0.5.55
+    # zeichenweise gespeichert (auto_commit iterierte dann ueber "src/main.py"
+    # und staggte den ganzen Worktree — Bughunt R15-B8).
+    for key in ("files", "depends_on"):
         if key in changes:
-            task[key] = changes[key]
-            updated = True
+            norm = _as_str_list(changes[key])
+            if norm is not None:
+                task[key] = norm
+                updated = True
+    for key in ("verify", "name", "review_profile"):
+        if key in changes:
+            val = changes[key]
+            if isinstance(val, str):
+                task[key] = val
+                updated = True
 
     # Plan-level updates (applied to plan, not task)
-    for key in ("parallel_groups",):
-        if key in changes:
-            plan[key] = changes[key]
+    if "parallel_groups" in changes:
+        groups = changes["parallel_groups"]
+        if isinstance(groups, dict):
+            normalized_groups = {}
+            for gid, group in groups.items():
+                if not isinstance(group, dict):
+                    continue
+                entry = dict(group)
+                entry.setdefault("status", "pending")
+                if not isinstance(entry.get("tasks"), list):
+                    entry["tasks"] = []
+                normalized_groups[gid] = entry
+            plan["parallel_groups"] = normalized_groups
             updated = True
 
     if not updated:
@@ -992,6 +1141,9 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     # Auto-Verify: execute the verify command
     if auto_verify:
         verify_cmd = current.get("verify", "")
+        # Der Befehl gehoert ins Plan-Repo, nicht in den Session-cwd
+        # (Bughunt R15-B19: pytest exit 4 "no tests ran" bei relativen Pfaden).
+        verify_cwd = plan_core.plan_verify_cwd(plan_core._get_active_plan())
         if not str(verify_cmd or "").strip():
             # Kein verify hinterlegt: der Task darf fertig werden (Ops-Tasks ohne
             # pruefbares Artefakt sind legitim), aber nicht STILL (Bughunt
@@ -1006,12 +1158,12 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
         else:
             max_retries = args.get("auto_retry", 0)
             retry_count = 0
-            verify_result = plan_core.auto_verify_task(verify_cmd)
+            verify_result = plan_core.auto_verify_task(verify_cmd, cwd=verify_cwd)
         while verify_result["status"] == "failed" and retry_count < max_retries:
             retry_count += 1
             import time
             time.sleep(3)  # Kurze Pause vor Retry
-            verify_result = plan_core.auto_verify_task(verify_cmd)
+            verify_result = plan_core.auto_verify_task(verify_cmd, cwd=verify_cwd)
         if verify_result["status"] == "failed":
             # Das Review-Ergebnis gehoert zum Stand VOR diesem Verify-Versuch.
             # Scheitert der Verify, ist es wertlos und wuerde das Gate dauerhaft
@@ -1100,6 +1252,13 @@ def plan_update_tool(args: dict, **kwargs) -> str:
         return fmt_err("task_id is required")
     if not changes:
         return fmt_err("changes is required (at least one field)")
+
+    plan_for_validation = (
+        plan_core._load_plan(plan_id) if plan_id else plan_core._get_active_plan()
+    )
+    problems = plan_core._validate_changes(changes, plan_for_validation)
+    if problems:
+        return fmt_err("Ungültige changes: " + "; ".join(problems))
 
     result = plan_core.update_task(task_id, changes, plan_id)
     if result is None:
