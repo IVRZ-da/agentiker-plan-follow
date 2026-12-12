@@ -207,6 +207,9 @@ def _register_session_locked(
         "plan_id": plan_id,
         "goal": goal,
         "cwd": cwd,
+        # PID macht den Eintrag pruefbar: cleanup_stale_sessions laesst lebende
+        # Prozesse stehen, auch wenn der Heartbeat alt ist (R15-A4).
+        "pid": os.getpid(),
     }
     _atomic_write(SESSIONS_FILE, sessions)
     return sessions
@@ -222,7 +225,13 @@ def unregister_session(session_id: str) -> dict:
 
 
 def update_session(session_id: str, **kwargs) -> dict:
-    """Update session fields (plan_id, goal, cwd, last_seen)."""
+    """Update session fields (plan_id, goal, cwd, last_seen).
+
+    Semantik der uebergebenen Felder: ``None`` = Feld nicht anfassen,
+    ``""`` = bewusst loeschen. Bis 0.5.56 ueberschrieb jeder Aufruf blind —
+    ein fremder Kontext mit leerem Plan loeschte damit den Besitz-Marker der
+    arbeitenden Session (Bughunt R15-A2).
+    """
     with _state_lock():
         sessions = _atomic_read(SESSIONS_FILE)
         if session_id not in sessions:
@@ -231,7 +240,10 @@ def update_session(session_id: str, **kwargs) -> dict:
         sessions[session_id]["last_seen"] = now
         for key in ("plan_id", "goal", "cwd"):
             if key in kwargs:
-                sessions[session_id][key] = kwargs[key]
+                value = kwargs[key]
+                if value is None:
+                    continue
+                sessions[session_id][key] = value
         _atomic_write(SESSIONS_FILE, sessions)
         return sessions
 
@@ -253,17 +265,54 @@ def cleanup_stale_sessions(max_age_minutes: int = 60) -> int:
         return _cleanup_stale_sessions_locked(max_age_minutes)
 
 
+def _pid_alive(pid: object) -> bool:
+    """True, wenn die PID zu einem laufenden Prozess gehoert (Linux: /proc)."""
+    try:
+        pid_int = int(pid)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if pid_int <= 0:
+        return False
+    try:
+        os.kill(pid_int, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # existiert, gehoert nur jemand anderem
+    except OSError:
+        return False
+    return True
+
+
 def _stale_session_ids(sessions: dict, max_age_minutes: int) -> list[str]:
-    """Session-IDs, die cleanup_stale_sessions entfernen wuerde (Alter oder kaputter Stempel)."""
+    """Session-IDs, die cleanup_stale_sessions entfernen wuerde.
+
+    Regeln (Bughunt R15-A4):
+    * ``max_age_minutes <= 0`` heisst "alles aufraeumen" (Test-/Zwangsmodus).
+    * Ein Eintrag mit lebender PID bekommt eine Gnadenfrist — ein langer Turn
+      (Build, Review, Subagent) erneuert den Heartbeat nicht und die Session
+      galt sonst nach 60 Minuten als tot, ihr Plan wurde adoptierbar.
+    * Oberhalb ``_HARD_STALE_MINUTES`` (12 h) gilt wieder das Alter: ein Turn
+      dauert nicht halb so lange, und eine 2020-Session mit wiederverwendeter
+      PID soll nicht ewig leben.
+    """
     now = datetime.now(timezone.utc)
     stale = []
     for sid, s in sessions.items():
+        if max_age_minutes <= 0:
+            stale.append(sid)
+            continue
         last = s.get("last_seen", s.get("registered", ""))
         try:
             age = (now - datetime.fromisoformat(last)).total_seconds() / 60
-            if age > max_age_minutes:
-                stale.append(sid)
         except (ValueError, TypeError):
+            stale.append(sid)
+            continue
+        if age > _HARD_STALE_MINUTES:
+            stale.append(sid)
+            continue
+        limit = _PID_GRACE_MINUTES if _pid_alive(s.get("pid")) else max_age_minutes
+        if age > limit:
             stale.append(sid)
     return stale
 
@@ -281,7 +330,12 @@ def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
 # Einheitliche Schwellen: Anzeige und Cleanup benutzen dieselben Werte.
 # Vorher zeigte der Banner ">30 Min" als stale, waehrend cleanup 120 Min wartete.
 LOCK_STALE_MIN = 30
-SESSION_STALE_MIN = 60
+SESSION_STALE_MIN = 180
+# Gnadenfrist fuer Eintraege mit lebender PID und harte Obergrenze (siehe
+# _stale_session_ids): ein langer Turn darf die Session nicht toeten, eine
+# uralte Session mit wiederverwendeter PID soll aber nicht ewig leben.
+_PID_GRACE_MINUTES = 180
+_HARD_STALE_MINUTES = 720
 
 
 # ─── Lock Management ──────────────────────────────────────────────────────────

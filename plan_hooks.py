@@ -74,7 +74,10 @@ def _snapshot_entry() -> dict:
     return _snapshots.setdefault(
         _snap_key(), {"git": {}, "git_ts": 0.0, "drift": [], "drift_ts": 0.0}
     )
-_drift_reported: tuple = ()
+#: Dedupe-Signatur je Session. War prozessweit: Session B mit derselben
+#: Drift-Liste (gleiches Repo!) traf die Signatur von A und sah den Banner nie
+#: (Bughunt R15-A5). Wird in on_session_finalize mit _snapshots aufgeraeumt.
+_drift_reported: dict[str, tuple] = {}
 _SNAPSHOT_TTL = 120.0
 
 
@@ -125,9 +128,15 @@ def _do_coordination_housekeeping(current: Optional[dict], session_id: str = "")
     plan_id = plan.get("plan_id", "") if plan else ""
     goal = plan.get("goal", "") if plan else ""
 
+    # Nur schreiben, was dieser Kontext WIRKLICH kennt. `plan` kommt aus dem
+    # Kontext-Slot; in einem fremden Thread ist der leer, waehrend `sid` aus dem
+    # Hook-Payload die echte, arbeitende Session ist. Mit plan_id="" wurde deren
+    # Besitz-Marker geloescht — Banner leer, Plan adoptierbar (Bughunt R15-A2).
+    known_fields = {"plan_id": plan_id, "goal": goal} if plan else {}
+
     registered = coord_state.get_session(sid)
     if registered:
-        coord_state.update_session(sid, plan_id=plan_id, goal=goal)
+        coord_state.update_session(sid, **known_fields)
     else:
         coord_state.register_session(sid, plan_id=plan_id, goal=goal)
 
@@ -525,17 +534,17 @@ def _build_git_banner() -> list[str]:
 
 def _build_drift_banner() -> list[str]:
     """Drift aus dem Snapshot + proaktive Warnungen — je Aenderung nur einmal."""
-    global _drift_reported
     lines = []
     try:
-        entry = _snapshots.get(_snap_key())
+        key = _snap_key()
+        entry = _snapshots.get(key)
         drift = list(entry["drift"] if entry is not None else _drift_snapshot)
         drift_warnings = plan_core.get_drift_warnings()
 
         signature = (tuple(drift), tuple(drift_warnings))
-        if signature == _drift_reported:
+        if signature == _drift_reported.get(key):
             return lines
-        _drift_reported = signature
+        _drift_reported[key] = signature
 
         if drift:
             lines.append("║  ⚠️  DRIFT DETECTED")
@@ -1207,6 +1216,17 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
                 return _build_banner(nudge, session_id=session_id)
             return None
 
+        # ─── Auto-Coordination Housekeeping ─────────────────────────────
+        # Session-Heartbeat + Auto-Locks. Laeuft JEDEN Turn, bewusst VOR dem
+        # Frequenz-Gate: bis 0.5.56 wurde `last_seen` nur alle
+        # _BANNER_FULL_EVERY_N_TURNS Turns erneuert, und ein langer Turn
+        # (Build/Review/Subagent) sprengte das 60-Minuten-Fenster — die lebende
+        # Session galt als tot, ihr Plan wurde adoptierbar (Bughunt R15-A4).
+        try:
+            _do_coordination_housekeeping(current, session_id=session_id)
+        except Exception:
+            pass  # Best-effort
+
         # ─── Banner-Frequenz-Check ─────────────────────────────────────────
         # Wechsel von (Session, Plan, Task)? → sofort voller Banner + Counter reset
         task_id = current.get("task_id", "")
@@ -1232,13 +1252,6 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
 
         # Counter reset fuer naechste Runde
         _banner_turn_counter = 0
-
-        # ─── Auto-Coordination Housekeeping ─────────────────────────────
-        # Session heartbeat + auto-lock task files (Lock nur mit Flag)
-        try:
-            _do_coordination_housekeeping(current, session_id=session_id)
-        except Exception:
-            pass  # Best-effort
 
         # Build banner sections — jeder Teil einzeln abgesichert, damit ein
         # defekter Builder sichtbar wird statt den ganzen Banner zu verschlucken.
@@ -1485,6 +1498,8 @@ def on_session_finalize(**kwargs: Any) -> None:
             _recovered_sessions.discard(session_id)
             _nudge_turns.pop(session_id, None)
             _NUDGE_SESSIONS.discard(session_id)
+            # Drift-Dedupe je Session sonst monoton (R15-A5)
+            _drift_reported.pop(session_id, None)
             # Session-Slot freigeben — ohne das wuchs STATE._slots monoton
             # (Bughunt R14, P3: 120 Sessions ≈ 0,5 MB, nie zurueck).
             try:

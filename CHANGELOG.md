@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.5.57] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 3 — Session-Isolation
+
+Schliesst die fuenf P2-Befunde aus dem Session-/State-Bereich. Der rote Faden war
+ein prozessglobaler Zustand, der pro Session gelten muss.
+
+**`get_session_id()` vererbte die Session des Main-Threads an fremde Threads (R15-A1).**
+`session_scope.runtime_session_id()` liefert im fremden Thread absichtlich `""`;
+danach fiel die Funktion auf den prozessweiten `STATE.session_id` zurueck — genau
+die zuletzt gesehene ID des Main-Threads. Ein Gateway-Worker, MCP- oder Tool-Thread
+schrieb damit `sessions.json`, Locks und Drift-Zustand unter einer fremden Session.
+Neu: Fremde Threads bekommen eine **thread-lokale** ID (`threading.local()`), stabil
+pro Thread; `STATE.session_id` gilt nur fuer den Main-Thread. `reset_session_id()`
+leert beides.
+
+**Housekeeping loeschte den Besitz-Marker einer anderen Session (R15-A2).**
+`_do_coordination_housekeeping` holte `plan_id`/`goal` aus dem Kontext-Slot, die
+Session-ID aber aus dem Hook-Payload. Passte beides nicht zusammen (fremder Thread:
+Slot leer), wurde `plan_id=""` in den Eintrag der *arbeitenden* Session geschrieben —
+Banner leer, `get_current_task_fresh` liefert `None`, `index_owner` gibt den Plan
+frei. Neu: es werden nur bekannte Felder geschrieben, und `update_session` hat eine
+Semantik (`None` = nicht anfassen, `""` = bewusst loeschen).
+
+**`_update_plans_index` war ein ungelockter Read-modify-write (R15-A3).**
+Zwei gleichzeitige Plananlagen sahen beide einen freien Index; der letzte Write
+gewann, der Recovery-Anker des Verlierers war weg — und beim naechsten Start
+adoptierte die Verlierer-Session den Plan der anderen. Neu:
+`plans_index_lock()` (fcntl.flock auf `.plans_index.lock`) um Lesen+Schreiben, und
+der eigene Plan wird **vor** dem Anker in `sessions.json` registriert, damit die
+Besitz-Pruefung auch beim ersten Schreiber greift.
+
+**Heartbeat hing an der Banner-Frequenz (R15-A4).**
+`_do_coordination_housekeeping` lief erst hinter dem Frequenz-Gate, `last_seen`
+wurde also nur alle vier Turns erneuert. Ein langer Turn (Build, Review, Subagent)
+sprengte das 60-Minuten-Fenster: die lebende Session galt als tot, ihr Plan wurde
+adoptierbar. Neu: Housekeeping laeuft jeden Turn (vor dem Gate); Sessions tragen
+ihre `pid`, und `cleanup_stale_sessions` laesst lebende Prozesse bis zu 12 h stehen
+(Gnadenfrist 180 min, `max_age_minutes<=0` raeumt weiterhin alles). TTL fuer
+`index_owner`/`SESSION_STALE_MIN` von 60 auf 180 Minuten.
+
+**Drift-Dedupe war prozessweit (R15-A5).**
+`_drift_reported` war ein Tupel fuer den ganzen Prozess — Session B mit derselben
+Drift-Liste (gleiches Repo!) traf die Signatur von A und sah die Warnung nie. Neu:
+`dict[str, tuple]` je Session, geraeumt in `on_session_finalize`.
+
+**Mitgenommen (R15-A12, P3):** der Index-Kollisionshinweis lief als roher
+`STATE.drift_warnings.append()` in den Scope der zuletzt schreibenden fremden
+Session; jetzt `record_drift_warning()` (setzt Scope, dedupliziert).
+
+**Tests:** 15 neue in `tests/test_r15_welle3.py`. Fuenf Bestandstests auf die neue
+Semantik umgestellt (Sessions ohne `pid` gelten nach Alter als stale, `index_owner`
+mit 200 statt 90 Minuten); `conftest`/`test_hooks` resetten `_drift_reported` als
+dict.
+
 ## [0.5.56] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 2 — Datenintegritaet

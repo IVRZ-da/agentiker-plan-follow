@@ -446,10 +446,10 @@ class TestBuildDriftBanner:
         import plan_follow.plan_hooks as ph
 
         ph._drift_snapshot = []
-        ph._drift_reported = ()
+        ph._drift_reported = {}
         yield
         ph._drift_snapshot = []
-        ph._drift_reported = ()
+        ph._drift_reported = {}
 
     def test_no_drift(self):
         from plan_follow.plan_hooks import _build_drift_banner

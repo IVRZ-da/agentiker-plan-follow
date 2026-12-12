@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -25,6 +26,17 @@ from .resolver import (
 from .state import STATE
 
 logger = logging.getLogger("plan_follow")
+
+# Main-Thread-Identitaet einmal festhalten: threading.main_thread() ist stabil,
+# aber der Vergleich laeuft im Hot-Path (jeder get_session_id()-Aufruf).
+_MAIN_THREAD_IDENT = threading.main_thread().ident
+# Pro-Thread-Session-ID (R15-A1). STATE.session_id gilt nur fuer den Main-Thread.
+_THREAD_SESSION = threading.local()
+
+
+def _is_main_thread() -> bool:
+    """True, wenn der aktuelle Thread der Hauptthread dieses Prozesses ist."""
+    return threading.get_ident() == _MAIN_THREAD_IDENT
 
 
 class PlanConflictError(RuntimeError):
@@ -55,16 +67,26 @@ def _runtime_session_id() -> str:
 def get_session_id() -> str:
     """Get the current Hermes session ID, with fallback.
 
-    Reihenfolge: ContextVar des Gateways (pro Session korrekt) → ``HERMES_SESSION_ID`` aus
-    der Env → ``SESSION_ID`` → einmalig erzeugte UUID. ``STATE.session_id`` ist nur noch ein
-    Zwischenspeicher fuer den UUID-Fall; sobald die Laufzeit eine echte ID liefert, gewinnt
-    immer diese — ein prozessweiter Cache darf keine Session an die andere vererben.
+    Reihenfolge: ContextVar des Gateways (pro Session korrekt) → Env → prozessweiter
+    Cache (nur Main-Thread) → UUID.
+
+    Fremde Threads bekommen eine **thread-lokale** ID. ``STATE.session_id`` ist
+    prozessweit; im Gateway laufen mehrere Sessions im selben Prozess, und ein
+    Worker-/MCP-Thread ohne eigenen Runtime-Kontext erbte bisher die ID des
+    Main-Threads — Locks, ``sessions.json`` und Drift-Zustand landeten damit unter
+    einer fremden Session (Bughunt R15-A1).
     """
     runtime = _runtime_session_id()
     if runtime:
-        if STATE.session_id != runtime:
+        if _is_main_thread() and STATE.session_id != runtime:
             STATE.session_id = runtime
         return runtime
+    if not _is_main_thread():
+        sid = getattr(_THREAD_SESSION, "session_id", None)
+        if not sid:
+            sid = str(uuid.uuid4())
+            _THREAD_SESSION.session_id = sid
+        return sid
     if STATE.session_id:
         return STATE.session_id
     sid = str(uuid.uuid4())
@@ -75,6 +97,7 @@ def get_session_id() -> str:
 def reset_session_id() -> None:
     """Reset the cached session ID (for testing)."""
     STATE.session_id = None
+    _THREAD_SESSION.session_id = None
 
 
 # ─── In-Memory Cache ─────────────────────────────────────────────────────────
@@ -175,7 +198,7 @@ def _to_utc_iso(value: object) -> str:
     return dt.astimezone(timezone.utc).isoformat()
 
 
-INDEX_OWNER_TTL_MINUTES = 60
+INDEX_OWNER_TTL_MINUTES = 180
 _INDEX_WARNED: set = set()
 
 
@@ -296,6 +319,43 @@ def index_status_hint() -> str:
             f"unberührt — fremde Task-IDs in Fehlermeldungen kommen daher.")
 
 
+@contextmanager
+def plans_index_lock():
+    """Prozessuebergreifender Lock fuer den plans_index-Read-modify-write.
+
+    ``_update_plans_index`` las, entschied und schrieb ohne Lock; zwei
+    gleichzeitige Plananlagen sahen beide einen freien Index und der letzte
+    Write gewann — der Recovery-Anker des Verlierers war weg (Bughunt R15-A3).
+    """
+    lock_path = resolve_plans_dir() / ".plans_index.lock"
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lock_path, "a+")  # noqa: SIM115 - muss ueber den Lock-Block leben
+    except OSError:
+        logger.debug("plans_index-Lock nicht anlegbar, RMW ohne Lock", exc_info=True)
+        yield
+        return
+    try:
+        try:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        except (ImportError, OSError):
+            logger.debug("plans_index flock nicht verfuegbar", exc_info=True)
+        yield
+    finally:
+        try:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except (ImportError, OSError):
+            pass
+        try:
+            fh.close()
+        except OSError:
+            pass
+
+
 def _update_plans_index(plan: dict) -> None:
     """Write active plan info to a small index file for session recovery.
 
@@ -303,7 +363,16 @@ def _update_plans_index(plan: dict) -> None:
     nicht überschrieben: der eigene Plan lebt dann in ``sessions.json`` weiter (und in der
     eigenen Plan-Datei), der fremde Anker bleibt für dessen Recovery intakt. Vorher gewann
     schlicht der letzte Schreiber — und die andere Session verlor ihren aktiven Plan.
+
+    Lesen und Schreiben laufen unter ``plans_index_lock()`` (Bughunt R15-A3), und der
+    eigene Plan wird *vor* dem Schreiben in ``sessions.json`` registriert — sonst sieht
+    die Besitz-Prüfung den ersten Schreiber nicht.
     """
+    with plans_index_lock():
+        _update_plans_index_locked(plan)
+
+
+def _update_plans_index_locked(plan: dict) -> None:
     index = {}
     if resolve_plans_index().exists():
         try:
@@ -323,9 +392,19 @@ def _update_plans_index(plan: dict) -> None:
                     hint = (f"plans_index.json gehört Session {owner[:20]} (Plan '{foreign}') — "
                             f"eigener Plan '{plan.get('plan_id')}' wird nicht als globaler "
                             f"Anker eingetragen")
-                    STATE.drift_warnings.append(hint)
+                    # record_drift_warning setzt den Scope; ein roher append landete
+                    # im Scope der zuletzt schreibenden fremden Session (R15-A12).
+                    try:
+                        from .. import plan_core
+
+                        plan_core.record_drift_warning(hint)
+                    except Exception:  # pragma: no cover - Anzeige darf nie werfen
+                        STATE.drift_warnings.append(hint)
                     logger.info(hint)
                 return
+        # Eigene Registrierung VOR dem Anker: damit ist der Besitz fuer die
+        # naechste Session auch dann sichtbar, wenn sie den Index liest.
+        _register_own_plan(plan)
         index["active_plan_id"] = plan["plan_id"]
         index["active_goal"] = plan.get("goal", "")[:80]
         index["active_since"] = _to_utc_iso(plan.get("created", ""))

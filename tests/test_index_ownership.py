@@ -74,8 +74,10 @@ class TestIndexOwnership:
     def test_stale_owner_blockiert_nicht(self, base_mod, coord, me, tmp_path):
         coord.register_session("dead", plan_id="plan-b")
         sessions = coord.get_sessions()
+        # Ohne PID und ausserhalb der TTL: dieser Eintrag gilt als tot.
+        sessions["dead"].pop("pid", None)
         sessions["dead"]["last_seen"] = (
-            datetime.now(timezone.utc) - timedelta(minutes=90)).isoformat()
+            datetime.now(timezone.utc) - timedelta(minutes=200)).isoformat()
         coord._atomic_write(coord.SESSIONS_FILE, sessions)
         _write_index(base_mod, "plan-b")
 

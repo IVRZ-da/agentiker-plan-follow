@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 4 hooks · 13 templates · 1960 tests · 0.5.56
+> 39 tools · 4 hooks · 13 templates · 1999 tests · 0.5.57
 
-[![Version](https://img.shields.io/badge/version-0.5.56-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1960%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.57-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1999%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.56-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1984%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.57-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1999%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.56
+**Version:** 0.5.57
 
-**Tests:** 1984 tests
+**Tests:** 1999 tests
 
 **Tools (39):**
 
@@ -193,6 +193,23 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.57] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 3 — Session-Isolation
+
+Schliesst die fuenf P2-Befunde aus dem Session-/State-Bereich. Der rote Faden war
+ein prozessglobaler Zustand, der pro Session gelten muss.
+
+**`get_session_id()` vererbte die Session des Main-Threads an fremde Threads (R15-A1).**
+`session_scope.runtime_session_id()` liefert im fremden Thread absichtlich `""`;
+danach fiel die Funktion auf den prozessweiten `STATE.session_id` zurueck — genau
+die zuletzt gesehene ID des Main-Threads. Ein Gateway-Worker, MCP- oder Tool-Thread
+schrieb damit `sessions.json`, Locks und Drift-Zustand unter einer fremden Session.
+Neu: Fremde Threads bekommen eine **thread-lokale** ID (`threading.local()`), stabil
+pro Thread; `STATE.session_id` gilt nur fuer den Main-Thread. `reset_session_id()`
+leert beides.
+
+
 ## [0.5.56] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 2 — Datenintegritaet
@@ -232,18 +249,6 @@ cosmetic|low|info|note → suggestion), case-insensitiv, **unbekannte Severity �
 `error` (fail-closed)**. Zusaetzlich wird `issues` als einzelnes dict gewrappt
 statt verworfen, und ein ungueltiger Typ ergibt einen `parse`-Fehler statt `[]`.
 
-
-## [0.5.54] — 2026-12-03
-
-### Host-Isolation — Fehlschlag sichtbar machen
-
-- **Eager-Markierung im Plugin-Host übersprungen.** `plugins.isolation: host` lädt
-  Plugin-Code in einem eigenen Prozess mit einer eigenen Kopie der Core-Module; der
-  Append an `toolsets._HERMES_CORE_TOOLS` erreicht Hermes dort nie. Bisher blieb das
-  still: die Hot-Path-Tools (`plan_create`, `plan_current`, `plan_complete`) wurden
-  deferred, ohne dass jemand es merkte. Jetzt erkennt `_mark_tools_eager()` den
-  Host-Prozess (`HERMES_PLUGIN_HOST_PROCESS=1`), überspringt den Patch und loggt eine
-  Warnung mit den betroffenen Tools. In-process unverändert.
 
 <!-- END README_AUTO -->
 
