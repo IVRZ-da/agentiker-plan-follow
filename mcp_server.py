@@ -50,6 +50,12 @@ def _get_core():
     return plan_core
 
 
+# Statuswerte fuer set_plan_status. ``completed`` und ``aborted`` haben eigene
+# Zweige; alles andere muss hier stehen, sonst schreibt das Tool beliebige
+# Strings in die Plan-Datei (Bughunt R15-C10).
+_MCP_TASK_STATUSES = {"pending", "in_progress", "blocked", "cancelled"}
+
+
 def _plugin_version() -> str:
     """Version aus der VERSION-Datei — kein hartkodierter Drift zum Plugin."""
     try:
@@ -140,15 +146,42 @@ def create_plan_from_mcp(goal: str, template: str = "fix", tasks: list = None) -
 
     Returns:
         JSON string with created plan info.
+
+    ``plan_create_tool`` liefert einen gerenderten String; bis 0.5.54 wurde
+    daraus unbesehen ``success: True`` — auch bei Template-Fehler oder
+    blockiertem Peer-Review (Bughunt R15-C10). Erfolg wird jetzt am Zustand
+    gemessen (neuer Plan auf Platte), nicht an der Existenz eines Strings.
     """
     try:
         from .plan_tools import plan_create_tool
+
+        pc = _get_core()
+        before = {
+            str(p.get("plan_id")) for p in (pc.list_plans(include_archived=False) or [])
+            if isinstance(p, dict) and p.get("plan_id")
+        }
         args = {"goal": goal, "template": template}
         if tasks:
             args["params"] = {"tasks": tasks}
             args["template"] = "multi"
         result = plan_create_tool(args)
-        return json.dumps({"success": True, "result": str(result)}, indent=2)
+        after = {
+            str(p.get("plan_id")) for p in (pc.list_plans(include_archived=False) or [])
+            if isinstance(p, dict) and p.get("plan_id")
+        }
+        created = sorted(after - before)
+        if not created:
+            return json.dumps({
+                "success": False,
+                "error": "Plan wurde nicht erstellt (Template-Fehler, Kollision oder "
+                         "blockiertes Peer-Review).",
+                "result": str(result),
+            }, indent=2)
+        return json.dumps({
+            "success": True,
+            "plan_id": created[0],
+            "result": str(result),
+        }, indent=2)
     except Exception as e:
         return json.dumps({"success": False, "error": str(e)})
 
@@ -187,6 +220,20 @@ def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
                             "error": f"Plan '{plan_id}' konnte nicht aktiviert werden",
                         })
             result = pc.complete_task(task_id)
+            # complete_task liefert dict mit status/message; ein Fehlschlag
+            # (falscher Task, Gate) darf nicht als success:true gehen
+            # (Bughunt R15-C10).
+            ok = isinstance(result, dict) and str(result.get("status")) in (
+                "completed", "already_completed")
+            if not ok:
+                return json.dumps({
+                    "success": False,
+                    "plan_id": plan.get("plan_id"),
+                    "status": (result or {}).get("status") if isinstance(result, dict) else None,
+                    "error": ((result or {}).get("message") if isinstance(result, dict) else None)
+                             or "complete_task fehlgeschlagen",
+                    "result": str(result),
+                }, indent=2)
             return json.dumps({
                 "success": True,
                 "plan_id": plan.get("plan_id"),
@@ -197,11 +244,17 @@ def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
             pc._save_plan(plan)
             return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
                                "result": f"Task '{task_id}' aborted"})
-        else:
+        elif status in _MCP_TASK_STATUSES:
             plan["tasks"][task_id]["status"] = status
             pc._save_plan(plan)
             return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
                                "result": f"Task '{task_id}' set to '{status}'"})
+        else:
+            return json.dumps({
+                "success": False,
+                "error": f"Unbekannter Status '{status}'. Erlaubt: "
+                         + ", ".join(sorted(_MCP_TASK_STATUSES | {"aborted", "completed"})),
+            })
     except Exception as e:
         return json.dumps({"success": False, "error": str(e)})
 

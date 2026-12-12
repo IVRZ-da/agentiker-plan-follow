@@ -101,12 +101,17 @@ class TestValidateReviewResultEdgeCases:
     """Coverage: validate_review_result() line 170 — issues not a list."""
 
     def test_issues_is_not_a_list(self):
-        """When issues is not a list, it's replaced with empty list."""
+        """Issues mit falschem Typ sind fail-closed: ein parse-Fehler blockt.
+
+        Bis 0.5.54 wurde der Wert still zu [] und das Gate oeffnete sich
+        (Bughunt R15-B1).
+        """
         from plan_follow.plan_review import validate_review_result
 
         result = validate_review_result({"passed": True, "issues": "not-a-list", "status": "passed", "summary": ""})
-        assert result["passed"] is True
-        assert result["issues"] == []
+        assert result["passed"] is False
+        assert result["issues"][0]["check"] == "parse"
+        assert result["issues"][0]["severity"] == "error"
 
     def test_issues_is_none(self):
         """When issues is None, it's replaced with empty list."""
@@ -124,8 +129,8 @@ class TestValidateReviewResultEdgeCases:
         assert result["passed"] is False
         assert result["status"] == "failed"
 
-    def test_issue_with_invalid_severity_defaults_to_warning(self):
-        """An issue with invalid severity gets 'warning'."""
+    def test_issue_with_invalid_severity_defaults_to_error(self):
+        """Unbekannte Severity wird fail-closed zu 'error' (Bughunt R15-B1)."""
         from plan_follow.plan_review import validate_review_result
 
         result = validate_review_result({
@@ -134,7 +139,7 @@ class TestValidateReviewResultEdgeCases:
             "issues": [{"check": "c1", "severity": "catastrophic", "message": "boom", "file": "a.py", "line": 5}],
             "summary": "",
         })
-        assert result["issues"][0]["severity"] == "warning"
+        assert result["issues"][0]["severity"] == "error"
 
     def test_issue_with_non_int_line_defaults_to_zero(self):
         """An issue with non-int line gets 0."""

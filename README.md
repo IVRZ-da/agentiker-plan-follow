@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 4 hooks · 13 templates · 1924 tests · 0.5.54
+> 39 tools · 4 hooks · 13 templates · 1960 tests · 0.5.55
 
-[![Version](https://img.shields.io/badge/version-0.5.54-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.55-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1960%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.54-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1924%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.55-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-1960%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.54
+**Version:** 0.5.55
 
-**Tests:** 1924 tests
+**Tests:** 1960 tests
 
 **Tools (39):**
 
@@ -193,6 +193,25 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.55] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 1 — Gates zu, stille Erfolge weg
+
+Runde 15 (Session `722f9d7a-adb`) fand 49 Einzelbefunde, davon 1× P1, 22× P2. Diese
+Welle schließt alle Gate- und Erfolgsmeldungs-Befunde; Datenintegritaet,
+Session-Isolation und die Randmodule folgen in Wellen 2–4.
+
+**P1 — Review-Gate war fail-open.**
+`validate_review_result` normalisierte Severities nur gegen
+`error|warning|suggestion` und machte aus allem anderen `warning`. `plan_peer_review`
+vergibt aber selbst `critical`/`important`/`cosmetic` — ein kritisches Finding
+(SQL-Injection) erzeugte damit `passed=True`, und `plan_complete` oeffnete das Gate
+ohne Review. Neu: `_SEVERITY_MAP` (critical|blocker|high|important → error,
+cosmetic|low|info|note → suggestion), case-insensitiv, **unbekannte Severity →
+`error` (fail-closed)**. Zusaetzlich wird `issues` als einzelnes dict gewrappt
+statt verworfen, und ein ungueltiger Typ ergibt einen `parse`-Fehler statt `[]`.
+
+
 ## [0.5.54] — 2026-12-03
 
 ### Host-Isolation — Fehlschlag sichtbar machen
@@ -221,24 +240,6 @@ Supply the tasks either as template=<name>... |
   (`test_init.py`) prüfen jetzt das Gegenteil (`assert_not_called`), der Companion-Skill
   beschreibt das Verhalten korrekt.
 - **Companion-Skill-Kopf** auf 0.5.53 gezogen (stand noch auf v0.5.44/1.8.1).
-
-## [0.5.52] — 2026-12-03
-
-### Build-Fix — Plugin ließ sich nicht installieren (Flat-Layout)
-
-Ohne Paket-Deklaration im `pyproject.toml` scheiterte der Wheel-Build an der
-Flat-Layout-Autoerkennung: `error: Multiple top-level packages discovered in a
-flat-layout: ['data', 'skills', 'dashboard', 'references']`. Der Plugin-Manager
-konnte die Dependencies dadurch nicht installieren (`hermes status` brach mit
-`Call to setuptools.build_meta.get_requires_for_build_editable failed` ab) und
-legte pro Versuch einen neuen Env-Baum an.
-
-- `[tool.setuptools] packages = []` — Hermes lädt das Plugin aus seinem
-  Verzeichnis als Paket `plan_follow`; eine Kopie in `site-packages` würde diese
-  Fassung verschatten und nach Updates veralteten Code ausliefern.
-- `requires = ["setuptools>=69", "wheel"]`.
-- Verifiziert mit `uv build --wheel` und dem echten PM-Pfad (Member-Snapshot
-  `plugin-sources/plan_follow-2c1dc191bbd636df`).
 
 <!-- END README_AUTO -->
 

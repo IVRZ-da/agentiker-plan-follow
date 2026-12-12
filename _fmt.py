@@ -187,7 +187,16 @@ def _capture(renderable) -> str:
 # Standard-Responses: fmt_ok / fmt_err
 # ═══════════════════════════════════════════════════════════════════
 
-_FAILURE_STATUS = {"error", "failed", "failure", "aborted", "cancelled", "blocked", "partial"}
+_FAILURE_STATUS = {
+    "error", "failed", "failure", "aborted", "cancelled", "blocked", "partial",
+    # Bis 0.5.54 fehlten diese Werte: plan_time(status) mit not_found und
+    # plan_lock(unlock) mit not_holder rendeten ein gruenes "Success"-Panel
+    # (Bughunt R15-C8). Die Liste deckt alle Statuswerte ab, die die
+    # Produktion tatsaechlich zurueckgibt (Erhebung: siehe R15-FINDINGS).
+    "not_found", "not_holder", "not_locked", "invalid_status",
+    "review_files_missing", "coverage_failed", "coverage_unmeasured",
+    "degraded", "timeout", "denied", "missing", "expired", "unchecked",
+}
 
 
 def _payload_failed(data: dict) -> bool:

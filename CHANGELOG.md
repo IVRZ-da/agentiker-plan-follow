@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.5.55] — 2026-12-12
+
+### Bug-Hunt Runde 15, Fixwelle 1 — Gates zu, stille Erfolge weg
+
+Runde 15 (Session `722f9d7a-adb`) fand 49 Einzelbefunde, davon 1× P1, 22× P2. Diese
+Welle schließt alle Gate- und Erfolgsmeldungs-Befunde; Datenintegritaet,
+Session-Isolation und die Randmodule folgen in Wellen 2–4.
+
+**P1 — Review-Gate war fail-open.**
+`validate_review_result` normalisierte Severities nur gegen
+`error|warning|suggestion` und machte aus allem anderen `warning`. `plan_peer_review`
+vergibt aber selbst `critical`/`important`/`cosmetic` — ein kritisches Finding
+(SQL-Injection) erzeugte damit `passed=True`, und `plan_complete` oeffnete das Gate
+ohne Review. Neu: `_SEVERITY_MAP` (critical|blocker|high|important → error,
+cosmetic|low|info|note → suggestion), case-insensitiv, **unbekannte Severity →
+`error` (fail-closed)**. Zusaetzlich wird `issues` als einzelnes dict gewrappt
+statt verworfen, und ein ungueltiger Typ ergibt einen `parse`-Fehler statt `[]`.
+
+**Zweiter Schreibpfad geschlossen: `plan_todo` umging das Review-Gate.**
+`plan_todo(status="completed")` rief `plan_core.complete_task` direkt auf. Jetzt
+laeuft derselbe Gate- und Verify-Pfad (`_complete_with_gates`): Review muss
+bestanden sein, ein vorhandener verify-Command muss gruen sein. Tasks ohne
+verify-Command bleiben abschliessbar (Ops-Tasks).
+
+**`plan_verify` meldet keine Pruefung mehr als „clean".**
+Der Handler nutzte `check_drift()` (nur die Dateiliste). Ohne Git-Repo kam
+`checked=false` heraus und das Panel sagte trotzdem „Keine ungeplanten
+Aenderungen". Jetzt entscheidet `check_drift_report()`; `checked=false` ergibt
+`status="unchecked"` mit Grund und Repos, und `unchecked` zaehlt in `_fmt` als
+Fehlerzustand.
+
+**Git-Panels melden keinen Erfolg mehr, wenn nichts passierte.**
+`plan_git_push`/`plan_git_sync` behandelten nur `failed/error/cancelled` als
+Fehler — ein Lauf, in dem jedes Repo als `skipped` („No .git in repo") durchfiel,
+erschien gruen. Neu: `_git_aggregate_status()` (alle Repos uebersprungen → `error`,
+Mischung → `partial`, mindestens ein Erfolg → `ok`) plus Klartext-Hinweis
+„Kein Repo mit .git gefunden". `plan_git_stash`/`plan_git_branch`/`plan_git_tag`
+hatten gar keinen Aggregat-Status und nutzen jetzt dieselbe Funktion.
+
+**`_fmt._FAILURE_STATUS` deckte nur 7 Statuswerte ab.**
+`plan_time(status)` mit `not_found` und `plan_lock(unlock)` mit `not_holder`
+rendeten ein gruenes „✅ Success"-Panel. Die Liste umfasst jetzt alle
+Fehlerstatus, die die Produktion zurueckgibt (`not_found`, `not_holder`,
+`not_locked`, `invalid_status`, `review_files_missing`, `coverage_failed`,
+`coverage_unmeasured`, `degraded`, `timeout`, `denied`, `missing`, `expired`,
+`unchecked`). `skipped` bleibt bewusst gruen — ein uebersprungenes Einzel-Repo ist
+kein Fehler.
+
+**MCP meldete `success: true` fuer gescheiterte Operationen.**
+`create_plan_from_mcp` verpackte jeden Handler-String als Erfolg (auch
+„❌ Template-Fehler"). Erfolg wird jetzt am Zustand gemessen: ein neuer Plan in
+`list_plans` vor/nach dem Aufruf. `set_plan_status` wertet das Ergebnis von
+`complete_task` aus und akzeptiert nur bekannte Statuswerte
+(`_MCP_TASK_STATUSES`) statt beliebige Strings in die Plan-Datei zu schreiben.
+
+**Nebenbefund (erfasst, Welle 2):** `auto_verify_task` laeuft im Prozess-cwd
+statt in `plan["repo"]` — ein verify mit relativen Pfaden scheitert mit pytest
+exit 4 (R15-B19).
+
+**Tests:** 36 neue Regressionstests in `tests/test_r15_welle1.py`; vier
+Bestandstests wurden auf das fail-closed-Verhalten umgestellt
+(`test_plan_follow`, `test_review_coverage`, `test_mcp_server`). Suite: siehe
+Lauf unten.
+
 ## [0.5.54] — 2026-12-03
 
 ### Host-Isolation — Fehlschlag sichtbar machen

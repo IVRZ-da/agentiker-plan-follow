@@ -86,6 +86,48 @@ def _build_summary(todos: list) -> dict:
     }
 
 
+def _complete_with_gates(tid: str) -> bool:
+    """Abschluss mit denselben Invarianten wie ``plan_complete`` (Bughunt R15-C4).
+
+    ``plan_todo`` ist ein zweiter Schreibpfad auf denselben Task-Zustand; bis
+    0.5.54 rief es ``plan_core.complete_task`` direkt auf und umging damit
+    Review-Gate und Auto-Verify. Ein Task ohne verify-Command bleibt
+    abschliessbar (Ops-Tasks ohne pruefbares Artefakt sind legitim).
+    """
+    try:
+        current = plan_core.get_current_task()
+    except Exception as e:
+        logger.warning("plan_todo: current task lookup failed: %s", e)
+        return False
+    if not current or str(current.get("task_id")) != tid:
+        return False
+    if not plan_core.is_review_passed(current):
+        logger.warning(
+            "plan_todo: Review-Gate blockiert '%s' (review_state=%s)",
+            tid, plan_core.get_task_review_state(current),
+        )
+        return False
+    verify_cmd = str(current.get("verify") or "").strip()
+    if verify_cmd:
+        try:
+            verify_result = plan_core.auto_verify_task(verify_cmd)
+        except Exception as e:
+            logger.warning("plan_todo: auto_verify fuer '%s' fehlgeschlagen: %s", tid, e)
+            return False
+        if (verify_result or {}).get("status") != "passed":
+            logger.warning(
+                "plan_todo: verify fuer '%s' nicht bestanden (status=%s)",
+                tid, (verify_result or {}).get("status"),
+            )
+            return False
+    try:
+        result = plan_core.complete_task(tid)
+    except Exception as e:
+        logger.warning("plan_todo: complete_task(%s) failed: %s", tid, e)
+        return False
+    return bool(result and result.get("status") in ("completed", "already_completed"))
+
+
 def _apply_write(todos: list) -> list:
     """Wende Status-Änderungen aus der übergebenen Todo-Liste an.
 
@@ -115,14 +157,10 @@ def _apply_write(todos: list) -> list:
             continue  # Nichts zu tun
 
         if new_status == "completed":
-            # Delegiere an plan_core.complete_task()
-            try:
-                # complete_task prüft selbst ob task_id == current_task
-                result = plan_core.complete_task(tid)
-                if result and result.get("status") in ("completed", "already_completed"):
-                    pass
-            except Exception as e:
-                logger.warning("plan_todo: complete_task(%s) failed: %s", tid, e)
+            # plan_todo schreibt denselben Zustand wie plan_complete — Gate und
+            # Verify gelten hier genauso (Bughunt R15-C4).
+            if not _complete_with_gates(tid):
+                continue
         elif new_status in ("in_progress", "pending"):
             # Bei in_progress/pending: Versuche update_task (wenn unterstützt)
             try:

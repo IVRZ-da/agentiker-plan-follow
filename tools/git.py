@@ -138,6 +138,35 @@ def plan_git_init_tool(args: dict, **kwargs) -> str:
         return fmt_err(f"Git init failed: {e}")
 
 
+_BAD_GIT_STATUS = {"failed", "error", "cancelled", "blocked"}
+# Repos ohne .git werden uebersprungen; plan_core liefert sie als "skipped"
+# oder "no_git". Ein einzelnes solches Repo ist kein Fehler, ein Lauf, in dem
+# NUR solche Repos stehen, sehr wohl (Tippfehler im Plan-Repo) — bis 0.5.54
+# meldete der Lauf dann gruen "Success" (Bughunt R15, P2).
+_SKIP_GIT_STATUS = {"skipped", "no_git"}
+
+
+def _git_aggregate_status(rows: list) -> str:
+    """Gesamtstatus fuer ein Git-Panel: ok nur, wenn wirklich etwas passierte."""
+    if not rows:
+        return "error"
+    bad = [r for r in rows if isinstance(r, dict) and r.get("status") in _BAD_GIT_STATUS]
+    skipped = [r for r in rows if isinstance(r, dict) and r.get("status") in _SKIP_GIT_STATUS]
+    if bad:
+        return "error" if len(bad) == len(rows) else "partial"
+    if len(skipped) == len(rows):
+        return "error"
+    return "ok"
+
+
+def _git_skip_hint(rows: list) -> dict:
+    """Ergaenzt einen Klartext, wenn alle Repos ohne .git waren."""
+    skipped = [r for r in rows if isinstance(r, dict) and r.get("status") in _SKIP_GIT_STATUS]
+    if rows and len(skipped) == len(rows):
+        return {"message": "Kein Repo mit .git gefunden — repo=<pfad> pruefen."}
+    return {}
+
+
 def plan_git_push_tool(args: dict, **kwargs) -> str:
     """Git-push to remote for the task's repos.
 
@@ -167,12 +196,13 @@ def plan_git_push_tool(args: dict, **kwargs) -> str:
             return fmt_ok({**result, "status": "error"})
         return fmt_ok(result if isinstance(result, dict) else {"status": "ok"})
     bad = [r for r in rows if isinstance(r, dict)
-           and r.get("status") in ("failed", "error", "cancelled")]
+           and r.get("status") in _BAD_GIT_STATUS]
     if bad:
         # fmt_ok rendert status=error/partial selbst als Fehler-Panel (R14).
         return fmt_ok({"status": "error" if len(bad) == len(rows) else "partial",
                        "results": rows})
-    return fmt_ok({"status": "ok", "results": rows})
+    status = _git_aggregate_status(rows)
+    return fmt_ok({"status": status, "results": rows, **_git_skip_hint(rows)})
 
 
 def plan_git_status_tool(args: dict, **kwargs) -> str:
@@ -228,11 +258,12 @@ def plan_git_sync_tool(args: dict, **kwargs) -> str:
         results.append(plan_core.git_sync(repo, task_id, files, remote, branch, push))
 
     bad = [r for r in results if isinstance(r, dict)
-           and r.get("status") in ("failed", "error", "cancelled", "blocked")]
+           and r.get("status") in _BAD_GIT_STATUS]
     if bad:
         return fmt_ok({"status": "error" if len(bad) == len(results) else "partial",
                        "results": results})
-    return fmt_ok({"status": "ok", "results": results})
+    status = _git_aggregate_status(results)
+    return fmt_ok({"status": status, "results": results, **_git_skip_hint(results)})
 
 
 def plan_git_stash_tool(args: dict, **kwargs) -> str:
@@ -258,7 +289,8 @@ def plan_git_stash_tool(args: dict, **kwargs) -> str:
     results = []
     for repo in repos:
         results.append(plan_core.git_stash(repo, action, message))
-    return fmt_ok({"results": results})
+    return fmt_ok({"status": _git_aggregate_status(results), "results": results,
+                   **_git_skip_hint(results)})
 
 
 def plan_git_branch_tool(args: dict, **kwargs) -> str:
@@ -286,7 +318,8 @@ def plan_git_branch_tool(args: dict, **kwargs) -> str:
     results = []
     for repo in repos:
         results.append(plan_core.git_branch(repo, action, name, start_point))
-    return fmt_ok({"results": results})
+    return fmt_ok({"status": _git_aggregate_status(results), "results": results,
+                   **_git_skip_hint(results)})
 
 
 def plan_git_tag_tool(args: dict, **kwargs) -> str:
@@ -314,7 +347,8 @@ def plan_git_tag_tool(args: dict, **kwargs) -> str:
     results = []
     for repo in repos:
         results.append(plan_core.git_tag(repo, tag_name, message, action))
-    return fmt_ok({"results": results})
+    return fmt_ok({"status": _git_aggregate_status(results), "results": results,
+                   **_git_skip_hint(results)})
 
 
 def plan_pr_create_tool(args: dict, **kwargs) -> str:

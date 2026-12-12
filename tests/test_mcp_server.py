@@ -120,10 +120,20 @@ def _patch_get_core(monkeypatch, mock_plan_core):
 
 
 @pytest.fixture
-def mock_plan_create_tool():
-    """Mock plan_tools.plan_create_tool for create_plan_from_mcp tests."""
+def mock_plan_create_tool(mock_plan_core):
+    """Mock plan_tools.plan_create_tool for create_plan_from_mcp tests.
+
+    ``create_plan_from_mcp`` misst Erfolg am Zustand (neuer Plan in
+    ``list_plans``), nicht am gerenderten String (Bughunt R15-C10). Der Mock
+    legt deshalb beim Aufruf genau einen Plan an.
+    """
     fake_mod = types.ModuleType("plan_follow.plan_tools")
-    fake_mod.plan_create_tool = MagicMock(return_value="Plan created: test-plan-2026")
+
+    def _create(_args):
+        mock_plan_core.list_plans.return_value = [{"plan_id": "test-plan-2026"}]
+        return "Plan created: test-plan-2026"
+
+    fake_mod.plan_create_tool = MagicMock(side_effect=_create)
     sys.modules["plan_follow.plan_tools"] = fake_mod
     yield fake_mod.plan_create_tool
     # Restore: on teardown remove the fake so other tests don't leak
@@ -986,7 +996,7 @@ class TestProtocolConformance:
 
             def complete_task(self, tid):
                 self.completed.append((self.active["plan_id"], tid))
-                return f"completed {tid}"
+                return {"status": "completed", "task_id": tid}
 
             def _save_plan(self, plan):
                 self.plans[plan["plan_id"]] = plan
@@ -1015,7 +1025,7 @@ class TestProtocolConformance:
 
             def complete_task(self, tid):
                 self.completed.append((self.active["plan_id"], tid))
-                return "ok"
+                return {"status": "completed", "task_id": tid}
 
         fake = FakePC()
         monkeypatch.setattr(mcp, "_get_core", lambda: fake)

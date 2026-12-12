@@ -915,7 +915,22 @@ def plan_verify_tool(args: dict, **kwargs) -> str:
     if not current:
         return fmt_info("No active plan.")
 
-    drift = plan_core.check_drift()
+    # Der Report traegt, ob ueberhaupt geprueft wurde. check_drift() liefert nur
+    # die Dateiliste; ein Lauf ohne Git-Repo kam damit als "clean" heraus
+    # (Bughunt R15-B6).
+    report = plan_core.check_drift_report()
+    if not report.get("checked", True):
+        return fmt_ok({
+            "status": "unchecked",
+            "plan_id": current["plan_id"],
+            "task_id": current["task_id"],
+            "message": "Drift nicht geprüft — keine Aussage über ungeplante Änderungen.",
+            "reason": report.get("reason", ""),
+            "repos": report.get("repos", []),
+            "errors": report.get("errors", []),
+        })
+
+    drift = report.get("files", [])
     if not drift:
         return fmt_ok({
             "status": "clean",

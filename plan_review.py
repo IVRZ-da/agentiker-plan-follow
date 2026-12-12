@@ -166,6 +166,40 @@ RULES:
 - If files have no issues, return passed=true with an empty issues array"""
 
 
+# Severity-Vokabular: plan_peer_review vergibt critical/important/cosmetic
+# (plan_peer_review.py:31-33), Review-Agenten error/warning/suggestion.
+# Unbekannte oder fehlende Severity wird fail-closed als "error" behandelt —
+# bis 0.5.54 wurde alles Unbekannte zu "warning", ein critical-Finding oeffnete
+# damit das Review-Gate (Bughunt R15-B1, P1).
+_SEVERITY_MAP: dict[str, str] = {
+    "critical": "error",
+    "blocker": "error",
+    "high": "error",
+    "important": "error",
+    "error": "error",
+    "warning": "warning",
+    "medium": "warning",
+    "moderate": "warning",
+    "suggestion": "suggestion",
+    "cosmetic": "suggestion",
+    "low": "suggestion",
+    "info": "suggestion",
+    "note": "suggestion",
+}
+
+
+def _normalize_severity(raw: Any) -> str:
+    """Mappt eine Reviewer-Severity auf error|warning|suggestion (fail-closed).
+
+    Unbekannte Werte und falsche Typen zaehlen als ``error``: ein Review, das
+    eine Severity nennt, die dieser Code nicht kennt, darf das Gate nicht
+    oeffnen.
+    """
+    if not isinstance(raw, str):
+        return "error"
+    return _SEVERITY_MAP.get(raw.strip().lower(), "error")
+
+
 def validate_review_result(result: dict) -> dict[str, Any]:
     """Validate a review result dict and normalize it.
 
@@ -186,9 +220,21 @@ def validate_review_result(result: dict) -> dict[str, Any]:
             "summary": "Invalid review result format.",
         }
 
-    issues = result.get("issues", [])
-    if not isinstance(issues, list):
+    issues_raw = result.get("issues", [])
+    # Ein einzelnes dict ist ein haeufiger Reviewer-Fehler; bisher wurde es
+    # komplett verworfen (fail-open, Bughunt R15-B1).
+    if isinstance(issues_raw, dict):
+        issues = [issues_raw]
+    elif isinstance(issues_raw, list):
+        issues = issues_raw
+    elif issues_raw in (None, ""):
         issues = []
+    else:
+        issues = [{
+            "check": "parse",
+            "severity": "error",
+            "message": f"'issues' has invalid type {type(issues_raw).__name__}",
+        }]
 
     # Normalize each issue
     normalized_issues = []
@@ -197,7 +243,7 @@ def validate_review_result(result: dict) -> dict[str, Any]:
             continue
         normalized_issues.append({
             "check": issue.get("check", "unknown"),
-            "severity": issue.get("severity", "warning") if issue.get("severity") in ("error", "warning", "suggestion") else "warning",
+            "severity": _normalize_severity(issue.get("severity", "")),
             "message": issue.get("message", ""),
             "file": issue.get("file", ""),
             "line": issue.get("line", 0) if isinstance(issue.get("line"), int) else 0,

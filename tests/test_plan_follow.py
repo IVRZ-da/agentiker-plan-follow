@@ -1389,8 +1389,10 @@ class TestReviewDispatch:
             "issues": [{"check": "x", "severity": "critical", "message": "Bad"}],
             "summary": "",
         })
-        assert result["issues"][0]["severity"] == "warning"  # unbekannte severity → warning
-        assert result["passed"] is False  # passed=False wird respektiert (User hat es explizit gesetzt)
+        # critical stammt aus dem plan_peer_review-Vokabular und ist ein Fehler,
+        # keine Warnung (Bughunt R15-B1).
+        assert result["issues"][0]["severity"] == "error"
+        assert result["passed"] is False
 
 
 # ─── Tests: Tool Implementations (plan_tools.py) ─────────────────────────────
