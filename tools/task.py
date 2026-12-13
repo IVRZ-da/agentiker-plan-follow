@@ -205,20 +205,22 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
 
         plan["parallel_groups"] = {}
         ordered = sorted(parallel_groups.keys())
-        for i, gid in enumerate(ordered):
+        for gid in ordered:
             g = parallel_groups[gid]
             plan["parallel_groups"][gid] = {
                 "tasks": g.get("tasks", []),
-                "status": "in_progress" if i == 0 else "pending",
+                # Aktivierung uebernimmt _advance_parallel_group direkt darunter.
+                # Setzte die erste Gruppe hier schon "in_progress", uebersprang
+                # die Aktivierung das Setzen der Task-Status — die Tasks der
+                # ersten Gruppe galten nie als laufend (R16-B3/B4).
+                "status": "pending",
             }
-        # Set first task of first group as current_task
-        first_group = plan["parallel_groups"][ordered[0]]
-        if first_group["tasks"]:
-            first_tid = first_group["tasks"][0]
-            plan["current_task"] = first_tid
-            tasks_dict[first_tid]["status"] = "in_progress"
-            for t_parallel in first_group["tasks"][1:]:
-                tasks_dict[t_parallel]["status"] = "in_progress"
+        # Erste Gruppe mit offener Arbeit aktivieren. Eine leere erste Gruppe
+        # liess den Plan bis 0.5.62 ohne current_task zurueck, und kein Tool
+        # setzte ihn wieder (Bughunt R16-B3) — dieselbe Routine wie nach einem
+        # Task-Abschluss ueberspringt leere Gruppen.
+        plan["current_task"] = None
+        _advance_parallel_group(plan, "", plan["parallel_groups"])
     else:
         # Linear mode: first task without dependencies becomes current
         for tid, tdef in tasks_dict.items():
@@ -473,6 +475,52 @@ def complete_task(task_id: str) -> dict:
     return result
 
 
+def _open_task_ids(plan: dict) -> list[str]:
+    """Offene Arbeit — eine Definition fuer Stall-Erkennung und Uebersicht.
+
+    ``blocked`` zaehlt offen (sonst meldete ein Plan mit blockiertem Task
+    faelschlich "done"), ein expandierter Compound-Container zaehlt NICHT:
+    seine Subtasks tragen den Fortschritt. Bis 0.5.62 stand der Container in
+    der offenen Menge und der Plan meldete nach dem letzten Subtask dauerhaft
+    ``stalled`` mit Selbstbezug (Bughunt R16-B5).
+    """
+    offen = []
+    for tid, tdef in plan["tasks"].items():
+        if tdef.get("status") not in ("pending", "in_progress", "blocked"):
+            continue
+        if tdef.get("subtasks_expanded") and tdef.get("subtasks"):
+            continue
+        offen.append(tid)
+    return offen
+
+
+def _group_open_tids(plan: dict, group: dict) -> list[str]:
+    """Offene Tasks einer Gruppe (pending/in_progress/blocked)."""
+    return [
+        tid for tid in group.get("tasks", [])
+        if plan["tasks"].get(tid, {}).get("status") in ("pending", "in_progress", "blocked")
+    ]
+
+
+def _activate_group(plan: dict, group: dict) -> Optional[str]:
+    """Gruppe aktivieren und den ersten offenen Task zurueckgeben.
+
+    Nur ``pending`` wird auf ``in_progress`` gesetzt: bis 0.5.62 bekam JEDER
+    Task der Gruppe den Status, ein zuvor abgebrochener wurde damit
+    wiederbelebt (R15-B4 umgangen) und ein erledigter doppelt abgeschlossen
+    (Bughunt R16-B4).
+    """
+    group["status"] = "in_progress"
+    reset_tool_metrics()
+    for tid in group.get("tasks", []):
+        t = plan["tasks"].get(tid)
+        if t and t.get("status") == "pending":
+            t["status"] = "in_progress"
+            _save_plan_state_to_memory(plan["plan_id"], tid, "in_progress")
+            _auto_lock_task_files(t)
+    return _find_next_in_group(plan, group)
+
+
 def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
     """Advance to next group when all tasks in current group are done."""
     current_group_id = None
@@ -483,58 +531,54 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
             current_group_id = gid
             break
 
-    if not current_group_id:
-        plan["current_task"] = None
+    if current_group_id:
+        current_group = groups[current_group_id]
+
+        # Check if ALL tasks in current group are completed
+        all_done = all(
+            plan["tasks"].get(tid, {}).get("status") == "completed"
+            for tid in current_group.get("tasks", [])
+        )
+
+        if not all_done:
+            # Keep current group, set current_task to next incomplete task
+            next_task = _find_next_in_group(plan, current_group)
+            if next_task:
+                plan["current_task"] = next_task
+                return
+            # Kein offener Task mehr (nur abgebrochene): Gruppe schliessen, aber
+            # nicht als "completed" ausgeben (Bughunt R15-B4).
+            current_group["status"] = "aborted"
+        else:
+            # Current group is fully done → mark as completed
+            current_group["status"] = "completed"
+
+    # Naechste Gruppe mit offener Arbeit suchen. Gruppen ohne offene Tasks
+    # (leer oder nur erledigt/abgebrochen) werden dabei geschlossen und
+    # uebersprungen — eine leere erste Gruppe liess den Plan bis 0.5.62 mit
+    # current_task=None und ohne Stallsignal zurueck (Bughunt R16-B3/B4).
+    ids = list(groups)
+    start = ids.index(current_group_id) + 1 if current_group_id in ids else 0
+    for gid in ids[start:]:
+        group = groups[gid]
+        if group.get("status") in ("completed", "aborted"):
+            continue
+        if not _group_open_tids(plan, group):
+            group["status"] = "completed" if all(
+                plan["tasks"].get(tid, {}).get("status") == "completed"
+                for tid in group.get("tasks", [])
+            ) else "aborted"
+            continue
+        plan["current_task"] = _activate_group(plan, group)
         return
 
-    current_group = groups[current_group_id]
-
-    # Check if ALL tasks in current group are completed
-    all_done = all(
-        plan["tasks"].get(tid, {}).get("status") == "completed"
-        for tid in current_group.get("tasks", [])
-    )
-
-    if not all_done:
-        # Keep current group, set current_task to next incomplete task
-        next_task = _find_next_in_group(plan, current_group)
-        if next_task:
-            plan["current_task"] = next_task
-            return
-        # Kein offener Task mehr (nur abgebrochene): Gruppe schliessen, aber
-        # nicht als "completed" ausgeben (Bughunt R15-B4).
-        current_group["status"] = "aborted"
-    else:
-        # Current group is fully done → mark as completed
-        current_group["status"] = "completed"
-
-    # Find next pending group
-    next_group_id = None
-    found_current = False
-    for gid in groups:
-        if gid == current_group_id:
-            found_current = True
-            continue
-        if found_current and groups[gid].get("status") == "pending":
-            next_group_id = gid
-            break
-
-    if next_group_id:
-        next_group = groups[next_group_id]
-        next_group["status"] = "in_progress"
-        reset_tool_metrics()
-        # Activate all tasks in next group
-        for tid in next_group["tasks"]:
-            t = plan["tasks"].get(tid)
-            if t:
-                t["status"] = "in_progress"
-                _save_plan_state_to_memory(plan["plan_id"], tid, "in_progress")
-                _auto_lock_task_files(t)
-        # Set current_task to first task in new group
-        plan["current_task"] = next_group["tasks"][0] if next_group["tasks"] else None
-    else:
-        plan["current_task"] = None
-        _save_plan_state_to_memory(plan["plan_id"], "active", "done")
+    plan["current_task"] = None
+    if _open_task_ids(plan):
+        # Offene Arbeit, die in keiner Gruppe steht (Task ohne Gruppenzuordnung):
+        # nicht still "done" melden, sondern linear weiterziehen (R16-B3).
+        _advance_linear(plan)
+        return
+    _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 
 def _find_next_in_group(plan: dict, group: dict) -> Optional[str]:
@@ -580,10 +624,7 @@ def _advance_linear(plan: dict) -> None:
         # erreichbar (plan_update validiert erst seit R15), deshalb NICHT still
         # "done" melden — der Plan lief sonst ins Leere und plan_current sagte
         # "No active plan" mitten in offener Arbeit (Bughunt R15-B5).
-        open_tasks = [
-            tid for tid, tdef in plan["tasks"].items()
-            if tdef.get("status") in ("pending", "in_progress")
-        ]
+        open_tasks = _open_task_ids(plan)
         plan["current_task"] = None
         if open_tasks:
             blockers = sorted({
@@ -777,6 +818,18 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
         if isinstance(val, str) and val in _SETTABLE_STATUSES:
             task["status"] = val
             updated = True
+            # Abbrechen des current Task muss weiterziehen: sonst bleibt der
+            # Plan auf einem abgebrochenen Task stehen, plan_complete meldet
+            # "No active plan" und der Rest ist unerreichbar — der R13-22-
+            # Deadlock, hier ueber plan_update/plan_todo erneut erreichbar
+            # (Bughunt R16-B7). abort_plan machte das schon richtig.
+            if val == "aborted" and plan.get("current_task") == task_id:
+                plan["current_task"] = None
+                groups = plan.get("parallel_groups")
+                if groups:
+                    _advance_parallel_group(plan, task_id, groups)
+                else:
+                    _advance_linear(plan)
 
     # Plan-level updates (applied to plan, not task)
     if "parallel_groups" in changes:
@@ -792,6 +845,13 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
                     entry["tasks"] = []
                 normalized_groups[gid] = entry
             plan["parallel_groups"] = normalized_groups
+            # Ersetzte Gruppen duerfen offene Arbeit nicht ohne current_task
+            # lassen: ohne laufende Gruppe aktiviert dieselbe Routine wie nach
+            # einem Task-Abschluss (Bughunt R16-B3).
+            if not any(g.get("status") == "in_progress"
+                       for g in normalized_groups.values()):
+                _advance_parallel_group(plan, plan.get("current_task") or "",
+                                        normalized_groups)
             updated = True
 
     if not updated:

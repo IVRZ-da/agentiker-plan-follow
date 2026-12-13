@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.62-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2068%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.63-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2077%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.62
+**Version:** 0.5.63
 
-**Tests:** 2068 tests
+**Tests:** 2077 tests
 
 **Tools (39):**
 
@@ -193,6 +193,14 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.63] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 3 — paralleles Task-Modell
+
+Vier Befunde, alle im selben Zyklus; jeder Fix ist per Mutantenprobe abgesichert
+(Fix herausgenommen → Tests rot):
+
+
 ## [0.5.62] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 2 — Gate-Rendite und Commit-Sicherheit
@@ -219,24 +227,6 @@ Zwei Befunde, beide vor dem Fix im Frischprozess reproduziert:
   Scratch-Repo). `create_plan` (inkl. `subtasks`) und `normalize_tasks` normalisieren jetzt
   über `_as_str_list` wie `update_task` seit 0.5.58. `_commit_in_repo` weist Pathspec-Magic
   (`*`, `:(glob)…`), `:` und `.` ab, statt den Baum zu stagen; `add_failures` nennt den Grund.
-
-
-## [0.5.60] — 2026-12-13
-
-### Session-Register — der eigene Plan überlebt Reload und Neustart
-
-Gemessen am 2026-12-12: Die Deploys einer parallelen Session luden das Plugin-Modul neu,
-damit war `STATE.active_plan` weg. Die Recovery griff zum neuesten fts5-Spiegel — der
-gehörte der anderen Session —, der Besitz-Check verwarf ihn, und diese Session meldete
-„No active plan", obwohl ihr Plan offen war. `plans_index.json` hat dasselbe Problem: er
-zeigt auf die zuletzt schreibende Session.
-
-Neu (`tools/session_register.py`): Jede Session merkt ihren Plan in
-`SHARED_DIR/session_plans/<sha256(session)>.json`. `_get_active_plan` fragt dieses
-Register **vor** Index und fts5-Spiegel; die Auflösung ist exakt und braucht keine
-Fremdbesitz-Prüfung — die Datei ist per Definition meine. Geschrieben wird in
-`set_active_plan` (plan_create, plan_select, Recovery) und beim Wechsel in
-`plan_for_write`; `recover=False` (Banner) liest, ohne zu adoptieren und ohne Locks.
 
 
 <!-- END README_AUTO -->

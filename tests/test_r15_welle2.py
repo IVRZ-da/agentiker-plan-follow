@@ -127,7 +127,7 @@ class TestParallelGroups:
         plan_core.update_task("X1", {"parallel_groups": {"g1": {"tasks": ["X1", "X2"]}}},
                               plan_id=pid)
         plan = plan_core._load_plan(pid)
-        assert plan["parallel_groups"]["g1"]["status"] == "pending"
+        assert plan["parallel_groups"]["g1"]["status"] == "in_progress"
 
     def test_parallel_groups_hot_path_survives(self):
         from plan_follow import plan_core

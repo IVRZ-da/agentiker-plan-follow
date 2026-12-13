@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.5.63] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 3 — paralleles Task-Modell
+
+Vier Befunde, alle im selben Zyklus; jeder Fix ist per Mutantenprobe abgesichert
+(Fix herausgenommen → Tests rot):
+
+- **Gruppen-Aktivierung respektiert Status (R16-B4).** `_activate_group` setzt nur noch
+  `pending` → `in_progress`. Vorher bekam JEDER Task der Gruppe den Status: ein
+  abgebrochener wurde wiederbelebt (das R15-B4-Gate war damit umgehbar), ein bereits
+  erledigter liess sich doppelt abschliessen.
+- **Keine offene Arbeit ohne `current_task` (R16-B3).** Drei Lücken geschlossen:
+  `create_plan` aktiviert die erste Gruppe mit offener Arbeit (eine leere erste Gruppe
+  liess den Plan ohne current_task zurück), `plan_update(parallel_groups=…)` aktiviert
+  nach dem Ersetzen, und `_advance_parallel_group` überspringt Gruppen ohne offene Tasks
+  statt sie zu „aktivieren". Bleibt offene Arbeit ohne Gruppenzuordnung, zieht linearer
+  Advance weiter statt still „done" zu melden.
+- **Eine Definition offener Arbeit (R16-B5).** `_open_task_ids`: `blocked` zählt offen
+  (vorher meldete so ein Plan „done"), expandierte Compound-Container zählen nicht mehr
+  (vorher dauerhafter `stalled`-Selbstbezug nach dem letzten Subtask).
+- **Abbruch des current Task zieht weiter (R16-B7).** `plan_update(status="aborted")` und
+  `plan_todo(cancelled)` liefen in den R13-22-Deadlock (Plan bleibt auf dem abgebrochenen
+  Task, der Rest unerreichbar). Sie nutzen jetzt denselben Advance wie `abort_plan`.
+
+Zwei Bestandstests hielten altes Verhalten fest und wurden bewusst angepasst
+(`test_group_sets_all_tasks_in_progress`, `test_parallel_groups_missing_status_gets_default`).
+
+Tests: `tests/test_r16_welle3.py` (9 Tests). Suite: 2070 passed, 7 skipped.
+
 ## [0.5.62] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 2 — Gate-Rendite und Commit-Sicherheit
