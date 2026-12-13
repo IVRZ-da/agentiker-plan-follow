@@ -227,7 +227,10 @@ def plan_list_tool(args: dict, **kwargs) -> str:
     Die Ausgabe ist bewusst begrenzt: 81 Plaene erzeugten ~22k Zeichen
     Tool-Result, davon 80 leere Dateien ohne Erkenntniswert.
     """
-    include_archived = bool(args.get("include_archived", False))
+    # include_archived="false" (String) ist truthy (Bughunt R16-B1, gleiche Klasse).
+    from ..plan_templates import _as_bool as _flag
+
+    include_archived = _flag(args.get("include_archived"), default=False)
     try:
         limit = int(args.get("limit", 20) or 0)
     except (TypeError, ValueError):

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.5.61] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 1 — P1: Truthiness-Gate und files-Normalisierung
+
+Zwei Befunde, beide vor dem Fix im Frischprozess reproduziert:
+
+- **Boolean-Flags per Truthiness.** `plan_complete` las `skip_review`, `auto_verify` und
+  `auto_commit` mit `args.get(..., False)`. `bool("false")` ist `True`: `skip_review="false"`
+  öffnete das Review-Gate (gemessen „⛔ Review verweigert" ohne Flag → „✅ completed" mit
+  String), `auto_commit="false"` committete. Jetzt läuft alles durch `_as_bool` — dieselbe
+  Semantik wie `p0_review` seit 0.5.59. Dieselbe Klasse zusätzlich geschlossen in
+  `plan_git_sync` (`push`, hätte gepusht), `plan_todo` (`merge`, ein Read-Aufruf landete im
+  Schreibpfad) und `plan_list` (`include_archived`).
+- **`files` verbatim gespeichert.** `create_plan` übernahm `files` unverändert; ein
+  String-`files` wurde beim Auto-Commit zeichenweise an `git add` gegeben, und das "." in
+  `"src/a.py"` staged den ganzen Worktree — eine `.env` landete im Commit (Beweis-Commit im
+  Scratch-Repo). `create_plan` (inkl. `subtasks`) und `normalize_tasks` normalisieren jetzt
+  über `_as_str_list` wie `update_task` seit 0.5.58. `_commit_in_repo` weist Pathspec-Magic
+  (`*`, `:(glob)…`), `:` und `.` ab, statt den Baum zu stagen; `add_failures` nennt den Grund.
+
+Tests: `tests/test_r16_welle1.py` (11 Tests gegen ein echtes Mini-Repo). Suite: 2053 passed,
+7 skipped. Neues `scripts/version_check.py` prüft VERSION/plugin.yaml/pyproject/CHANGELOG.
+
 ## [0.5.60] — 2026-12-13
 
 ### Session-Register — der eigene Plan überlebt Reload und Neustart

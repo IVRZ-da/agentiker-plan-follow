@@ -205,7 +205,11 @@ def plan_todo_tool(args: dict, **kwargs) -> str:
         JSON mit {todos: [...], summary: {total, pending, in_progress, completed, cancelled}}
     """
     write_todos = args.get("todos", None)
-    merge = args.get("merge", False)
+    # merge="false" (String) ist truthy: ohne _as_bool landete ein Read-Aufruf im
+    # Schreibpfad (Bughunt R16-B1, gleiche Klasse wie skip_review).
+    from .plan_templates import _as_bool as _flag
+
+    merge = _flag(args.get("merge"), default=False)
 
     if write_todos is not None and merge:
         # Write mode

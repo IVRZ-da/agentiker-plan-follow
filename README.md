@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.60-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2049%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.61-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2060%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.60
+**Version:** 0.5.61
 
-**Tests:** 2049 tests
+**Tests:** 2060 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.61] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 1 — P1: Truthiness-Gate und files-Normalisierung
+
+Zwei Befunde, beide vor dem Fix im Frischprozess reproduziert:
+
+- **Boolean-Flags per Truthiness.** `plan_complete` las `skip_review`, `auto_verify` und
+  `auto_commit` mit `args.get(..., False)`. `bool("false")` ist `True`: `skip_review="false"`
+  öffnete das Review-Gate (gemessen „⛔ Review verweigert" ohne Flag → „✅ completed" mit
+  String), `auto_commit="false"` committete. Jetzt läuft alles durch `_as_bool` — dieselbe
+  Semantik wie `p0_review` seit 0.5.59. Dieselbe Klasse zusätzlich geschlossen in
+  `plan_git_sync` (`push`, hätte gepusht), `plan_todo` (`merge`, ein Read-Aufruf landete im
+  Schreibpfad) und `plan_list` (`include_archived`).
+- **`files` verbatim gespeichert.** `create_plan` übernahm `files` unverändert; ein
+  String-`files` wurde beim Auto-Commit zeichenweise an `git add` gegeben, und das "." in
+  `"src/a.py"` staged den ganzen Worktree — eine `.env` landete im Commit (Beweis-Commit im
+  Scratch-Repo). `create_plan` (inkl. `subtasks`) und `normalize_tasks` normalisieren jetzt
+  über `_as_str_list` wie `update_task` seit 0.5.58. `_commit_in_repo` weist Pathspec-Magic
+  (`*`, `:(glob)…`), `:` und `.` ab, statt den Baum zu stagen; `add_failures` nennt den Grund.
+
+
 ## [0.5.60] — 2026-12-13
 
 ### Session-Register — der eigene Plan überlebt Reload und Neustart
@@ -228,27 +249,6 @@ hartkodiert und ignorierte `PLAN_FOLLOW_PLANS_DIR` bzw. ein gepatchtes
 `_safe_plan_path()` mit `resolve()`-Containment-Pruefung (Ausbruch → 404) und
 `_get_plans_dir()` in dieser Reihenfolge: Env-Var → geladenes `plan_core.PLANS_DIR`
 → Default.
-
-
-## [0.5.58] — 2026-12-12
-
-### Bug-Hunt Runde 15, Fixwelle 4 — Decompose/Roadmap, Persistenz, Randmodule
-
-Letzter Block der Runde: 6 P2 und 8 P3-Befunde (Sammel-Findings aufgeloest).
-
-**Subtask-Dependencies blockierten die Substructure (R15-C1).**
-`expand` haengte jedem promoteten Subtask den Parent als `depends_on` an — der
-Parent ist danach `in_progress` und damit nie `completed`. Nach dem Abschluss des
-ersten Subtasks war kein weiterer "ready", der Cursor sprang aus der Gruppe heraus,
-alle restlichen Subtasks blieben ewig `pending`. Neu: der erste Subtask erbt die
-Dependencies des Compounds, Folgesubtasks haengen am Vorgaenger; die promoteten
-Subtasks werden direkt hinter den Compound einsortiert, und ein expandierter
-Compound gilt nicht mehr als Kandidat fuer `_advance_linear`.
-
-**`collapse` setzte den Cursor auf den abgeschlossenen Compound (R15-C2)**, und der
-Zaehler meldete nicht-promotete Subtasks als entfernt (R15-C11). Neu: bei
-`completed`/`aborted` sucht `collapse` den naechsten offenen Task (oder laesst
-`current_task` leer) und meldet `len(expanded_ids)`.
 
 
 <!-- END README_AUTO -->

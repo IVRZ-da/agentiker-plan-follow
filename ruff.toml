@@ -1,1 +1,6 @@
 line-length = 120
+
+# CLI-Skripte unter scripts/ geben ihren Befund auf stdout aus — print ist dort
+# die Ausgabe, nicht Debug-Rauschen. Alles andere bleibt bei T201 (kein print).
+[lint.per-file-ignores]
+"scripts/*.py" = ["T201"]

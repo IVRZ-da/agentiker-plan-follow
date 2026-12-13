@@ -130,12 +130,20 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
 
     tasks_dict = {}
     for t in tasks:
+        # files/verify verbatim zu speichern war die Ursache von R16-B2: ein
+        # String-files wurde spaeter zeichenweise an `git add` gegeben und das
+        # "." in "src/a.py" staged den ganzen Worktree (inkl. .env). Dieselbe
+        # Normalisierung wie update_task (_as_str_list), plus subtasks.
+        files_val = _as_str_list(t.get("files", []))
+        verify_val = t.get("verify", "")
+        if not isinstance(verify_val, str):
+            verify_val = "" if verify_val is None else str(verify_val)
         entry = {
             "id": t["id"],  # preserve for peer review identification
             "status": "pending",
             "name": t.get("name", ""),
-            "files": t.get("files", []),
-            "verify": t.get("verify", ""),
+            "files": files_val if files_val is not None else [],
+            "verify": verify_val,
             "review_profile": t.get("review_profile") or _default_review_profile(),
             "review_result": None,
             "depends_on": t.get("depends_on", []),
@@ -147,7 +155,19 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         # danach kein Compound mehr und expand_task scheiterte am fehlenden
         # Flag (Bughunt 2026-12-02, R13-06).
         if t.get("subtasks"):
-            entry["subtasks"] = [dict(st) for st in t["subtasks"] if isinstance(st, dict)]
+            subs = []
+            for st in t["subtasks"]:
+                if not isinstance(st, dict):
+                    continue
+                st = dict(st)
+                # Nur normalisieren, wenn der Subtask files ueberhaupt nennt —
+                # sonst wuerde jeder Subtask ein neues Feld bekommen (R13-Welle5-
+                # Vertrag: uebergebene Dicts bleiben strukturgleich).
+                if "files" in st:
+                    sub_files = _as_str_list(st.get("files", []))
+                    st["files"] = sub_files if sub_files is not None else []
+                subs.append(st)
+            entry["subtasks"] = subs
             entry["subtasks_expanded"] = False
         tasks_dict[t["id"]] = entry
 
@@ -927,6 +947,13 @@ def normalize_tasks(raw) -> tuple[list, list]:
             task["depends_on"] = fixed
         elif deps is None:
             task["depends_on"] = []
+        # files ebenfalls normalisieren (R16-B2): ein String-files ueberlebt sonst
+        # bis zum git add, wo es zeichenweise iteriert wird.
+        files_val = _as_str_list(task.get("files", []))
+        if files_val is not None and files_val != task.get("files"):
+            if isinstance(task.get("files"), str):
+                notes.append(f"Task '{tid}': files-String als Liste uebernommen")
+            task["files"] = files_val
         tasks.append(task)
     return tasks, notes
 
@@ -1171,9 +1198,15 @@ def plan_create_tool(args: dict, **kwargs) -> str:
 def plan_complete_tool(args: dict, **kwargs) -> str:
     """Complete the current task, verify it, advance to next."""
     task_id = args.get("task_id", "")
-    skip_review = args.get("skip_review", False)
-    auto_verify = args.get("auto_verify", False)
-    auto_commit_enabled = args.get("auto_commit", False)
+    # bool("false") is True: ein String-Opt-out oeffnete das Review-Gate und
+    # committete gegen die Absicht des Aufrufers (Bughunt R16-B1). _as_bool kennt
+    # die Modell-Schreibweisen "false"/"0"/"no" und ist dieselbe Semantik, die
+    # R15-B13 fuer p0_review eingefuehrt hat.
+    from ..plan_templates import _as_bool as _flag
+
+    skip_review = _flag(args.get("skip_review"), default=False)
+    auto_verify = _flag(args.get("auto_verify"), default=False)
+    auto_commit_enabled = _flag(args.get("auto_commit"), default=False)
     if not task_id:
         return fmt_err("task_id is required")
 

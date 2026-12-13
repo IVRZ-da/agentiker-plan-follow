@@ -251,7 +251,11 @@ def plan_git_sync_tool(args: dict, **kwargs) -> str:
 
     remote = args.get("remote", "origin")
     branch = args.get("branch", None)
-    push = args.get("push", True)
+    # push="false" (String) ist truthy und hätte gepusht (Bughunt R16-B1, gleiche
+    # Klasse wie skip_review).
+    from ..plan_templates import _as_bool as _flag
+
+    push = _flag(args.get("push"), default=True)
 
     results = []
     for repo in repos:

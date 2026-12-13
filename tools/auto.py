@@ -341,7 +341,18 @@ def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
         # fremde Tasks) — mit status="committed" (Bughunt 2026-12-02, R13-21).
         add_failures: list[str] = []
         staged: list[str] = []
+        # Defensive Normalisierung: ein String-files wuerde hier zeichenweise
+        # iteriert (R16-B2). Pathspec-Magic und ":" weisen wir ab, weil
+        # `git add -- '*'` den ganzen Baum staged (R16-B9).
+        import glob as _glob
+
+        if isinstance(files, str):
+            files = [files]
         for f in files:
+            f = str(f).strip()
+            if (not f or _glob.has_magic(f) or f.startswith(":") or f in (".", "./")):
+                add_failures.append(f"{f!r}: ungueltiger Pfad (nur konkrete Dateien)")
+                continue
             add = subprocess.run(
                 ["git", "add", "--", f],
                 cwd=repo, capture_output=True, text=True, timeout=10,
