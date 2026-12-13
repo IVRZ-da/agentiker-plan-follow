@@ -22,6 +22,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,16 +79,35 @@ def remember_plan(plan_id: str, session: Optional[str] = None) -> bool:
         return False
     try:
         assert_writable(ziel)
-        ziel.parent.mkdir(parents=True, exist_ok=True)
+        # 0700 nur fuer neue Verzeichnisse; bestehende behalten ihren Mode.
+        ziel.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         inhalt = json.dumps(
             {"session": session if session is not None else scope_key(), "plan_id": str(plan_id),
              "updated": _jetzt()},
             ensure_ascii=False,
         )
-        # Atomar ersetzen: eine parallele Session liest die Datei nie halb geschrieben.
-        tmp = ziel.with_suffix(".tmp")
-        tmp.write_text(inhalt, encoding="utf-8")
-        tmp.replace(ziel)
+        # Atomar ersetzen mit EINDEUTIGEM tmp-Namen: ein fester Name
+        # (``with_suffix(".tmp")``) liess parallele Schreiber derselben Session
+        # zu ~40 % mit Errno 2 scheitern (Bughunt R16-A4). mkstemp legt die
+        # Datei mit 0600 an — die Session-ID steht im Klartext, der Rest von
+        # SHARED_DIR ist ebenfalls 0600 (Bughunt R16-A6).
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(ziel.parent), prefix=f".{ziel.stem}.", suffix=".tmp"
+        )
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(inhalt)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, ziel)
+        except BaseException:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
         _prune()
         return True
     except Exception as exc:  # noqa: BLE001 — Register ist Komfort, nicht kritisch
@@ -143,13 +164,16 @@ def _prune(jetzt: Optional[float] = None) -> int:
     _letzte_pruenung = jetzt
     entfernt = 0
     try:
-        for eintrag in register_dir().glob("*.json"):
-            try:
-                if jetzt - eintrag.stat().st_mtime > MAX_ALTER_SEKUNDEN:
-                    eintrag.unlink(missing_ok=True)
-                    entfernt += 1
-            except OSError:
-                continue
+        # *.tmp mit aufraeumen: ein abgebrochener Schreibvorgang (alter fester
+        # tmp-Name) hinterliess Reste, die kein glob("*.json") erfasst (R16-A4).
+        for muster in ("*.json", "*.tmp", ".*.tmp"):
+            for eintrag in register_dir().glob(muster):
+                try:
+                    if jetzt - eintrag.stat().st_mtime > MAX_ALTER_SEKUNDEN:
+                        eintrag.unlink(missing_ok=True)
+                        entfernt += 1
+                except OSError:
+                    continue
     except OSError:
         return entfernt
     return entfernt

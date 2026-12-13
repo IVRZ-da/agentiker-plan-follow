@@ -10,6 +10,7 @@ Injects into EVERY user message before the LLM processes it:
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from . import coord_state, plan_core
@@ -42,6 +43,26 @@ _recovered_sessions: set[str] = set()
 # ─── Cross-Session Auto-Coordination ────────────────────────────────────────────
 # Track which task's files are currently locked, so we can release on task change.
 _LAST_LOCKED_TASK: Optional[str] = None
+
+#: Mindestabstand zwischen zwei Session-Heartbeats. Das Housekeeping schrieb
+#: bis 0.5.63 sessions.json (2x flock + fsync, ~2,7 ms) bei JEDEM Modell-Call
+#: (Bughunt R16-C3). 60 s halten das 60-Minuten-Fenster aus R15-A4 offen.
+_HEARTBEAT_MIN_SECONDS = 60.0
+
+
+def _heartbeat_due(session_id: str) -> bool:
+    """True, wenn ``last_seen`` der Session aelter als _HEARTBEAT_MIN_SECONDS ist."""
+    try:
+        entry = coord_state.get_session(session_id) or {}
+        last = str(entry.get("last_seen") or "")
+        if not last:
+            return True
+        ts = datetime.fromisoformat(last)
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - ts).total_seconds() >= _HEARTBEAT_MIN_SECONDS
+    except Exception:  # noqa: BLE001 — im Zweifel Heartbeat schreiben
+        return True
 
 # ─── TTS / Snapshot-State (v0.5.33) ───────────────────────────────────────────
 # Der Renderpfad darf nichts schreiben. Angezeigte Events werden hier im Prozess
@@ -873,25 +894,30 @@ def _build_tts_banner(session_id: str = "") -> list[str]:
         # ─── Legacy-Flags im Plan (nur lesen) ─────────────────────────────
         flags = active_plan.get("tts_flags") or {}
         if isinstance(flags, dict):
-            if flags.get("plan_created") and "plan_created" not in _tts_announced_legacy:
-                goal_text = active_plan.get("goal", "Plan created")[:42]
-                task_count = len(active_plan.get("tasks", {}))
-                lines.append(
-                    f"║  [TTS:event=plan_created:message=Plan erstellt: {goal_text}]"
-                    f" ({task_count} Tasks)"
-                )
-                _tts_announced_legacy.add("plan_created")
+            # Keys sind plan-scoped: ein planloses "plan_created"/"task_completed:1"
+            # unterdrueckte die Meldung fuer jeden weiteren Plan im selben
+            # Prozess (Bughunt R16-C5).
+            if flags.get("plan_created"):
+                legacy_key = f"{plan_id}:plan_created"
+                if legacy_key not in _tts_announced_legacy:
+                    goal_text = active_plan.get("goal", "Plan created")[:42]
+                    task_count = len(active_plan.get("tasks", {}))
+                    lines.append(
+                        f"║  [TTS:event=plan_created:message=Plan erstellt: {goal_text}]"
+                        f" ({task_count} Tasks)"
+                    )
+                    _tts_announced_legacy.add(legacy_key)
 
             for completed_id in list(flags.get("task_completed") or []):
-                key = f"task_completed:{completed_id}"
-                if key in _tts_announced_legacy:
+                legacy_key = f"{plan_id}:task_completed:{completed_id}"
+                if legacy_key in _tts_announced_legacy:
                     continue
                 task = active_plan.get("tasks", {}).get(completed_id, {})
                 name = (task.get("name") or completed_id)[:38]
                 lines.append(
                     f"║  [TTS:event=task_completed:message=Aufgabe abgeschlossen: {name}]"
                 )
-                _tts_announced_legacy.add(key)
+                _tts_announced_legacy.add(legacy_key)
 
             # review_failed wird nicht mehr unterstuetzt: es gab nie einen Writer.
     except Exception as exc:  # nie still schlucken
@@ -925,6 +951,13 @@ def _build_review_banner(current: dict) -> list[str]:
             if len(result_issues) > 2:
                 lines.append(f"║    ... and {len(result_issues) - 2} more")
             lines.append("║  → Issues fixen + erneut reviewen    ║")
+        elif review_state == "stale":
+            # Scope hat sich seit dem Review geaendert: das Gate blockiert
+            # (tools/review.py liefert 'stale' seit 0.5.59), der Banner sagte
+            # dazu nichts (Bughunt R16-C6).
+            lines.append("║  ⚠️  REVIEW VERALTET                 ║")
+            lines.append("║    Scope seit dem Review geändert    ║")
+            lines.append(f'║    → plan_review("{current["task_id"]}") erneut ║')
         elif review_state == "passed":
             lines.append("║  ✅ REVIEW PASSED                 ║")
             lines.append("║  → plan_complete() möglich           ║")
@@ -1227,13 +1260,13 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
             return None
 
         # ─── Auto-Coordination Housekeeping ─────────────────────────────
-        # Session-Heartbeat + Auto-Locks. Laeuft JEDEN Turn, bewusst VOR dem
-        # Frequenz-Gate: bis 0.5.56 wurde `last_seen` nur alle
-        # _BANNER_FULL_EVERY_N_TURNS Turns erneuert, und ein langer Turn
-        # (Build/Review/Subagent) sprengte das 60-Minuten-Fenster — die lebende
-        # Session galt als tot, ihr Plan wurde adoptierbar (Bughunt R15-A4).
+        # Session-Heartbeat + Auto-Locks. Der Heartbeat laeuft hoechstens alle
+        # 60 s statt bei jedem Modell-Call (Bughunt R16-C3); das 60-Minuten-
+        # Fenster aus R15-A4 bleibt offen, weil auch ein langer Turn alle
+        # 60 s einen Schreibvorgang sieht.
         try:
-            _do_coordination_housekeeping(current, session_id=session_id)
+            if _heartbeat_due(session_id):
+                _do_coordination_housekeeping(current, session_id=session_id)
         except Exception:
             pass  # Best-effort
 

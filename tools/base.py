@@ -293,7 +293,14 @@ def _register_own_plan(plan: dict) -> None:
     """Eigenen Plan in sessions.json führen, wenn der globale Index belegt ist."""
     try:
         from .. import coord_state
+        from .session_scope import scope_key
 
+        # Ohne Gateway-Kontext (CLI-Skript, Fremd-Thread) liefert
+        # get_session_id() eine frische UUID. Sie als Besitzer einzutragen
+        # machte den eigenen Plan 180 min lang "fremd" — und das Register wurde
+        # in genau diesem Fall gar nicht geschrieben (Bughunt R16-A3).
+        if not scope_key():
+            return
         sid = get_session_id()
         if not sid:
             return

@@ -30,8 +30,13 @@ def coord():
 
 @pytest.fixture
 def me(monkeypatch, base_mod):
-    """Diese Session heißt 'me' — unabhängig von der Env des Testprozesses."""
+    """Diese Session heißt 'me' — unabhängig von der Env des Testprozesses.
+
+    Die Env ist nötig, seit ``_register_own_plan`` (R16-A3) ohne Session-
+    Kontext keine Besitzansprüche mehr einträgt: scope_key() liest sie.
+    """
     monkeypatch.setattr(base_mod, "get_session_id", lambda: "me")
+    monkeypatch.setenv("HERMES_SESSION_ID", "me")
     return "me"
 
 

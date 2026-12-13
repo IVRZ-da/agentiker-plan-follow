@@ -305,7 +305,10 @@ def create_compound_task(name: str, subtasks: list[dict], task_id: str = "") -> 
         "name": name,
         "status": "pending",
         "files": [],
-        "verify": "echo '✅ Compound task completed'",
+        # Leer statt "echo '✅ …'": ein verify, der strukturell nie fehlschlagen
+        # kann, ist ein Schein-Gate (Hausregel; Bughunt R16-B13). Leer heisst
+        # "Ops-Task ohne pruefbares Artefakt" — plan_complete nennt die Luecke.
+        "verify": "",
         "review_profile": "none",
         "review_result": None,
         "depends_on": [],

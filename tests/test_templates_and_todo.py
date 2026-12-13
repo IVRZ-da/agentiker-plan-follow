@@ -427,7 +427,7 @@ class TestPlanTodoApplyWrite:
 
         # For the final _get_todo_list() call, return empty
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: None, raising=False)
-        result = _apply_write([{"id": "", "status": "completed"}])
+        result, _ergebnisse = _apply_write([{"id": "", "status": "completed"}])
         assert isinstance(result, list)
 
     def test_skip_invalid_status(self, monkeypatch):
@@ -436,7 +436,7 @@ class TestPlanTodoApplyWrite:
         from plan_follow.plan_todo import _apply_write
 
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: None, raising=False)
-        result = _apply_write([{"id": "t1", "status": "invalid_status"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "invalid_status"}])
         assert isinstance(result, list)
 
     def test_no_plan_status_during_write(self, monkeypatch):
@@ -445,7 +445,7 @@ class TestPlanTodoApplyWrite:
         from plan_follow.plan_todo import _apply_write
 
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: None, raising=False)
-        result = _apply_write([{"id": "t1", "status": "completed"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "completed"}])
         assert isinstance(result, list)
 
     def test_task_not_found_skipped(self, monkeypatch):
@@ -459,7 +459,7 @@ class TestPlanTodoApplyWrite:
             ]
         }
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
-        result = _apply_write([{"id": "nonexistent_task", "status": "completed"}])
+        result, _ergebnisse = _apply_write([{"id": "nonexistent_task", "status": "completed"}])
         assert isinstance(result, list)
 
     def test_same_status_skipped(self, monkeypatch):
@@ -473,7 +473,7 @@ class TestPlanTodoApplyWrite:
             ]
         }
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
-        result = _apply_write([{"id": "t1", "status": "pending"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "pending"}])
         assert isinstance(result, list)
 
     def test_complete_task_success(self, monkeypatch):
@@ -488,7 +488,7 @@ class TestPlanTodoApplyWrite:
         }
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
         monkeypatch.setattr(plan_core, "complete_task", lambda tid: {"status": "completed"}, raising=False)
-        result = _apply_write([{"id": "t1", "status": "completed"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "completed"}])
         assert isinstance(result, list)
 
     def test_complete_task_already_completed(self, monkeypatch):
@@ -503,7 +503,7 @@ class TestPlanTodoApplyWrite:
         }
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
         monkeypatch.setattr(plan_core, "complete_task", lambda tid: {"status": "already_completed"}, raising=False)
-        result = _apply_write([{"id": "t1", "status": "completed"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "completed"}])
         assert isinstance(result, list)
 
     def test_complete_task_exception_handled(self, monkeypatch):
@@ -522,7 +522,7 @@ class TestPlanTodoApplyWrite:
 
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
         monkeypatch.setattr(plan_core, "complete_task", failing_complete, raising=False)
-        result = _apply_write([{"id": "t1", "status": "completed"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "completed"}])
         assert isinstance(result, list)
 
     def test_update_task_success(self, monkeypatch):
@@ -537,7 +537,7 @@ class TestPlanTodoApplyWrite:
         }
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
         monkeypatch.setattr(plan_core, "update_task", lambda tid, data: {"status": "ok"}, raising=False)
-        result = _apply_write([{"id": "t1", "status": "in_progress"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "in_progress"}])
         assert isinstance(result, list)
 
     def test_update_task_exception_handled(self, monkeypatch):
@@ -556,7 +556,7 @@ class TestPlanTodoApplyWrite:
 
         monkeypatch.setattr(plan_core, "get_plan_status", lambda: fake_status, raising=False)
         monkeypatch.setattr(plan_core, "update_task", failing_update, raising=False)
-        result = _apply_write([{"id": "t1", "status": "in_progress"}])
+        result, _ergebnisse = _apply_write([{"id": "t1", "status": "in_progress"}])
         assert isinstance(result, list)
 
 

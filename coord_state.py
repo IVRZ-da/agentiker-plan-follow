@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -135,7 +135,15 @@ def _atomic_read(path: Path) -> dict:
             return json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             try:
-                quarantine = path.with_name(f"{path.name}.corrupt-{int(time.time())}")
+                # Sekunden + PID + Kollisionszähler: zwei Schäden derselben
+                # Sekunde (gleicher oder fremder Prozess) überschrieben sich
+                # sonst gegenseitig (Bughunt R16-C12).
+                basis = f"{path.name}.corrupt-{int(time.time())}-{os.getpid()}"
+                quarantine = path.with_name(basis)
+                n = 1
+                while quarantine.exists():
+                    quarantine = path.with_name(f"{basis}-{n}")
+                    n += 1
                 os.replace(path, quarantine)
                 logger.error(
                     "coord_state: %s war korrupt, nach %s verschoben",
@@ -349,7 +357,41 @@ def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
         sessions.pop(sid, None)
     if stale:
         _atomic_write(SESSIONS_FILE, sessions)
+        # Posteingaenge entfernter Sessions mitloeschen: notifications.json
+        # hatte weder TTL noch Pruning, 200 Nachrichten einer toten Session
+        # ueberlebten jeden Cleanup (Bughunt R16-C4).
+        _prune_notifications_locked(set(stale))
     return len(stale)
+
+
+def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 7) -> int:
+    """Notifications entfernter Sessions und alte gelesene verfallen lassen."""
+    notifs = _atomic_read(NOTIFICATIONS_FILE)
+    if not notifs:
+        return 0
+    grenze = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+    entfernt = 0
+    neu: dict = {}
+    for sid, eintraege in notifs.items():
+        if sid in stale_sessions:
+            entfernt += len(eintraege)
+            continue
+        behalten = []
+        for e in eintraege:
+            try:
+                ts = datetime.fromisoformat(str(e.get("timestamp") or ""))
+            except (ValueError, TypeError):
+                behalten.append(e)
+                continue
+            if e.get("read") and ts < grenze:
+                entfernt += 1
+                continue
+            behalten.append(e)
+        if behalten:
+            neu[sid] = behalten
+    if entfernt:
+        _atomic_write(NOTIFICATIONS_FILE, neu)
+    return entfernt
 
 
 # Einheitliche Schwellen: Anzeige und Cleanup benutzen dieselben Werte.
@@ -395,9 +437,10 @@ def _acquire_lock_locked(path: str, session_id: str) -> dict:
             except Exception:
                 logger.debug("acquire_lock: notification to %s failed", holder)
             return {"status": "exists", "locked_by": holder}
-        # Same session — renew
+        # Same session — renew. ``since`` bleibt stehen: es ist der Beginn der
+        # Haltung, nicht die letzte Erneuerung (Bughunt R16-C7). Der Cleanup
+        # rechnet mit ``heartbeat``.
         now_iso = datetime.now(timezone.utc).isoformat()
-        locks[path]["since"] = now_iso
         locks[path]["heartbeat"] = now_iso
         _atomic_write(LOCKS_FILE, locks)
         return {"status": "acquired", "locked_by": session_id}

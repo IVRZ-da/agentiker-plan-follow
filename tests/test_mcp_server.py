@@ -562,16 +562,23 @@ class TestRunFunctions:
             "kein leeres result"
         )
 
-    def test_run_stdio_bad_json_skips(self):
-        """run_stdio skips lines that are not valid JSON."""
+    def test_run_stdio_bad_json_meldet_parse_fehler(self):
+        """run_stdio antwortet auf kaputtes JSON mit -32700 (JSON-RPC 2.0).
+
+        Bis 0.5.63 schwieg der stdio-Loop, waehrend der HTTP-Zweig korrekt
+        antwortete — ein Client wartete auf die Antwort (Bughunt R16-C11).
+        """
         import io
 
         stdin = io.StringIO("not json\n")
         stdout = io.StringIO()
         with patch.object(sys, "stdin", stdin), patch.object(sys, "stdout", stdout):
             mcp.run_stdio()
-        # Should not crash and produce no output (EOF after bad line)
-        assert stdout.getvalue() == ""
+        output = stdout.getvalue().strip()
+        assert output, "erwartet: -32700-Antwort"
+        response = json.loads(output)
+        assert response["id"] is None
+        assert response["error"]["code"] == -32700
 
     def test_run_http_smoke(self):
         """run_http starts and can be stopped via KeyboardInterrupt."""

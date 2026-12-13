@@ -135,11 +135,15 @@ class TestHousekeepingMarker:
 
 
 class TestIndexLock:
-    def test_index_lock_registers_own_plan(self):
+    def test_index_lock_registers_own_plan(self, monkeypatch):
         import json
 
         from plan_follow import coord_state
         from plan_follow.tools import base
+
+        # Session-Kontext setzen: seit R16-A3 traegt _register_own_plan ohne
+        # Session (scope_key() == "") keinen Besitz ein.
+        monkeypatch.setenv("HERMES_SESSION_ID", "s-own")
 
         base._update_plans_index(
             {"plan_id": "P-A", "goal": "g", "current_task": "t1", "created": ""}
@@ -165,6 +169,8 @@ class TestIndexLock:
             base, "get_session_id",
             lambda: ids[threading.current_thread().name],
         )
+        # scope_key() muss einen Kontext sehen, sonst tritt A3 in Kraft.
+        monkeypatch.setenv("HERMES_SESSION_ID", "sess-env")
         errors = []
 
         def worker(pid):

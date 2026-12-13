@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.5.64] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 4 — die 20 P3-Befunde
+
+**Session-Register (A3–A6)**
+- Der Eintrag wird über `mkstemp` + `fsync` + `os.replace` mit 0600 geschrieben; ein
+  fester tmp-Name liess parallele Schreiber derselben Session zu ~40 % scheitern, und
+  die Datei mit der Session-ID im Klartext war 0664 (A4/A6).
+- `forget_plan` hat jetzt Aufrufer: `plan_abort` (Ganzplan), `plan_delete`, `plan_archive`
+  räumen den Registereintrag auf (A5).
+- `_register_own_plan` trägt ohne Session-Kontext (Thread/CLI, `scope_key() == ""`) keinen
+  Besitz mehr ein — die frische UUID machte den eigenen Plan 180 min „fremd" (A3).
+
+**Task/Auto (B10–B14)**
+- `auto_retry` wird typisiert (`int`) und meldet bei Unsinn eine Fehlerbox statt TypeError.
+- `plan_todo` liefert je Item ein Ergebnis; ein `completed` auf einem nicht-current Task
+  war vorher ein stilles „✅ Success" ohne Wirkung.
+- Parallel-Gruppen werden natürlich sortiert (`g2` vor `g10`).
+- `create_compound_task` legt kein `echo`-verify mehr an, das nie fehlschlagen kann.
+- `PlanConflictError` wird am Tool-Rand als Fehlerbox ausgegeben statt als Traceback.
+
+**Hooks/Coordination (C3–C7)**
+- Session-Heartbeat höchstens alle 60 s statt bei jedem Modell-Call (vorher ~2,7 ms
+  blockierende IO pro Turn); das 60-Minuten-Fenster aus R15-A4 bleibt.
+- `notifications.json` wird beim Session-Cleanup mit aufgeräumt (Posteingänge toter
+  Sessions, alte gelesene nach 7 Tagen) — vorher gab es weder TTL noch Pruning.
+- TTS-Legacy-Dedupe ist plan-scoped; ein Plan unterdrückte die Meldung jedes weiteren.
+- Der Banner kennt den Review-Zustand `stale` (Gate blockte, Banner schwieg).
+- `since` eines Locks bleibt beim Renew stehen (es ist der Beginn der Haltung).
+
+**Dashboard/MCP (C8–C13)**
+- Prefix-Fallback liefert nur noch einen eindeutigen Treffer mit passender `plan_id`,
+  sonst 404 (vorher HTTP 200 mit fremdem Plan); 500-Antworten nennen keinen absoluten Pfad.
+- MCP antwortet nicht mehr auf Notifications (keine `id: 0`-Antwort) und meldet Parse-Fehler
+  im stdio-Transport als `-32700` statt zu schweigen.
+- Quarantäne-Namen für korrupte Koordinations-Dateien sind eindeutig (Sekunde + PID + Zähler).
+- `sha1(usedforsecurity=False)` für den Scope-Fingerprint (FIPS-sicher, Format unverändert).
+
+Tests: `tests/test_r16_welle4.py` (23 Tests). Suite: 2093 passed, 7 skipped.
+
 ## [0.5.63] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 3 — paralleles Task-Modell

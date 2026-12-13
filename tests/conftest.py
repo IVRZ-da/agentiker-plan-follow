@@ -207,6 +207,16 @@ def reset_shared_state():
             else:
                 setattr(plan_core, attr, None)
 
+    # Reset session-scoped STATE slots: ein Test mit gesetzter
+    # HERMES_SESSION_ID hinterlaesst sonst einen Slot, den der naechste als
+    # Leck sieht (R16: A3/Index-Tests setzen die Env).
+    try:
+        from plan_follow.tools.state import STATE as _STATE
+
+        _STATE._slots.clear()
+    except Exception:  # pragma: no cover - defensiv
+        pass
+
     # Reset plan files — nur im verifizierten Test-Root
     plans_dir = paths["PLANS_DIR"]
     if plans_dir.exists():

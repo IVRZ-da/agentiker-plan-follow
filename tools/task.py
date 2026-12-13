@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
 from .. import plan_core, plan_peer_review
 from .._fmt import fmt_err, fmt_ok
 from .base import (
+    PlanConflictError,
     _get_active_plan,
     _get_cached_plan,
     _load_plan,
@@ -34,6 +36,11 @@ from .state import STATE
 from .status import _format_progress
 
 # ─── Plan CRUD ────────────────────────────────────────────────────────────────
+
+
+def _natural_group_key(gid) -> list:
+    """Sortierschluessel, der g10 nach g2 einsortiert statt davor (R16-B12)."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", str(gid))]
 
 
 def _default_review_profile() -> str:
@@ -204,7 +211,9 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
                 }
 
         plan["parallel_groups"] = {}
-        ordered = sorted(parallel_groups.keys())
+        # Natuerliche Sortierung: alphabetisch stand g10 vor g2 und die
+        # Ausfuehrungsreihenfolge aenderte sich still (Bughunt R16-B12).
+        ordered = sorted(parallel_groups.keys(), key=_natural_group_key)
         for gid in ordered:
             g = parallel_groups[gid]
             plan["parallel_groups"][gid] = {
@@ -1333,7 +1342,16 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
             max_retries = 0
             retry_count = 0
         else:
-            max_retries = args.get("auto_retry", 0)
+            # auto_retry kommt als String aus JSON ("2"); ein Vergleich
+            # retry_count < "2" warf einen TypeError aus dem Tool, ohne
+            # fmt_err und nachdem der Verify schon gelaufen war (Bughunt R16-B10).
+            try:
+                max_retries = int(args.get("auto_retry") or 0)
+            except (TypeError, ValueError):
+                return fmt_err(
+                    f"auto_retry muss eine Ganzzahl sein, ist {args.get('auto_retry')!r}",
+                    title="⛔ auto_retry ungueltig",
+                )
             retry_count = 0
             verify_result = plan_core.auto_verify_task(verify_cmd, cwd=verify_cwd)
         while verify_result["status"] == "failed" and retry_count < max_retries:
@@ -1377,7 +1395,17 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
         drift_info["drift_reason"] = drift_report.get("reason", "")
 
     # Complete the task
-    result = plan_core.complete_task(task_id)
+    try:
+        result = plan_core.complete_task(task_id)
+    except PlanConflictError as exc:
+        # Zwei Prozesse, gleicher Task: der Verlierer bekam einen Traceback am
+        # Tool-Rand statt einer Fehlerbox (Bughunt R16-B14). Die Integritaet
+        # hielt (Konfliktkopie), nur die Meldung war unbrauchbar.
+        return fmt_err(
+            f"{exc}\nDer Plan wurde von einem anderen Prozess geaendert. "
+            "Erneut plan_current() lesen und den Schritt wiederholen.",
+            title="⛔ Plan-Konflikt",
+        )
 
     if result.get("status") == "completed":
         result["auto_verify"] = verify_result

@@ -34,7 +34,10 @@ def _scope_fingerprint(task: dict) -> str:
         },
         sort_keys=True, ensure_ascii=False,
     )
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+    # usedforsecurity=False: der Wert ist ein Cache-Schluessel, kein
+    # Sicherheitsmerkmal — im FIPS-Modus wirft sha1() sonst ValueError und es
+    # liesse sich kein Review speichern (Bughunt R16-C13).
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
 def save_review_result(task_id: str, result: dict) -> bool:

@@ -30,6 +30,22 @@ from .state import STATE
 from .task import _advance_linear, _advance_parallel_group, set_active_plan
 
 
+def _forget_own_register(plan_id: str) -> None:
+    """Session-Register aufraeumen, wenn es auf diesen Plan zeigt.
+
+    Bis 0.5.63 hatte ``forget_plan`` keinen Aufrufer: abort/delete/archive
+    liessen den Registereintrag stehen, bis er nach 14 Tagen verfiel
+    (Bughunt R16-A5).
+    """
+    try:
+        from .session_register import forget_plan, recall_plan
+
+        if plan_id and recall_plan() == plan_id:
+            forget_plan()
+    except Exception:  # noqa: BLE001 — Register ist Komfort, nicht kritisch
+        logger.debug("Session-Register-Aufraeumen fehlgeschlagen", exc_info=True)
+
+
 def abort_plan(task_id: str = "") -> dict:
     """Abort the active plan or a specific task.
 
@@ -91,6 +107,7 @@ def abort_plan(task_id: str = "") -> dict:
         # liegen, und die Recovery wuerde den Plan sonst beim naechsten
         # Prozessstart wieder aktivieren (Review 2026-12-02, P1-1).
         _save_plan_state_to_memory(plan["plan_id"], "active", "aborted")
+        _forget_own_register(plan["plan_id"])
 
         msg = "Whole plan aborted."
 
@@ -128,6 +145,7 @@ def delete_plan(plan_id: str) -> dict:
 
     assert_writable(path)
     path.unlink()
+    _forget_own_register(plan_id)
 
     # Sicherungsdateien mitloeschen: bis 0.5.42 blieben die Konfliktkopie und
     # das .bak liegen und der "geloeschte" Plan tauchte weiter in plan_list auf
@@ -339,6 +357,7 @@ def archive_plan(plan_id: str) -> dict:
         shutil.move(str(path), str(dest))
     except OSError as e:
         return {"status": "error", "message": f"Archiving failed: {e}"}
+    _forget_own_register(plan_id)
 
     # Clear from active cache if it was the active plan
     if STATE.active_plan_id == plan_id:

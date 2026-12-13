@@ -338,7 +338,7 @@ _TOOL_HANDLERS = {
 }
 
 
-def handle_request(request: dict) -> dict:
+def handle_request(request: dict) -> dict | None:
     """JSON-RPC-Dispatch für beide Transporte.
 
     Antwortet auf ``initialize``, ``tools/list``, ``tools/call`` (Spec-Namen)
@@ -349,7 +349,11 @@ def handle_request(request: dict) -> dict:
     method = str(request.get("method", "") or "")
     method = METHOD_ALIASES.get(method, method)
     params = request.get("params") or {}
-    req_id = request.get("id", 0)
+    # JSON-RPC 2.0: fehlt ``id``, ist die Nachricht eine Notification — darauf
+    # wird nicht geantwortet. ``request.get("id", 0)`` erzeugte eine Antwort mit
+    # id 0, die strikte MCP-Clients verwerfen (Bughunt R16-C10).
+    is_notification = "id" not in request
+    req_id = request.get("id")
 
     if method == "initialize":
         result = {
@@ -407,6 +411,8 @@ def handle_request(request: dict) -> dict:
             "error": {"code": -32601, "message": f"Method not found: {method}"},
         }
 
+    if is_notification:
+        return None
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
@@ -424,9 +430,23 @@ def run_stdio():
             if not line:
                 break
             request = json.loads(line)
-            sys.stdout.write(json.dumps(handle_request(request)) + "\n")
-            sys.stdout.flush()
+            response = handle_request(request)
+            if response is not None:
+                sys.stdout.write(json.dumps(response) + "\n")
+                sys.stdout.flush()
         except json.JSONDecodeError:
+            # Parse-Fehler gehoert als -32700 zurueck: der HTTP-Zweig antwortet
+            # so, stdio schwieg und ein Client wartete auf die Antwort
+            # (Bughunt R16-C11).
+            try:
+                sys.stdout.write(json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Parse error"},
+                }) + "\n")
+                sys.stdout.flush()
+            except Exception:
+                pass
             continue
         except UnicodeDecodeError:
             continue

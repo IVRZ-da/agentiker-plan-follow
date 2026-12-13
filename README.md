@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.63-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2077%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.64-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2100%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.63
+**Version:** 0.5.64
 
-**Tests:** 2077 tests
+**Tests:** 2100 tests
 
 **Tools (39):**
 
@@ -193,6 +193,20 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.64] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 4 — die 20 P3-Befunde
+
+**Session-Register (A3–A6)**
+- Der Eintrag wird über `mkstemp` + `fsync` + `os.replace` mit 0600 geschrieben; ein
+  fester tmp-Name liess parallele Schreiber derselben Session zu ~40 % scheitern, und
+  die Datei mit der Session-ID im Klartext war 0664 (A4/A6).
+- `forget_plan` hat jetzt Aufrufer: `plan_abort` (Ganzplan), `plan_delete`, `plan_archive`
+  räumen den Registereintrag auf (A5).
+- `_register_own_plan` trägt ohne Session-Kontext (Thread/CLI, `scope_key() == ""`) keinen
+  Besitz mehr ein — die frische UUID machte den eigenen Plan 180 min „fremd" (A3).
+
+
 ## [0.5.63] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 3 — paralleles Task-Modell
@@ -206,27 +220,6 @@ Vier Befunde, alle im selben Zyklus; jeder Fix ist per Mutantenprobe abgesichert
 ### Bug-Hunt Runde 16, Welle 2 — Gate-Rendite und Commit-Sicherheit
 
 Sechs Befunde, jeder mit Regressionstest:
-
-
-## [0.5.61] — 2026-12-13
-
-### Bug-Hunt Runde 16, Welle 1 — P1: Truthiness-Gate und files-Normalisierung
-
-Zwei Befunde, beide vor dem Fix im Frischprozess reproduziert:
-
-- **Boolean-Flags per Truthiness.** `plan_complete` las `skip_review`, `auto_verify` und
-  `auto_commit` mit `args.get(..., False)`. `bool("false")` ist `True`: `skip_review="false"`
-  öffnete das Review-Gate (gemessen „⛔ Review verweigert" ohne Flag → „✅ completed" mit
-  String), `auto_commit="false"` committete. Jetzt läuft alles durch `_as_bool` — dieselbe
-  Semantik wie `p0_review` seit 0.5.59. Dieselbe Klasse zusätzlich geschlossen in
-  `plan_git_sync` (`push`, hätte gepusht), `plan_todo` (`merge`, ein Read-Aufruf landete im
-  Schreibpfad) und `plan_list` (`include_archived`).
-- **`files` verbatim gespeichert.** `create_plan` übernahm `files` unverändert; ein
-  String-`files` wurde beim Auto-Commit zeichenweise an `git add` gegeben, und das "." in
-  `"src/a.py"` staged den ganzen Worktree — eine `.env` landete im Commit (Beweis-Commit im
-  Scratch-Repo). `create_plan` (inkl. `subtasks`) und `normalize_tasks` normalisieren jetzt
-  über `_as_str_list` wie `update_task` seit 0.5.58. `_commit_in_repo` weist Pathspec-Magic
-  (`*`, `:(glob)…`), `:` und `.` ab, statt den Baum zu stagen; `add_failures` nennt den Grund.
 
 
 <!-- END README_AUTO -->

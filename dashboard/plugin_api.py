@@ -53,9 +53,17 @@ def _safe_plan_path(plans_dir: Path, plan_id: str) -> Path:
     candidate = (plans_dir / f"{plan_id}.json")
     target: Path | None = candidate if candidate.exists() else None
     if target is None:
-        for pf in sorted(plans_dir.glob(f"{plan_id}*.json")):
-            target = pf
-            break
+        # Prefix-Fallback nur bei EINDEUTIGEM Treffer, dessen Inhalt zur
+        # angefragten plan_id passt. Bisher lieferte ein geloeschter Plan
+        # einfach den naechsten mit gleichem Prefix und HTTP 200 (Bughunt R16-C8).
+        treffer = sorted(plans_dir.glob(f"{plan_id}*.json"))
+        if len(treffer) == 1:
+            try:
+                inhalt = json.loads(treffer[0].read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                inhalt = {}
+            if str(inhalt.get("plan_id") or treffer[0].stem) == plan_id:
+                target = treffer[0]
 
     if target is None:
         raise HTTPException(status_code=404, detail=f"Plan '{plan_id}' not found")
@@ -134,7 +142,11 @@ async def get_plan(plan_id: str):
             "task_count": len(task_list),
         }
     except (json.JSONDecodeError, OSError) as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        # OSError-Text enthaelt den absoluten Pfad (z.B. "Permission denied:
+        # '/home/jo/.hermes/plans/x.json'") — der gehoert ins Log, nicht in die
+        # HTTP-Antwort (Bughunt R16-C9).
+        logger.exception("plan_follow dashboard: Plan '%s' nicht lesbar: %s", plan_id, e)
+        raise HTTPException(status_code=500, detail="Plan konnte nicht gelesen werden")
 
 
 @router.get("/stats")

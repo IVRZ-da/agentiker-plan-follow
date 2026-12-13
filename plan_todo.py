@@ -130,13 +130,14 @@ def _complete_with_gates(tid: str) -> bool:
     return bool(result and result.get("status") in ("completed", "already_completed"))
 
 
-def _apply_write(todos: list) -> list:
-    """Wende Status-Änderungen aus der übergebenen Todo-Liste an.
+def _apply_write(todos: list) -> tuple[list, list[dict]]:
+    """Wende Status-Änderungen an und melde je Item ein Ergebnis.
 
-    - 'completed' → plan_core.complete_task()
-    - Andere Status-Änderungen werden via plan_core.update_task() versucht
-      (falls erlaubt) oder ignoriert.
+    Bis 0.5.63 verschluckte ``continue`` jeden uebersprungenen Eintrag: ein
+    ``completed`` auf dem zweiten Task einer parallelen Gruppe antwortete
+    "✅ Success", tat aber nichts (Bughunt R16-B11).
     """
+    ergebnisse: list[dict] = []
     for item in todos:
         tid = str(item.get("id", "")).strip()
         new_status = str(item.get("status", "")).strip().lower()
@@ -146,45 +147,57 @@ def _apply_write(todos: list) -> list:
         # Hole aktuellen Task-Status aus dem Plan
         status = plan_core.get_plan_status()
         if not status:
+            ergebnisse.append({"id": tid, "result": "skipped", "reason": "no_plan"})
             continue
         current_task = next(
             (t for t in status.get("tasks", []) if t["id"] == tid),
             None,
         )
         if not current_task:
+            ergebnisse.append({"id": tid, "result": "skipped", "reason": "unknown_task"})
             continue
         old_status = current_task.get("status", "")
 
         if old_status == new_status:
+            ergebnisse.append({"id": tid, "result": "unchanged"})
             continue  # Nichts zu tun
 
         if new_status == "completed":
             # plan_todo schreibt denselben Zustand wie plan_complete — Gate und
             # Verify gelten hier genauso (Bughunt R15-C4).
             if not _complete_with_gates(tid):
+                ergebnisse.append({
+                    "id": tid, "result": "skipped",
+                    "reason": "not_current_or_gate_blocked",
+                })
                 continue
+            ergebnisse.append({"id": tid, "result": "completed"})
         elif new_status == "cancelled":
             # 'cancelled' ist der LESE-Status fuer 'aborted'; der Rueckschreib-
             # pfad war ein stiller No-op — der Aufruf meldete Erfolg, der Task
             # blieb in_progress (Bughunt R15-C5).
             try:
                 plan_core.update_task(tid, {"status": "aborted"})
+                ergebnisse.append({"id": tid, "result": "aborted"})
             except Exception as e:
                 logger.warning("plan_todo: cancelled -> aborted fuer '%s' fehlgeschlagen: %s", tid, e)
+                ergebnisse.append({"id": tid, "result": "error", "reason": str(e)})
         elif new_status in ("in_progress", "pending"):
             # Bei in_progress/pending: Versuche update_task (wenn unterstützt)
             try:
                 result = plan_core.update_task(tid, {"status": new_status})
                 if result:
                     pass
+                ergebnisse.append({"id": tid, "result": new_status})
             except Exception as e:
                 # update_task unterstützt kein status-Feld → silent skip
                 logger.debug("update_task status change failed: %s", e)
+                ergebnisse.append({"id": tid, "result": "error", "reason": str(e)})
 
     # Neu einlesen nach Änderungen
     todos = _get_todo_list()
 
-    return todos
+    return todos, ergebnisse
 
 
 def plan_todo_tool(args: dict, **kwargs) -> str:
@@ -213,14 +226,22 @@ def plan_todo_tool(args: dict, **kwargs) -> str:
 
     if write_todos is not None and merge:
         # Write mode
-        result_todos = _apply_write(write_todos)
+        result_todos, item_results = _apply_write(write_todos)
     else:
         # Read mode
         result_todos = _get_todo_list()
+        item_results = []
 
     summary = _build_summary(result_todos)
 
-    return fmt_ok({
+    payload = {
         "todos": result_todos,
         "summary": summary,
-    })
+    }
+    if item_results:
+        # Je Item ein Ergebnis: ein uebersprungenes "completed" war vorher ein
+        # stilles "✅ Success" ohne Wirkung (Bughunt R16-B11).
+        payload["applied"] = item_results
+        payload["skipped"] = [r for r in item_results if r.get("result") == "skipped"]
+
+    return fmt_ok(payload)
