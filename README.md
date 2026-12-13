@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.64-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2100%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.65-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2104%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.64
+**Version:** 0.5.65
 
-**Tests:** 2100 tests
+**Tests:** 2104 tests
 
 **Tools (39):**
 
@@ -193,6 +193,24 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.65] — 2026-12-13
+
+### Verify-Timeout konfigurierbar (Befund R16-D1, aus Welle 4)
+
+Der feste 120-s-Timeout für Verify-Kommandos war zu knapp: die volle
+plan_follow-Suite braucht 60–85 s, unter paralleler Last lief ein Verify
+sporadisch in den Timeout und meldete `exit_code: None` statt eines echten
+Ergebnisses (ein `plan_complete` schlug fehl, obwohl die Suite grün war).
+
+- Default ist jetzt **300 s**, überschreibbar per `PLAN_FOLLOW_VERIFY_TIMEOUT`
+  (Sekunden). Ungültige oder nicht-positive Werte fallen mit einer Warning auf
+  300 s zurück.
+- Ein explizites `timeout=` eines Aufrufers gewinnt weiterhin.
+- Bewusst keine neue Schema-Property: das eager-Schema liegt bei 6.698 von
+  7.000 Zeichen, eine Env-Variable kostet keine Tokens pro Turn.
+
+Tests: `tests/test_r16_welle5.py` (4 Tests). Suite: 2097 passed, 7 skipped.
+
 ## [0.5.64] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 4 — die 20 P3-Befunde
@@ -213,13 +231,6 @@ Supply the tasks either as template=<name>... |
 
 Vier Befunde, alle im selben Zyklus; jeder Fix ist per Mutantenprobe abgesichert
 (Fix herausgenommen → Tests rot):
-
-
-## [0.5.62] — 2026-12-13
-
-### Bug-Hunt Runde 16, Welle 2 — Gate-Rendite und Commit-Sicherheit
-
-Sechs Befunde, jeder mit Regressionstest:
 
 
 <!-- END README_AUTO -->

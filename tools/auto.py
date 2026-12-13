@@ -205,7 +205,29 @@ def plan_verify_cwd(plan: dict | None) -> str | None:
     return None
 
 
-def auto_verify_task(verify_cmd: str, timeout: int = 120, cwd: str | None = None) -> dict:
+def _verify_timeout_default() -> int:
+    """Default-Timeout fuer Verify-Kommandos: 300 s, per Env konfigurierbar.
+
+    Die volle plan_follow-Suite braucht 60–85 s; mit 120 s lief ein Verify
+    unter paralleler Last sporadisch in den Timeout und meldete „exit_code:
+    None" statt eines echten Ergebnisses (Bughunt R16-D1). Ein neues
+    Tool-Schema-Feld waere teurer als die Env-Variable — das eager-Schema
+    liegt bei 6.698 von 7.000 Zeichen.
+    """
+    roh = (os.environ.get("PLAN_FOLLOW_VERIFY_TIMEOUT") or "").strip()
+    if not roh:
+        return 300
+    try:
+        wert = int(roh)
+    except ValueError:
+        logger.warning(
+            "PLAN_FOLLOW_VERIFY_TIMEOUT=%r ist keine Ganzzahl — nutze 300 s", roh
+        )
+        return 300
+    return wert if wert > 0 else 300
+
+
+def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | None = None) -> dict:
     """Run a verify command as a subprocess and return results.
 
     Der Befehl laeuft in einer EIGENEN Prozessgruppe (``start_new_session``),
@@ -214,6 +236,9 @@ def auto_verify_task(verify_cmd: str, timeout: int = 120, cwd: str | None = None
     """
     if not verify_cmd or not verify_cmd.strip():
         return {"status": "skipped", "message": "No verify command configured."}
+
+    if timeout is None:
+        timeout = _verify_timeout_default()
 
     if cwd and not os.path.isdir(cwd):
         logger.warning("auto_verify_task: cwd '%s' fehlt, nutze Prozess-cwd", cwd)

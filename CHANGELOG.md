@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.65] — 2026-12-13
+
+### Verify-Timeout konfigurierbar (Befund R16-D1, aus Welle 4)
+
+Der feste 120-s-Timeout für Verify-Kommandos war zu knapp: die volle
+plan_follow-Suite braucht 60–85 s, unter paralleler Last lief ein Verify
+sporadisch in den Timeout und meldete `exit_code: None` statt eines echten
+Ergebnisses (ein `plan_complete` schlug fehl, obwohl die Suite grün war).
+
+- Default ist jetzt **300 s**, überschreibbar per `PLAN_FOLLOW_VERIFY_TIMEOUT`
+  (Sekunden). Ungültige oder nicht-positive Werte fallen mit einer Warning auf
+  300 s zurück.
+- Ein explizites `timeout=` eines Aufrufers gewinnt weiterhin.
+- Bewusst keine neue Schema-Property: das eager-Schema liegt bei 6.698 von
+  7.000 Zeichen, eine Env-Variable kostet keine Tokens pro Turn.
+
+Tests: `tests/test_r16_welle5.py` (4 Tests). Suite: 2097 passed, 7 skipped.
+
 ## [0.5.64] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 4 — die 20 P3-Befunde
