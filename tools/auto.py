@@ -222,7 +222,10 @@ def auto_verify_task(verify_cmd: str, timeout: int = 120, cwd: str | None = None
     import subprocess
     try:
         proc = subprocess.Popen(
-            ["bash", "-c", verify_cmd],
+            # pipefail: ohne ihn liefert 'pytest -q | tail -20' immer den
+            # Exit-Code von tail (0) — jede Pipeline-Verify war strukturell
+            # gruen (Bughunt R16-B8).
+            ["bash", "-o", "pipefail", "-c", verify_cmd],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             # errors="replace": Nicht-UTF-8-Ausgabe (latin-1-Logs, Binaeranteile)
             # liess communicate() mit UnicodeDecodeError aus dem Tool fliegen —

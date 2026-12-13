@@ -230,6 +230,17 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
     reset_tool_metrics()
     _save_plan(plan)
 
+    # Session-Register: der haeufigste Entstehungsweg eines Plans muss ihn fuer
+    # die Reload-Recovery merken. Bis 0.5.61 schrieben nur set_active_plan und
+    # plan_for_write — ein frisch angelegter Plan war nach einem Reload weg,
+    # sobald eine parallele Session den Index-Anker hielt (Bughunt R16-A2).
+    try:
+        from .session_register import remember_plan
+
+        remember_plan(plan_id)
+    except Exception:  # noqa: BLE001 — Register darf plan_create nie verhindern
+        logger.debug("session register (create_plan) fehlgeschlagen", exc_info=True)
+
     # Cross-Session: Session registrieren
     try:
         from ..coord_state import register_session  # noqa: F811 — tools/ liegt eine Ebene tiefer
@@ -589,6 +600,12 @@ def _advance_linear(plan: dict) -> None:
             _save_plan_state_to_memory(plan["plan_id"], "active", "stalled")
         else:
             plan.pop("stall_reason", None)
+            # Ein frueherer Stall darf den Abschluss nicht ueberleben: sonst meldet
+            # die letzte fertige Task "Fehlgeschlagen status: stalled", und
+            # auto_commit/Drift/TTS (Gating auf status == "completed") fallen aus
+            # (Bughunt R16-B6).
+            if plan.get("status") == "stalled":
+                plan.pop("status", None)
             _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 

@@ -28,9 +28,16 @@ class TestExitCodeIsTheVerdict:
         assert result["status"] == "failed"
         assert result["exit_code"] == 3
 
-    def test_pipe_masks_failure_like_bash(self):
-        """`false | true` endet in bash mit 0 — das ist Shell-Semantik, kein Bug."""
-        assert auto_verify_task("false | true", timeout=30)["status"] == "passed"
+    def test_pipe_reveals_failure_seit_0_5_62(self):
+        """`false | true` ist seit 0.5.62 rot: auto_verify laeuft mit pipefail.
+
+        Vorher lieferte die Pipeline immer den Exit-Code des letzten Glieds —
+        jedes `pytest -q | tail -20` war strukturell grün, auch wenn pytest
+        scheiterte (Bughunt R16-B8). Wer die Maskierung wirklich braucht, sagt
+        es explizit.
+        """
+        assert auto_verify_task("false | true", timeout=30)["status"] == "failed"
+        assert auto_verify_task("set +o pipefail; false | true", timeout=30)["status"] == "passed"
 
     def test_pipefail_reveals_failure(self):
         result = auto_verify_task("set -o pipefail; false | true", timeout=30)

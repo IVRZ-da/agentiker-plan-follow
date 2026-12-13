@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.61-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2060%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.62-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2068%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.61
+**Version:** 0.5.62
 
-**Tests:** 2060 tests
+**Tests:** 2068 tests
 
 **Tools (39):**
 
@@ -193,6 +193,13 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.62] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 2 — Gate-Rendite und Commit-Sicherheit
+
+Sechs Befunde, jeder mit Regressionstest:
+
+
 ## [0.5.61] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 1 — P1: Truthiness-Gate und files-Normalisierung
@@ -230,25 +237,6 @@ Register **vor** Index und fts5-Spiegel; die Auflösung ist exakt und braucht ke
 Fremdbesitz-Prüfung — die Datei ist per Definition meine. Geschrieben wird in
 `set_active_plan` (plan_create, plan_select, Recovery) und beim Wechsel in
 `plan_for_write`; `recover=False` (Banner) liest, ohne zu adoptieren und ohne Locks.
-
-
-## [0.5.59] — 2026-12-12
-
-### Bug-Hunt Runde 15, Fixwelle 5 — offene Reste (C14–C17, B17)
-
-Abschluss der Runde: die vier Randbefunde und die eine bewusst offen gelassene
-Designfrage.
-
-**C15 — Pfad-Traversal in der Dashboard-API (Sicherheit).** `GET
-/api/plugins/plan-follow-dashboard/plans/{plan_id}` setzte die ID ungeprueft zu
-`plans_dir / f"{id}.json"` zusammen und suchte danach per `glob(f"{id}*.json")`:
-`../../…/x` las jede JSON-Datei auf dem Host, ein Symlink im Plans-Ordner
-reichte ebenfalls. Zusaetzlich war das Verzeichnis auf `~/.hermes/plans`
-hartkodiert und ignorierte `PLAN_FOLLOW_PLANS_DIR` bzw. ein gepatchtes
-`plan_core.PLANS_DIR`. Neu: `_SAFE_PLAN_ID` (nur `[A-Za-z0-9._-]`, kein `..`),
-`_safe_plan_path()` mit `resolve()`-Containment-Pruefung (Ausbruch → 404) und
-`_get_plans_dir()` in dieser Reihenfolge: Env-Var → geladenes `plan_core.PLANS_DIR`
-→ Default.
 
 
 <!-- END README_AUTO -->

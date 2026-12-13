@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.5.62] — 2026-12-13
+
+### Bug-Hunt Runde 16, Welle 2 — Gate-Rendite und Commit-Sicherheit
+
+Sechs Befunde, jeder mit Regressionstest:
+
+- **`drift_detected` rendert rot.** `_fmt._FAILURE_STATUS` kannte den Status nicht, den
+  `plan_verify` bei ungeplanten Änderungen zurückgibt — das Panel meldete „✅ Success"
+  (R16-C1).
+- **`plan_git_status` aggregiert.** Der Tool-Status war hartkodiert `ok`; ein Repo mit
+  `fatal: not a git repository` rendert jetzt `error`/`partial`, wie `plan_git_push`
+  es mit denselben Daten schon tat (R16-C2).
+- **`auto_verify` läuft mit `pipefail`.** `false | cat` war „passed", weil nur der
+  Exit-Code des letzten Pipeline-Glieds zählte. Jedes `pytest -q | tail -20` war damit
+  strukturell grün (R16-B8). **Verhaltensänderung:** Pipeline-Verifies können jetzt rot
+  werden; wer die Maskierung braucht, sagt `set +o pipefail` explizit.
+- **`status="stalled"` wird zurückgesetzt.** Blieb der Plan-Status nach einem Stall
+  stehen, meldete die letzte fertige Task „Fehlgeschlagen", und Auto-Commit/Drift/TTS
+  (Gating auf `completed`) fielen still aus (R16-B6).
+- **`create_plan` schreibt ins Session-Register.** Bisher nur `set_active_plan` und
+  `plan_for_write`; ein frisch angelegter Plan war nach einem Reload weg, sobald eine
+  parallele Session den Index-Anker hielt (R16-A2).
+- **Register-Adoption prüft Fremdbesitz.** Disk-Scan und fts5-Spiegel prüften ihn, das
+  Register war die letzte Lücke — eine Session adoptierte den Plan einer anderen lebenden
+  Session und wurde Co-Owner in `sessions.json` (R16-A1).
+
+Tests: `tests/test_r16_welle2.py` (8 Tests) plus angepasster Pipe-Test in
+`test_auto_verify_pytest.py`. Suite: 2061 passed, 7 skipped.
+
 ## [0.5.61] — 2026-12-13
 
 ### Bug-Hunt Runde 16, Welle 1 — P1: Truthiness-Gate und files-Normalisierung

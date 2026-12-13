@@ -957,11 +957,22 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
         if plan is not None and plan.get("current_task") and plan.get("status") not in (
             "aborted", "archived", "completed",
         ):
-            if not recover:
+            # Auch dieser Zweig prueft den Besitz: Disk-Scan (:971) und fts5 (:1000)
+            # taten es, das Register war die einzige Luecke — eine Session adoptierte
+            # den Plan, den eine andere lebende Session haelt, und trug sich als
+            # Co-Owner in sessions.json ein (Bughunt R16-A1).
+            owner = _foreign_plan_owner(eigen)
+            if owner:
+                logger.info(
+                    "Register-Recovery uebersprungen: Plan '%s' gehoert der lebenden Session %s",
+                    eigen, owner[:8],
+                )
+            elif not recover:
                 return plan
-            from .task import set_active_plan  # noqa: F811
-            if set_active_plan(eigen):
-                return STATE.active_plan
+            else:
+                from .task import set_active_plan  # noqa: F811
+                if set_active_plan(eigen):
+                    return STATE.active_plan
 
     # 3. Disk-Scan
     if not recover:

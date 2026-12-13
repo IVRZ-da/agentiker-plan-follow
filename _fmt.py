@@ -199,6 +199,10 @@ _FAILURE_STATUS = {
     # Offene Tasks ohne freigebbaren Nachfolger (dangling depends_on, Zyklus):
     # ein solcher Plan ist nicht fertig, nur blockiert (R15-B5).
     "stalled",
+    # plan_verify meldet ungeplante Aenderungen als status=drift_detected —
+    # ohne diesen Eintrag rendert fmt_ok ein gruenes "Success" trotz Drift
+    # (Bughunt R16-C1).
+    "drift_detected",
 }
 
 

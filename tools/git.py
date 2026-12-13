@@ -224,7 +224,15 @@ def plan_git_status_tool(args: dict, **kwargs) -> str:
     for repo in repos:
         results.append(plan_core.get_git_status(repo))
 
-    return fmt_ok({"status": "ok", "repos": results})
+    # Status aus den Repo-Ergebnissen ableiten, nicht "ok" hartkodieren: ein
+    # `fatal: not a git repository` rendert sonst ein gruenes Success-Panel,
+    # waehrend plan_git_push dieselben Daten rot zeigt (Bughunt R16-C2).
+    bad = [r for r in results if isinstance(r, dict) and r.get("status") in _BAD_GIT_STATUS]
+    if bad:
+        return fmt_ok({"status": "error" if len(bad) == len(results) else "partial",
+                       "repos": results})
+    return fmt_ok({"status": _git_aggregate_status(results), "repos": results,
+                   **_git_skip_hint(results)})
 
 
 def plan_git_sync_tool(args: dict, **kwargs) -> str:
