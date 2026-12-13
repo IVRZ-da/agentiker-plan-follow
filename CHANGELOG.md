@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.5.60] — 2026-12-13
+
+### Session-Register — der eigene Plan überlebt Reload und Neustart
+
+Gemessen am 2026-12-12: Die Deploys einer parallelen Session luden das Plugin-Modul neu,
+damit war `STATE.active_plan` weg. Die Recovery griff zum neuesten fts5-Spiegel — der
+gehörte der anderen Session —, der Besitz-Check verwarf ihn, und diese Session meldete
+„No active plan", obwohl ihr Plan offen war. `plans_index.json` hat dasselbe Problem: er
+zeigt auf die zuletzt schreibende Session.
+
+Neu (`tools/session_register.py`): Jede Session merkt ihren Plan in
+`SHARED_DIR/session_plans/<sha256(session)>.json`. `_get_active_plan` fragt dieses
+Register **vor** Index und fts5-Spiegel; die Auflösung ist exakt und braucht keine
+Fremdbesitz-Prüfung — die Datei ist per Definition meine. Geschrieben wird in
+`set_active_plan` (plan_create, plan_select, Recovery) und beim Wechsel in
+`plan_for_write`; `recover=False` (Banner) liest, ohne zu adoptieren und ohne Locks.
+
+Adoptiert wird nur, wenn `current_task` gesetzt ist und der Status nicht
+`aborted`/`archived`/`completed` lautet — ein abgebrochener Plan wird nicht wiederbelebt.
+Einträge altern nach 14 Tagen und werden beim Schreiben aufgeräumt (höchstens einmal pro
+Stunde). Kein Session-Kontext (`scope_key() == ""`) heißt: kein Register, altes Verhalten.
+
+Der Dateiname ist ein Hash; der Inhalt muss zur Session passen, sonst wird der Eintrag
+ignoriert — eine wiederverwendete Session-ID darf keinen fremden Plan liefern.
+
+Tests: `tests/test_r16_session_register.py` (12). Rotprobe: Register-Stufe deaktiviert →
+3 Recovery-Tests rot. `conftest` leert das Register zwischen Tests (ein Test setzt
+`HERMES_SESSION_ID` prozessweit, sonst leckt seine Bindung in den nächsten). Volle Suite:
+2041 passed, 8 skipped.
+
 ## [0.5.59] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 5 — offene Reste (C14–C17, B17)

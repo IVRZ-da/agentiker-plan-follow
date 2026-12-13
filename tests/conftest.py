@@ -259,3 +259,11 @@ def reset_shared_state():
     tools_state.session_id = None
     tools_state.tool_metrics = {}
     tools_state.drift_warnings = []
+
+    # Reset Session-Register (R16): die Plan-Bindung einer Session darf nicht in den
+    # naechsten Test lecken. Einige Tests setzen HERMES_SESSION_ID prozessweit
+    # (test_banner_recovery), danach faende recall_plan ihren Eintrag wieder.
+    register_dir = _TEST_SHARED / "session_plans"
+    if register_dir.exists():
+        for eintrag in register_dir.glob("*.json"):
+            eintrag.unlink()

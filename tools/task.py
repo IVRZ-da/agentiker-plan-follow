@@ -771,6 +771,14 @@ def set_active_plan(plan_id: str) -> bool:
     STATE.active_plan = plan
     STATE.active_plan_id = plan_id
     STATE.active_plan_sig = _plan_disk_signature(plan_id)
+    # Session-Register: damit diese Session ihren Plan nach einem Reload wiederfindet,
+    # auch wenn parallel eine andere Session zuletzt geschrieben hat.
+    try:
+        from .session_register import remember_plan
+
+        remember_plan(plan_id)
+    except Exception:  # noqa: BLE001 — Register darf die Aktivierung nie verhindern
+        logger.debug("session register (set_active_plan) fehlgeschlagen", exc_info=True)
     # Index mitfuehren: sonst zeigt plans_index.json nach einem Clear ins Leere,
     # obwohl ein Plan gewaehlt ist (Cross-Session-Recovery braucht den Anker).
     try:

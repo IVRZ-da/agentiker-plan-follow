@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.59-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2037%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.60-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2049%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.59
+**Version:** 0.5.60
 
-**Tests:** 2037 tests
+**Tests:** 2049 tests
 
 **Tools (39):**
 
@@ -193,6 +193,24 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.60] — 2026-12-13
+
+### Session-Register — der eigene Plan überlebt Reload und Neustart
+
+Gemessen am 2026-12-12: Die Deploys einer parallelen Session luden das Plugin-Modul neu,
+damit war `STATE.active_plan` weg. Die Recovery griff zum neuesten fts5-Spiegel — der
+gehörte der anderen Session —, der Besitz-Check verwarf ihn, und diese Session meldete
+„No active plan", obwohl ihr Plan offen war. `plans_index.json` hat dasselbe Problem: er
+zeigt auf die zuletzt schreibende Session.
+
+Neu (`tools/session_register.py`): Jede Session merkt ihren Plan in
+`SHARED_DIR/session_plans/<sha256(session)>.json`. `_get_active_plan` fragt dieses
+Register **vor** Index und fts5-Spiegel; die Auflösung ist exakt und braucht keine
+Fremdbesitz-Prüfung — die Datei ist per Definition meine. Geschrieben wird in
+`set_active_plan` (plan_create, plan_select, Recovery) und beim Wechsel in
+`plan_for_write`; `recover=False` (Banner) liest, ohne zu adoptieren und ohne Locks.
+
+
 ## [0.5.59] — 2026-12-12
 
 ### Bug-Hunt Runde 15, Fixwelle 5 — offene Reste (C14–C17, B17)
@@ -231,23 +249,6 @@ Compound gilt nicht mehr als Kandidat fuer `_advance_linear`.
 Zaehler meldete nicht-promotete Subtasks als entfernt (R15-C11). Neu: bei
 `completed`/`aborted` sucht `collapse` den naechsten offenen Task (oder laesst
 `current_task` leer) und meldet `len(expanded_ids)`.
-
-
-## [0.5.57] — 2026-12-12
-
-### Bug-Hunt Runde 15, Fixwelle 3 — Session-Isolation
-
-Schliesst die fuenf P2-Befunde aus dem Session-/State-Bereich. Der rote Faden war
-ein prozessglobaler Zustand, der pro Session gelten muss.
-
-**`get_session_id()` vererbte die Session des Main-Threads an fremde Threads (R15-A1).**
-`session_scope.runtime_session_id()` liefert im fremden Thread absichtlich `""`;
-danach fiel die Funktion auf den prozessweiten `STATE.session_id` zurueck — genau
-die zuletzt gesehene ID des Main-Threads. Ein Gateway-Worker, MCP- oder Tool-Thread
-schrieb damit `sessions.json`, Locks und Drift-Zustand unter einer fremden Session.
-Neu: Fremde Threads bekommen eine **thread-lokale** ID (`threading.local()`), stabil
-pro Thread; `STATE.session_id` gilt nur fuer den Main-Thread. `reset_session_id()`
-leert beides.
 
 
 <!-- END README_AUTO -->

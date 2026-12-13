@@ -942,7 +942,28 @@ def _get_active_plan(recover: bool = True) -> Optional[dict]:
         STATE.active_plan_sig = disk_sig
         return fresh
 
-    # 2. Disk-Scan
+    # 2. Session-Register — der Plan, den DIESE Session zuletzt aktiv hatte.
+    # Vor dem globalen Index, denn der spiegelt die zuletzt schreibende Session, nicht meine
+    # (siehe tools/session_register.py). Der Lesezugriff (recover=False, Banner) setzt keinen
+    # State und nimmt keine Locks; erst recover=True adoptiert.
+    try:
+        from .session_register import recall_plan
+
+        eigen = recall_plan()
+    except Exception:  # noqa: BLE001 — Register ist Komfort, nie Voraussetzung
+        eigen = None
+    if eigen:
+        plan = _load_plan(eigen)
+        if plan is not None and plan.get("current_task") and plan.get("status") not in (
+            "aborted", "archived", "completed",
+        ):
+            if not recover:
+                return plan
+            from .task import set_active_plan  # noqa: F811
+            if set_active_plan(eigen):
+                return STATE.active_plan
+
+    # 3. Disk-Scan
     if not recover:
         return None
     plan_id = _recover_plan_from_disk()
@@ -1022,9 +1043,19 @@ def plan_for_write(plan_id: str = "") -> Optional[dict]:
     if plan is None:
         _reset_cache()
         return None
+    neu_aktiv = STATE.active_plan_id != pid
     STATE.active_plan = plan
     STATE.active_plan_id = pid
     STATE.active_plan_sig = _plan_disk_signature(pid)
+    if neu_aktiv:
+        # Der Plan wurde hier (nicht ueber set_active_plan) aktiv — ins Session-Register,
+        # damit ein Reload ihn wiederfindet. Nur beim Wechsel schreiben, nicht bei jeder Mutation.
+        try:
+            from .session_register import remember_plan
+
+            remember_plan(pid)
+        except Exception:  # noqa: BLE001
+            logger.debug("session register (plan_for_write) fehlgeschlagen", exc_info=True)
     return plan
 
 
