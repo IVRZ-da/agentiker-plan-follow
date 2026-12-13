@@ -1,5 +1,25 @@
 # Bug-Hunt Runde 16 — Report (2026-12-13)
 
+## ABSCHLUSS — alle 33 Befunde gefixt (0.5.61 – 0.5.64)
+
+| Welle | Version | Commit | Umfang |
+|---|---|---|---|
+| 1 | 0.5.61 | 8e91d8b | P1: Truthiness-Gate (B1), files-String + Pathspec-Injection (B2/B9) + 3 weitere Truthiness-Stellen |
+| 2 | 0.5.62 | 2fddf56 | drift_detected, plan_git_status, pipefail, stalled-Reset, create_plan-Register, Register-Besitz |
+| 3 | 0.5.63 | ec24fc2 | paralleles Task-Modell (B3, B4, B5, B7) — per Mutantenprobe abgesichert |
+| 4 | 0.5.64 | caf0e90 | alle 20 P3 (Register-Härtung, Task/Auto, Hooks/Coord, Dashboard/MCP) |
+
+Endstand: 2093 Tests grün, 7 skipped, Coverage 92,1 %. Jede Welle live deployt
+(0.5.64, 39 Tools), getaggt, auf GitHub gespiegelt und als Release veröffentlicht.
+
+**Muster der Runde:** Fast jeder Fix lag schon einmal vor — aber nur in EINEM von
+mehreren Schreibpfaden (`plan_complete` vs `plan_update`, `update_task` vs `create_plan`,
+`plan_git_push` vs `plan_git_status`, Disk-Scan/fts5 vs Register, Gruppen vs linear).
+Die Lehre steht im Skill: Fixes an der Klasse ansetzen und alle Aufrufer suchen, nicht am
+gemeldeten Aufruf.
+
+## Ergebnis (Erststand)
+
 Projekt: /home/jo/dev/plugins/plan_follow · HEAD 872879a · VERSION 0.5.60
 Hunt-Session: fa007036-186 · Baseline: 2042 passed, 7 skipped (vor der Runde)
 Diff-Basis: 0.5.54..HEAD (43 Dateien, +3720/−213) + Session-Register 0.5.60
