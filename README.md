@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.65-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2104%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.66-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2107%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.65
+**Version:** 0.5.66
 
-**Tests:** 2104 tests
+**Tests:** 2107 tests
 
 **Tools (39):**
 
@@ -193,6 +193,19 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.66] — 2026-12-19
+
+### auto_verify_task: PATH um User-Bin-Verzeichnisse ergänzt (P0-Stage-Gate-Pilot, m1-verify-path)
+
+Der Gateway-Prozess (systemd) hat eine minimale PATH — `~/.cargo/bin` fehlt dort. Ein Verify wie
+`cargo test` endete deshalb mit exit 127, obwohl derselbe Befehl in der Login-Shell läuft.
+
+- `tools/auto.py`: `_verify_env()` ergänzt die PATH des Verify-Subprozesses um existierende
+  `~/.cargo/bin`, `~/go/bin`, `~/.local/bin`, `~/bin`; bestehende Einträge bleiben vorn, keine
+  Duplikate. `auto_verify_task` übergibt die Umgebung an `Popen`.
+- Tests: `tests/test_p0_verify_path.py` (3 Tests: Ergänzung, kein Duplikat, Integration mit Tool
+  im User-Bin). Repro vorher exit 127, nachher exit 0; Suite: 2100 passed, 7 skipped.
+
 ## [0.5.65] — 2026-12-13
 
 ### Verify-Timeout konfigurierbar (Befund R16-D1, aus Welle 4)
@@ -223,14 +236,6 @@ Tests: `tests/test_r16_welle5.py` (4 Tests). Suite: 2097 passed, 7 skipped.
   räumen den Registereintrag auf (A5).
 - `_register_own_plan` trägt ohne Session-Kontext (Thread/CLI, `scope_key() == ""`) keinen
   Besitz mehr ein — die frische UUID machte den eigenen Plan 180 min „fremd" (A3).
-
-
-## [0.5.63] — 2026-12-13
-
-### Bug-Hunt Runde 16, Welle 3 — paralleles Task-Modell
-
-Vier Befunde, alle im selben Zyklus; jeder Fix ist per Mutantenprobe abgesichert
-(Fix herausgenommen → Tests rot):
 
 
 <!-- END README_AUTO -->

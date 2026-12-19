@@ -227,6 +227,30 @@ def _verify_timeout_default() -> int:
     return wert if wert > 0 else 300
 
 
+_USER_BIN_DIRS = ("~/.cargo/bin", "~/go/bin", "~/.local/bin", "~/bin")
+
+
+def _verify_env() -> dict[str, str]:
+    """Umgebung fuer verify-Kommandos: PATH um uebliche User-Bin-Verzeichnisse ergaenzen.
+
+    Der Gateway-Prozess (systemd) hat eine kleinere PATH als die Login-Shell — 'cargo' liegt
+    in ~/.cargo/bin, 'go' in ~/go/bin. Ein verify wie 'cargo test' endete dort mit exit 127,
+    obwohl derselbe Befehl interaktiv funktioniert (Befund Stage-Gate-Pilot P0, m1-verify-path).
+    Bestehende Eintraege bleiben unveraendert vorn; ergaenzt wird nur, was fehlt und existiert.
+    """
+    env = os.environ.copy()
+    path = env.get("PATH", "")
+    parts = [p for p in path.split(os.pathsep) if p]
+    additions: list[str] = []
+    for raw in _USER_BIN_DIRS:
+        expanded = os.path.expanduser(raw)
+        if os.path.isdir(expanded) and expanded not in parts and expanded not in additions:
+            additions.append(expanded)
+    if additions:
+        env["PATH"] = os.pathsep.join(parts + additions)
+    return env
+
+
 def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | None = None) -> dict:
     """Run a verify command as a subprocess and return results.
 
@@ -258,6 +282,7 @@ def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | Non
             text=True, encoding="utf-8", errors="replace",
             start_new_session=True,
             cwd=cwd,
+            env=_verify_env(),
         )
     except Exception as e:  # noqa: BLE001 — Startfehler = Verify fehlgeschlagen
         return {"status": "failed", "message": str(e), "exit_code": None}

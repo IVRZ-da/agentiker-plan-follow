@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.66] — 2026-12-19
+
+### auto_verify_task: PATH um User-Bin-Verzeichnisse ergänzt (P0-Stage-Gate-Pilot, m1-verify-path)
+
+Der Gateway-Prozess (systemd) hat eine minimale PATH — `~/.cargo/bin` fehlt dort. Ein Verify wie
+`cargo test` endete deshalb mit exit 127, obwohl derselbe Befehl in der Login-Shell läuft.
+
+- `tools/auto.py`: `_verify_env()` ergänzt die PATH des Verify-Subprozesses um existierende
+  `~/.cargo/bin`, `~/go/bin`, `~/.local/bin`, `~/bin`; bestehende Einträge bleiben vorn, keine
+  Duplikate. `auto_verify_task` übergibt die Umgebung an `Popen`.
+- Tests: `tests/test_p0_verify_path.py` (3 Tests: Ergänzung, kein Duplikat, Integration mit Tool
+  im User-Bin). Repro vorher exit 127, nachher exit 0; Suite: 2100 passed, 7 skipped.
+
 ## [0.5.65] — 2026-12-13
 
 ### Verify-Timeout konfigurierbar (Befund R16-D1, aus Welle 4)
