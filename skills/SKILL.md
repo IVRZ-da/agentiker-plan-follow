@@ -380,7 +380,7 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
     kommt keine Meldung. Frühere Versionen matchten Substrings (`run` in „Änderungen") und
     meldeten `important` auch bei eigenständigen Tasks. In jedem Fall: nicht als Finding
     behandeln und die Gliederung nicht danach verbiegen — relevant ist er nur, wenn zwei Tasks
-    dieselbe Datei anfassen (dann serialisiert `depends_on`, siehe `bug-hunt-ivory-green`
+    dieselbe Datei anfassen (dann serialisiert `depends_on`, siehe `bug-hunt`
     Punkt 46).
 11. **`auto_verify` läuft in einer Subprocess-Shell mit der Env des Hermes-Prozesses.**
     Verify-Strings mit Kommandosubstitution oder Pipes (`test $(find … | wc -l) -le 5`) können dort
