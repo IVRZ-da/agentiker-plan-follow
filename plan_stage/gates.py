@@ -431,3 +431,46 @@ def run_gate(state: dict) -> dict:
         state["stale"] = False
         state["stale_reason"] = None
     return entry
+
+
+# ─── Verify-Dedupe (p2c) ──────────────────────────────────────────────────────
+
+
+def cached_verify_pass(state: dict) -> dict | None:
+    """Gruener verify-Gate-Eintrag, solange der Datei-Fingerprint aktuell ist.
+
+    Quelle fuer die Verify-Dedupe in plan_complete (p2c): plan_follow nimmt den
+    Gate-Eintrag statt den verify-Befehl ein zweites Mal zu starten. None heisst
+    'nicht verfuegbar' — dann laeuft plan_core.auto_verify_task wie bisher.
+    """
+    entry = (state.get("gates") or {}).get("verify") or {}
+    if entry.get("status") != "pass":
+        return None
+    expected = entry.get("fingerprint")
+    if not expected:
+        return None
+    current = tree_fingerprint(
+        state.get("repo") or "",
+        state.get("files") or [],
+        state.get("globs") or [],
+        state.get("base_head"),
+    )
+    if current != expected:
+        return None
+    return entry
+
+
+def verify_result_from_gate(entry: dict) -> dict:
+    """Stage-Gate-Eintrag (verify) -> verify_result-Format von auto_verify_task."""
+    evidence = entry.get("evidence") or {}
+    exit_code = evidence.get("exit")
+    status = "passed" if entry.get("status") == "pass" else "failed"
+    return {
+        "status": status,
+        "exit_code": exit_code,
+        "stdout": str(evidence.get("stdout_tail") or ""),
+        "stderr": "",
+        "source": "stage_gate",
+        "deduped": True,
+        "reason": str(entry.get("reason") or ""),
+    }

@@ -1080,6 +1080,56 @@ def _stage_block_for(plan_id, task_id) -> str | None:
     return stage_bridge.stage_block_reason(state)
 
 
+def _stage_verify_for_complete(plan_id, task_id) -> dict | None:
+    """Verify-Dedupe (p2c): verify-Ergebnis ueber das Stage-Gate, wenn ein State existiert.
+
+    - State aktiv auf Stufe 'verify': das Gate laeuft hier genau einmal (der
+      verify-Command wird nicht zusaetzlich von plan_core.auto_verify_task
+      gestartet) und schreibt Evidence + Fingerprint in den Stage-State.
+      Grade S advance't dabei automatisch nach 'done'.
+    - State mit frischem gruenen verify-Gate: Eintrag wird wiederverwendet.
+    - Sonst None — plan_complete verhaelt sich wie bisher.
+    """
+    from .. import plan_stage_bridge as stage_bridge
+    from ..plan_stage.gates import cached_verify_pass, verify_result_from_gate
+
+    try:
+        state = stage_bridge.read_stage_state(plan_id, task_id)
+    except stage_bridge.StageBridgeError:
+        return None  # _stage_block_for meldet den kaputten State
+    if state is None:
+        return None
+    if state.get("status") == "active" and state.get("stage") == "verify":
+        from ..plan_stage.tool import stage_tool
+
+        gate_args: dict = {"op": "gate", "task_id": task_id}
+        if plan_id:
+            gate_args["plan_id"] = plan_id
+        try:
+            gate_out = json.loads(stage_tool(gate_args))
+        except Exception as exc:  # noqa: BLE001 — Gate-Fehler = Verify nicht bestanden
+            return {
+                "status": "failed", "exit_code": None, "stdout": "", "stderr": "",
+                "source": "stage_gate", "deduped": True,
+                "message": f"Stage-Gate nicht ausfuehrbar: {type(exc).__name__}: {exc}",
+            }
+        if not gate_out.get("ok"):
+            return {
+                "status": "failed", "exit_code": None, "stdout": "", "stderr": "",
+                "source": "stage_gate", "deduped": True,
+                "message": str(gate_out.get("error") or "Stage-Gate fehlgeschlagen"),
+            }
+        return verify_result_from_gate({
+            "status": gate_out.get("status"),
+            "reason": gate_out.get("reason"),
+            "evidence": gate_out.get("evidence") or {},
+        })
+    entry = cached_verify_pass(state)
+    if entry is not None:
+        return verify_result_from_gate(entry)
+    return None
+
+
 def plan_create_tool(args: dict, **kwargs) -> str:
     """Create a new structured plan with enforceable tasks."""
     goal = args.get("goal", "")
@@ -1351,6 +1401,24 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     # blockiert den Abschluss bis zum gruenen Gate auf der letzten Stufe.
     active_plan_for_stage = plan_core._get_active_plan()
     active_plan_id = str((active_plan_for_stage or {}).get("plan_id") or "") or None
+
+    # Verify-Dedupe (p2c): Bei Tasks mit Stage-State laeuft der verify-Command
+    # genau einmal — ueber das Stage-Gate. Steht der State auf 'verify' und
+    # auto_verify ist aktiv, faehrt plan_complete das Gate selbst; ein frischer
+    # gruener verify-Gate-Eintrag wird wiederverwendet (kein zweiter Lauf).
+    stage_verify_result = None
+    if auto_verify:
+        stage_verify_result = _stage_verify_for_complete(active_plan_id, task_id)
+        if stage_verify_result is not None and stage_verify_result.get("status") == "failed":
+            return fmt_err(
+                "Auto-verify failed (Stage-Gate) — task not completed.\n"
+                f"task_id: {task_id}  exit_code: {stage_verify_result.get('exit_code')}  "
+                f"reason: {stage_verify_result.get('message') or stage_verify_result.get('reason') or ''}\n"
+                "Suggestion: Ursache fixen und plan_complete(task_id, auto_verify=true) erneut.\n\n"
+                + (stage_verify_result.get("stdout") or ""),
+                title="⛔ Verify rot",
+            )
+
     stage_block = _stage_block_for(active_plan_id, task_id)
     if stage_block:
         return fmt_err(stage_block, title="⛔ Stage-Gate offen")
@@ -1381,7 +1449,12 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
         # Der Befehl gehoert ins Plan-Repo, nicht in den Session-cwd
         # (Bughunt R15-B19: pytest exit 4 "no tests ran" bei relativen Pfaden).
         verify_cwd = plan_core.plan_verify_cwd(plan_core._get_active_plan())
-        if not str(verify_cmd or "").strip():
+        if stage_verify_result is not None:
+            # Dedupe (p2c): das Stage-Gate hat den verify-Command bereits ausgefuehrt.
+            verify_result = stage_verify_result
+            max_retries = 0
+            retry_count = 0
+        elif not str(verify_cmd or "").strip():
             # Kein verify hinterlegt: der Task darf fertig werden (Ops-Tasks ohne
             # pruefbares Artefakt sind legitim), aber nicht STILL (Bughunt
             # 2026-11-22, P2/B-10) — das Ergebnis nennt die Luecke.
