@@ -53,6 +53,11 @@ os.environ["PLAN_FOLLOW_SHARED_DIR"] = str(_TEST_SHARED)
 # Der Plan-State-Spiegel schreibt sonst in ~/.hermes/fts5_memory/memory.db —
 # die Test-Suite darf die Produktions-DB nicht anfassen.
 os.environ["PLAN_FOLLOW_MEMORY_SYNC"] = "0"
+# Stage-Bruecke (Phase 1): plan_create/plan_update legen Stage-States an —
+# nie in ~/.hermes/plugin-data/agentiker-stage, immer im Test-Root.
+_TEST_STAGE_DATA = _TEST_ROOT / "stage-data"
+_TEST_STAGE_DATA.mkdir(parents=True, exist_ok=True)
+os.environ["STAGE_GATE_DATA_DIR"] = str(_TEST_STAGE_DATA)
 
 # plan_core-Attribute, die zur Import-Zeit aufgeloest werden
 _PLAN_CORE_PATHS = ("PLANS_DIR", "PLANS_INDEX", "ARCHIVE_DIR", "ROADMAPS_DIR")
@@ -227,6 +232,17 @@ def reset_shared_state():
                 shutil.rmtree(f, ignore_errors=True)
     plans_dir.mkdir(parents=True, exist_ok=True)
     (plans_dir / "plans_index.json").write_text("{}")
+
+    # Stage-Bruecke: States aus vorherigen Tests entfernen — nur innerhalb
+    # des Test-Roots, nie in echten plugin-data.
+    stage_root = _TEST_ROOT.resolve()
+    try:
+        stage_dir = Path(os.environ.get("STAGE_GATE_DATA_DIR") or str(_TEST_STAGE_DATA)).resolve()
+    except OSError:
+        stage_dir = _TEST_STAGE_DATA
+    if stage_dir == stage_root or stage_root in stage_dir.parents:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        stage_dir.mkdir(parents=True, exist_ok=True)
 
     # Reset plan_hooks caches and state (critical: banner+coord+breaker state)
     import plan_follow.plan_hooks as hooks

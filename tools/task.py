@@ -158,6 +158,10 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             # nach einem Reload nicht mehr (is_review_task liest das Feld).
             "kind": t.get("kind", ""),
         }
+        # Stage-Opt-out per Flag (docs/STAGE_BRIDGE.md): nur die explizite
+        # Verneinung wird persistiert; fehlt das Feld, ist Stage fuer Code-Tasks an.
+        if t.get("stage") is False:
+            entry["stage"] = False
         # subtasks wurden hier bis 0.5.48 stillschweigend verworfen: der Task war
         # danach kein Compound mehr und expand_task scheiterte am fehlenden
         # Flag (Bughunt 2026-12-02, R13-06).
@@ -1044,6 +1048,27 @@ def normalize_tasks(raw) -> tuple[list, list]:
     return tasks, notes
 
 
+def _stage_bridge_init(plan_id, tasks, repo: str = "") -> list[str]:
+    """Legt Stage-States fuer Code-Tasks an (Phase 1, docs/STAGE_BRIDGE.md).
+
+    Der Plan ist zu diesem Zeitpunkt bereits persistiert: Bridge-Fehler duerfen
+    ihn nicht kippen, sondern kommen als Warnliste in die Tool-Antwort.
+    Rueckgabe: Warnungen (leer, wenn alles ok oder kein Code-Task).
+    """
+    from .. import plan_stage_bridge as stage_bridge
+
+    warnings: list[str] = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        try:
+            stage_bridge.ensure_stage_state(plan_id, task, repo=repo)
+        except Exception as exc:  # Bridge-Fehler blockieren Plan/Task nicht
+            logger.warning("stage_bridge: Task %r: %s", task.get("id"), exc)
+            warnings.append(f"stage: Task {task.get('id')!r}: {type(exc).__name__}: {exc}")
+    return warnings
+
+
 def plan_create_tool(args: dict, **kwargs) -> str:
     """Create a new structured plan with enforceable tasks."""
     goal = args.get("goal", "")
@@ -1214,6 +1239,11 @@ def plan_create_tool(args: dict, **kwargs) -> str:
         return fmt_err("Plan konnte nicht gespeichert werden (create_plan lieferte keine plan_id).")
     status = plan_core.get_plan_status()
 
+    # ─── Stage-Bruecke (Phase 1, docs/STAGE_BRIDGE.md): Code-Tasks bekommen
+    # automatisch ihren Stage-State. Fehler blockieren den Plan nicht.
+    persisted_tasks = list(((_load_plan(plan_id) or {}).get("tasks") or {}).values())
+    stage_warnings = _stage_bridge_init(plan_id, persisted_tasks, repo)
+
     # ─── TTS: Plan erstellt — eigene Queue, NICHT die Plan-Datei ─────────
     try:
         from . import tts_queue
@@ -1278,6 +1308,8 @@ def plan_create_tool(args: dict, **kwargs) -> str:
         if len(normalized_notes) > 5:
             shown = shown + [f"… +{len(normalized_notes) - 5} weitere Korrekturen"]
         response["normalized"] = shown
+    if stage_warnings:
+        response["stage_bridge_warnings"] = stage_warnings
     return fmt_ok(response)
 
 
@@ -1473,7 +1505,18 @@ def plan_update_tool(args: dict, **kwargs) -> str:
             f"Supported keys: files, verify, depends_on, name, review_profile, parallel_groups"
         )
 
-    return fmt_ok({"status": "updated", "task_id": task_id})
+    # Stage-Bruecke: macht plan_update den Task zu Code-Arbeit (z. B. verify
+    # ergaenzt), entsteht der Stage-State hier nach (idempotent).
+    bridge_plan = plan_for_validation or {}
+    stage_warnings = _stage_bridge_init(
+        str(plan_id or bridge_plan.get("plan_id") or "") or None,
+        [result],
+        str(bridge_plan.get("repo") or ""),
+    )
+    payload = {"status": "updated", "task_id": task_id}
+    if stage_warnings:
+        payload["stage_bridge_warnings"] = stage_warnings
+    return fmt_ok(payload)
 
 
 def plan_select_tool(args: dict, **kwargs) -> str:
