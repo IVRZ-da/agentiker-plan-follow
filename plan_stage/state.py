@@ -1,0 +1,487 @@
+"""State-Layer: Stufen-State-Machine, atomares Schreiben, Lock, Validierung."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import threading
+import time
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from .paths import active_pointer, data_dir, state_path
+
+STATE_VERSION = 1
+
+GRADE_STAGES: dict[str, tuple[str, ...]] = {
+    "S": ("implement", "verify"),
+    "M": ("understand", "implement", "verify", "review"),
+    "L": ("understand", "design", "implement", "verify", "review", "release"),
+}
+GRADES = tuple(GRADE_STAGES)
+STATUSES = ("active", "done", "aborted")
+
+
+class StageError(Exception):
+    """Fachlicher Fehler (ungueltiger Zustand, fehlende Datei, rotes Gate ...)."""
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def stages_for(grade: str) -> list[str]:
+    try:
+        return list(GRADE_STAGES[grade])
+    except KeyError as exc:
+        raise StageError(
+            f"Unbekannte Grade {grade!r} (erlaubt: {', '.join(GRADES)})"
+        ) from exc
+
+
+_HISTORY_KEYS = ("at", "by", "from", "to", "reason")
+
+
+def _norm_history_entry(raw: Any) -> Any:
+    if not isinstance(raw, dict):
+        return raw
+    return {
+        "at": raw.get("at"),
+        "by": raw.get("by"),
+        "from": raw.get("from"),
+        "to": raw.get("to") if "to" in raw else raw.get("stage"),
+        "reason": raw.get("reason"),
+    }
+
+
+def normalize_history(state: dict) -> None:
+    """Bringt History-Eintraege auf ein Schema: at, by, from, to, reason."""
+    history = state.get("history")
+    if isinstance(history, list):
+        state["history"] = [_norm_history_entry(item) for item in history]
+
+
+def add_history(
+    state: dict,
+    by: str,
+    from_stage: str | None = None,
+    to_stage: str | None = None,
+    reason: str | None = None,
+) -> None:
+    state.setdefault("history", []).append({
+        "at": now_iso(), "by": by, "from": from_stage, "to": to_stage, "reason": reason,
+    })
+
+
+COUNTER_KEYS = ("gates_pass", "gates_fail", "review_changes")
+
+
+def _safe_counter(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def _is_forced_gate(entry: Any) -> bool:
+    evidence = entry.get("evidence") if isinstance(entry, dict) else None
+    return isinstance(evidence, dict) and bool(evidence.get("forced"))
+
+
+def _seed_counters(state: dict) -> dict:
+    """Legacy-Bestand aus gates/review in counters ueberfuehren (vor dem ersten Inkrement)."""
+    seed = {key: 0 for key in COUNTER_KEYS}
+    for entry in (state.get("gates") or {}).values():
+        if _is_forced_gate(entry):
+            continue
+        gate_status = (entry or {}).get("status") if isinstance(entry, dict) else None
+        if gate_status == "pass":
+            seed["gates_pass"] += 1
+        elif gate_status == "fail":
+            seed["gates_fail"] += 1
+    review = state.get("review") or {}
+    if isinstance(review, dict) and review.get("verdict") == "changes":
+        seed["review_changes"] += 1
+    return seed
+
+
+def bump_counter(state: dict, key: str, amount: int = 1) -> None:
+    """Kumulativer Zaehler fuer Ereignisse, die spaetere Gates ueberschreiben wuerden."""
+    if key not in COUNTER_KEYS:
+        raise StageError(f"unbekannter Counter {key!r}")
+    raw_counters = state.get("counters")
+    data = raw_counters
+    if not isinstance(data, dict) or not any(k in data for k in COUNTER_KEYS):
+        seeded = _seed_counters(state)
+        data = {**raw_counters, **seeded} if isinstance(raw_counters, dict) else seeded
+        state["counters"] = data
+    data[key] = _safe_counter(data.get(key)) + int(amount)
+
+
+def validate_ids(plan_id: str | None = None, task_id: str | None = None) -> None:
+    """Verhindert Pfad-Ausbruch ueber task_id/plan_id (nur einfache Pfad-Komponenten)."""
+    for label, value in (("task_id", task_id), ("plan_id", plan_id)):
+        if value is None or value == "":
+            continue
+        text = str(value)
+        if not text.strip() or text in (".", "..") or any(ch in text for ch in ("/", "\\", "\x00")):
+            raise StageError(f"ungueltige {label}: {text!r}")
+
+
+def create_state(
+    task_id: str,
+    *,
+    plan_id: str | None = None,
+    grade: str = "M",
+    goal: str = "",
+    files: list[str] | None = None,
+    globs: list[str] | None = None,
+    verify: str = "",
+    repo: str = "",
+) -> dict:
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise StageError("task_id fehlt")
+    validate_ids(plan_id, task_id.strip())
+    stages = stages_for(grade)
+    ts = now_iso()
+    state: dict[str, Any] = {
+        "version": STATE_VERSION,
+        "task_id": task_id.strip(),
+        "plan_id": plan_id or None,
+        "grade": grade,
+        "stages": stages,
+        "stage": stages[0],
+        "status": "active",
+        "goal": goal or "",
+        "files": list(files or []),
+        "globs": list(globs or []),
+        "verify": verify or "",
+        "repo": repo or "",
+        "base_head": None,
+        "gates": {},
+        "gate_fingerprint": None,
+        "stale": False,
+        "stale_reason": None,
+        "reviews": [],
+        "history": [{"at": ts, "by": "start", "from": None, "to": stages[0], "reason": None}],
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    validate_state(state)
+    return state
+
+
+def validate_state(state: Any) -> None:
+    """Wirft StageError mit klarer Meldung — nie eine rohe KeyError/TypeError."""
+    if not isinstance(state, dict):
+        raise StageError("State ist kein JSON-Objekt")
+    required = (
+        "task_id", "grade", "stages", "stage", "status", "files", "globs",
+        "gates", "history",
+    )
+    missing = [key for key in required if key not in state]
+    if missing:
+        raise StageError(f"State ungueltig: Feld(er) fehlen: {', '.join(missing)}")
+    validate_ids(state.get("plan_id") or None, state.get("task_id"))
+    if state["grade"] not in GRADE_STAGES:
+        raise StageError(f"State ungueltig: grade {state['grade']!r}")
+    if state["status"] not in STATUSES:
+        raise StageError(f"State ungueltig: status {state['status']!r}")
+    if not isinstance(state["stages"], list):
+        raise StageError("State ungueltig: stages ist keine Liste")
+    counters = state.get("counters")
+    if counters is not None:
+        if not isinstance(counters, dict):
+            raise StageError("State ungueltig: counters ist kein Objekt")
+        for key in COUNTER_KEYS:
+            if key not in counters:
+                continue
+            value = counters[key]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise StageError(f"State ungueltig: Counter {key!r} ist keine nichtnegative Zahl")
+    if list(state["stages"]) != stages_for(state["grade"]):
+        raise StageError("State ungueltig: stages passt nicht zur grade")
+    if state["stage"] not in state["stages"] and state["status"] == "active":
+        raise StageError(f"State ungueltig: stage {state['stage']!r} nicht in stages")
+    if not isinstance(state["files"], list) or not isinstance(state["globs"], list):
+        raise StageError("State ungueltig: files/globs muessen Listen sein")
+    if state.get("base_head") is not None and not isinstance(state["base_head"], str):
+        raise StageError("State ungueltig: base_head muss String oder null sein")
+    if not isinstance(state["gates"], dict):
+        raise StageError("State ungueltig: gates ist kein Objekt")
+    if not isinstance(state["history"], list):
+        raise StageError("State ungueltig: history ist keine Liste")
+
+
+@contextmanager
+def _locked(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / ".lock").open("w", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _tmp_suffix() -> str:
+    return f"{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}"
+
+
+def _write_unlocked(state: dict) -> Path:
+    """Atomarer Write im bereits gehaltenen Task-Lock."""
+    normalize_history(state)
+    state["updated_at"] = now_iso()
+    path = state_path(state.get("plan_id"), state["task_id"])
+    tmp = path.with_name(f"{path.name}.tmp.{_tmp_suffix()}")
+    tmp.write_text(
+        json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    tmp.replace(path)
+    return path
+
+
+def save_state(state: dict) -> Path:
+    validate_state(state)
+    path = state_path(state.get("plan_id"), state["task_id"])
+    with _locked(path):
+        _write_unlocked(state)
+    _sync_active(state)
+    return path
+
+
+def update_state(plan_id: str | None, task_id: str, mutate):
+    """RMW unter dem Task-Lock: load -> mutate(state) -> validate -> atomar schreiben.
+
+    `mutate(state)` darf den State veraendern und einen Rueckgabewert liefern.
+    """
+    validate_ids(plan_id, task_id)
+    path = state_path(plan_id, task_id)
+    with _locked(path):
+        state = load_state(plan_id, task_id)
+        result = mutate(state)
+        if result is False:          # Sentinel: nichts zu aendern, kein Write
+            return result
+        validate_state(state)
+        _write_unlocked(state)
+    _sync_active(state)
+    return result
+
+
+def load_state(plan_id: str | None, task_id: str) -> dict:
+    validate_ids(plan_id, task_id)
+    path = state_path(plan_id, task_id)
+    if not path.exists():
+        scope = f" (plan {plan_id})" if plan_id else ""
+        raise StageError(f"Kein Stage-State fuer {task_id!r}{scope} — erst stage(op=start)")
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StageError(f"State nicht lesbar ({path}): {exc}") from exc
+    validate_state(state)
+    normalize_history(state)
+    return state
+
+
+def list_states(limit: int | None = 50) -> list[dict]:
+    base = data_dir()
+    if not base.exists():
+        return []
+    paths = sorted(
+        base.glob("*/*/state.json"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if limit is not None:
+        paths = paths[:limit]
+    out: list[dict] = []
+    for path in paths:
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+            validate_state(state)
+        except (OSError, json.JSONDecodeError, StageError):
+            continue  # kaputter State darf status nicht kippen
+        out.append(state)
+    return out
+
+
+def _sync_active(state: dict) -> None:
+    """active.json zeigt auf den zuletzt gespeicherten aktiven Task (fuer den Banner)."""
+    ptr = active_pointer()
+    try:
+        with _locked(ptr):
+            if state["status"] == "active":
+                tmp = ptr.with_name(f"{ptr.name}.tmp.{_tmp_suffix()}")
+                tmp.write_text(
+                    json.dumps(
+                        {"plan_id": state.get("plan_id"), "task_id": state["task_id"]},
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+                tmp.replace(ptr)
+            elif ptr.exists():
+                cur = json.loads(ptr.read_text(encoding="utf-8"))
+                if cur.get("task_id") == state["task_id"] and cur.get("plan_id") == state.get("plan_id"):
+                    ptr.unlink()
+    except (OSError, json.JSONDecodeError):
+        return
+
+
+def _bindings_path() -> Path:
+    return active_pointer().with_name("sessions.json")
+
+
+def bind_session(keys: tuple[str | None, ...] | list[str | None], plan_id: str | None, task_id: str) -> None:
+    """Konversations-/Session-Schluessel an einen Task binden (active.json bleibt Fallback)."""
+    clean = [str(key).strip() for key in keys if key and str(key).strip()]
+    if not clean or not task_id:
+        return
+    path = _bindings_path()
+    try:
+        with _locked(path):
+            raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            data = raw if isinstance(raw, dict) else {}
+            for key in clean:
+                data[key] = {"plan_id": plan_id, "task_id": task_id, "at": now_iso()}
+            tmp = path.with_name(f"{path.name}.tmp.{_tmp_suffix()}")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+    except (OSError, json.JSONDecodeError):
+        return
+
+
+def _bound_active(key: str) -> tuple[bool, dict | None]:
+    """(gebunden?, State). Gebunden aber nicht aktiv -> (True, None), kein Pointer-Fallback."""
+    try:
+        data = json.loads(_bindings_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False, None
+    if not isinstance(data, dict) or key not in data:
+        return False, None
+    info = data.get(key)
+    if not isinstance(info, dict):
+        return True, None
+    try:
+        state = load_state(info.get("plan_id"), str(info.get("task_id") or ""))
+    except StageError:
+        return True, None
+    return True, state if state.get("status") == "active" else None
+
+
+def load_active(session_key: str | None = None) -> dict | None:
+    """Aktiver Task: gebunden an session_key, sonst Pointer active.json. Nie werfen."""
+    key = str(session_key or "").strip()
+    if key:
+        bound, state = _bound_active(key)
+        if bound:
+            return state
+    ptr = active_pointer()
+    try:
+        info = json.loads(ptr.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(info, dict):
+        return None
+    try:
+        state = load_state(info.get("plan_id"), str(info.get("task_id") or ""))
+    except StageError:
+        return None
+    return state if state.get("status") == "active" else None
+
+
+def active_states() -> list[dict]:
+    """Alle aktiven Tasks (Path-Scoping bei mehreren parallelen Tasks)."""
+    base = data_dir()
+    if not base.exists():
+        return []
+    out: list[dict] = []
+    for path in base.glob("*/*/state.json"):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+            validate_state(state)
+        except (OSError, json.JSONDecodeError, StageError):
+            continue
+        if state.get("status") == "active":
+            out.append(state)
+    return out
+
+
+def status_metrics(states: list[dict]) -> dict:
+    """Summen fuer op=status: Status-Verteilung, Gates, backs, forced, stale, reviews."""
+    metrics = {
+        "tasks": len(states), "active": 0, "done": 0, "aborted": 0,
+        "backs": 0, "forced": 0, "stale": 0,
+        "gates_pass": 0, "gates_fail": 0, "review_changes": 0,
+    }
+    for state in states:
+        status = state.get("status")
+        if status in ("active", "done", "aborted"):
+            metrics[status] += 1
+        metrics["backs"] += int(state.get("backs") or 0)
+        if state.get("stale"):
+            metrics["stale"] += 1
+        counters = state.get("counters")
+        if isinstance(counters, dict) and any(key in counters for key in COUNTER_KEYS):
+            # Ab 0.4.17: kumulative Ereignisse; ein spaeterer pass ueberschreibt rote Gates nicht mehr.
+            for key in COUNTER_KEYS:
+                metrics[key] += _safe_counter(counters.get(key))
+        else:
+            # Legacy-States ohne counters: Endzustand der Gates/Reviews ableiten.
+            for entry in (state.get("gates") or {}).values():
+                if _is_forced_gate(entry):
+                    continue
+                gate_status = (entry or {}).get("status") if isinstance(entry, dict) else None
+                if gate_status == "pass":
+                    metrics["gates_pass"] += 1
+                elif gate_status == "fail":
+                    metrics["gates_fail"] += 1
+            review = state.get("review") or {}
+            if isinstance(review, dict) and review.get("verdict") == "changes":
+                metrics["review_changes"] += 1
+        for item in state.get("history") or []:
+            if isinstance(item, dict) and item.get("by") == "force":
+                metrics["forced"] += 1
+    return metrics
+
+
+def advance(state: dict) -> dict:
+    """Naechste Stufe — nur bei gruenem Gate und nicht stale."""
+    if state["status"] != "active":
+        raise StageError(f"Task ist {state['status']}, kein advance moeglich")
+    stage = state["stage"]
+    gate = (state.get("gates") or {}).get(stage) or {}
+    if gate.get("status") != "pass":
+        have = gate.get("status", "offen")
+        raise StageError(
+            f"Gate {stage!r} ist nicht gruen (status={have}) — erst stage(op=gate) laufen lassen"
+        )
+    if state.get("stale"):
+        raise StageError("Evidence ist stale (Dateien geaendert) — Gate neu laufen lassen")
+    stages = state["stages"]
+    idx = stages.index(stage)
+    if idx + 1 >= len(stages):
+        state["status"] = "done"
+        to = "done"
+    else:
+        to = stages[idx + 1]
+        state["stage"] = to
+    state["history"].append({
+        "at": now_iso(), "by": "advance", "from": stage, "to": to, "reason": None,
+    })
+    state["stale"] = False
+    state["stale_reason"] = None
+    state["gate_fingerprint"] = None
+    return state
+
+
+def abort(state: dict, reason: str) -> dict:
+    if not (reason or "").strip():
+        raise StageError("reason fehlt fuer abort")
+    state["status"] = "aborted"
+    add_history(state, "abort", state["stage"], "aborted", reason)
+    state["abort_reason"] = reason
+    return state

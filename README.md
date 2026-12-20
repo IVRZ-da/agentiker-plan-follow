@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.66-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2229%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.5.67-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2377%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.66
+**Version:** 0.5.67
 
-**Tests:** 2229 tests
+**Tests:** 2377 tests
 
 **Tools (39):**
 
@@ -193,6 +193,15 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.5.67] — 2026-12-20
+
+### Stage-Bruecke (Phase 1): plan_follow erzeugt und erzwingt den agentiker-stage-State
+
+Entscheidung (2026-12-20): Stage-Gate soll bei jeder Code-Arbeit laufen, ohne dass der Agent
+den Start vergisst. Der Trigger sitzt jetzt in plan_create/plan_complete. Vertrag:
+`docs/STAGE_BRIDGE.md`; Modul: `plan_stage_bridge.py`.
+
+
 ## [0.5.66] — 2026-12-19
 
 ### auto_verify_task: PATH um User-Bin-Verzeichnisse ergänzt (P0-Stage-Gate-Pilot, m1-verify-path)
@@ -223,20 +232,6 @@ Ergebnisses (ein `plan_complete` schlug fehl, obwohl die Suite grün war).
   7.000 Zeichen, eine Env-Variable kostet keine Tokens pro Turn.
 
 Tests: `tests/test_r16_welle5.py` (4 Tests). Suite: 2097 passed, 7 skipped.
-
-## [0.5.64] — 2026-12-13
-
-### Bug-Hunt Runde 16, Welle 4 — die 20 P3-Befunde
-
-**Session-Register (A3–A6)**
-- Der Eintrag wird über `mkstemp` + `fsync` + `os.replace` mit 0600 geschrieben; ein
-  fester tmp-Name liess parallele Schreiber derselben Session zu ~40 % scheitern, und
-  die Datei mit der Session-ID im Klartext war 0664 (A4/A6).
-- `forget_plan` hat jetzt Aufrufer: `plan_abort` (Ganzplan), `plan_delete`, `plan_archive`
-  räumen den Registereintrag auf (A5).
-- `_register_own_plan` trägt ohne Session-Kontext (Thread/CLI, `scope_key() == ""`) keinen
-  Besitz mehr ein — die frische UUID machte den eigenen Plan 180 min „fremd" (A3).
-
 
 <!-- END README_AUTO -->
 
