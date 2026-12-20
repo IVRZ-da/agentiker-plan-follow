@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2398%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2403%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 **Version:** 0.6.0
 
-**Tests:** 2398 tests
+**Tests:** 2403 tests
 
 **Tools (39):**
 
