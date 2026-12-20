@@ -1,0 +1,63 @@
+# Stage-Gate in plan_follow (ab 0.6.0)
+
+Das fruehere Plugin `agentiker-stage` ist als Paket `plan_stage/` in `agentiker-plan-follow`
+aufgegangen. Ein Plan-Task fuer Code-Arbeit bekommt automatisch einen Stage-State; der
+Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moeglich.
+
+## Opt-out-Regel (Entscheidung 2026-12-20)
+
+- Kein Stage-State fuer `kind` in `docs`, `documentation`, `research`, `analysis`, `spec`, `ops`.
+- Explizit aus: Task-Feld `stage: false` / `stage=false` (wird persistiert; fehlt das Feld, ist Stage an).
+- Alles andere (feature/fix/refactor/…, auch ohne kind mit `verify`) bekommt Stage.
+
+## Grade und Stufen
+
+| Grade | Stufen | Weiter |
+|---|---|---|
+| S | implement -> verify | gruenes Gate advance't automatisch (`auto_advanced: true`) |
+| M | understand -> implement -> verify -> review | manuell (`advance`) |
+| L | understand -> design -> implement -> verify -> review -> release | manuell |
+
+Grade-Mapping (aus plan_follow-Task): `review_profile=full` oder kind release/deploy/infrastructure -> L;
+review_profile unit-test/api-route/ui-component/security oder kind feature/fix/bugfix/refactor/test -> M; sonst S.
+
+## Tool `stage` (deferred, 14 Ops, Toolset plan_follow)
+
+`start` (auch `plan_id=`/`worktree=true`), `current`, `next`, `brief`, `gate`, `advance`, `back`,
+`review` (Delegate-Payload + Nonce), `lesson`, `status`, `abort`, `handoff`, `cleanup`, `restart`.
+State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/state.json`
+(Env `STAGE_GATE_DATA_DIR`), atomar unter `.lock`. Task-Ordner enthaelt `BRIEFING.md`,
+`VERIFY.log`, `REVIEW.md`/`REVIEW_PROMPT.md`, `LESSON.md`, `HANDOFF.md`.
+
+## Gates
+
+- `understand`: `NOTES.md` im Task-Ordner; `design`: `DESIGN.md`.
+- `implement`: nur deklarierte `files`/`globs` geaendert (Working Tree + Commits ab `base_head`).
+- `verify`: `verify`-Command Exit 0 (Timeout `STAGE_GATE_VERIFY_TIMEOUT`, Default 300 s).
+- `review`: plan_follow `review_result=pass` (Scope-geprueft) hat Vorrang; ohne review_result
+  zaehlt `REVIEW.md` mit Verdict `pass` (Nonce-Pfad ueber `stage(op=review)` + `subagent_stop`).
+- `release`: CHANGELOG.md geaendert und verify-Evidence frisch (gleicher Fingerprint).
+
+## Integration mit plan_follow
+
+- **Auto-Init**: `plan_create`/`plan_update` legen den State an (`plan_stage_bridge.py`) und binden
+  ihn an die plan_follow-Session (`sessions.json` + `state.session_id`).
+- **Abschluss-Gate**: `plan_complete` verweigert bei aktivem Stage-State / unlesbarem State und
+  nennt den naechsten stage-Op.
+- **Banner**: die Stage-Zeile steht im `[PLAN]`-Task-Header; das stage-eigene `pre_llm_call`-Banner
+  erscheint nur fuer manuelle States (`plan_id` fehlt).
+- **Hooks** (ueber plan_hooks-Wrapper): `pre_verify` (Nudge, bei `strictness=enforce` block),
+  `post_tool_call` (markiert verify-Evidence stale), `subagent_stop` (REVIEW.md mit Nonce).
+- **Verify-Dedupe**: `plan_complete(auto_verify=true)` faehrt bei State auf Stufe `verify` das Gate
+  selbst (ein Lauf pro verify-Command) und nutzt einen frischen gruenen verify-Gate-Eintrag statt
+  `auto_verify_task` erneut zu starten.
+- **Review-Dedupe**: Stage-Review-Gate akzeptiert `review_result=pass` aus plan_follow.
+
+## Fallen
+
+- `implement` prueft den ganzen Working Tree; fremde Aenderungen committen oder `worktree=true`.
+- `advance` verweigert bei rotem Gate oder `stale`; `force_reason="..."` erzwingt mit History-Eintrag.
+- `back` leert die Gates ab Zielstufe; `verify` muss danach neu laufen.
+- CHANGELOG vor `verify` aendern, sonst ist die Evidence im `release`-Gate veraltet.
+- IDs (`task_id`, `plan_id`) duerfen keine Pfadtrenner enthalten.
+- Strictness: `<repo>/.stage.json` `strictness: off|warn|enforce` (Default warn).

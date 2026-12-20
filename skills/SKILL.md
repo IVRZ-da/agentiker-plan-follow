@@ -7,13 +7,13 @@ tags: [planning, enforcement, review, tasks, workflow, execution, templates, par
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.9.0
+# Plan-Follow Skill v1.10.0
 
 **Plugin-provided skill (plan_follow plugin, v0.5.59).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
-## Tools (39)
+## Tools (40)
 
 | Tool | Funktion |
 |------|----------|
@@ -49,6 +49,16 @@ Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage m
 | `plan_git_branch(action, name)` | Branch current/list/create/switch/delete |
 | `plan_git_tag(action, tag_name, message)` | Tag create/list/delete |
 | `plan_pr_create(title, body, head, base, owner, repo_name)` | PR via Forgejo API erstellen |
+| `stage(op, task_id, plan_id, grade, goal, files, globs, verify, repo, reason, target, worktree, force_reason, status)` | Stage-Gate (deferred, 14 Ops; seit 0.6.0 eingebaut) — Stufen-State, Gates, Briefing; `start`, `current`, `next`, `brief`, `gate`, `advance`, `back`, `review`, `lesson`, `status`, `abort`, `handoff`, `cleanup`, `restart` |
+
+## Stage-Gate (seit 0.6.0)
+
+Code-Tasks bekommen automatisch einen Stage-State (Grade S/M/L aus kind/review_profile);
+`plan_complete` blockiert bis zum gruenen Gate der letzten Stufe. Opt-out: `kind` in
+docs/documentation/research/analysis/spec/ops oder Task-Flag `stage: false`.
+Grade S advance't bei gruenem Gate automatisch, M/L bleiben manuell. Verify und Review sind
+dedupliziert (ein verify-Lauf ueber das Gate; `review_result=pass` gilt fuers Review-Gate).
+Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
 
 ## Templates (13)
 
