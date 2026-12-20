@@ -699,7 +699,11 @@ def run_tests(test_files: list[str]) -> bool:
     if test_files != ["all"]:
         args.extend(test_files)
 
-    env = {**os.environ, "PYTHONPATH": os.path.expanduser("~/.hermes/plugins")}
+    # git exportiert GIT_*-Variablen (GIT_INDEX_FILE=.git/index, GIT_PREFIX, ...)
+    # an Hooks. Relativ aufgeloest brechen sie Tests, die in tmp-Repos eigene
+    # git-Befehle ausfuehren (z. B. die Worktree-Tests aus plan_stage).
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["PYTHONPATH"] = os.path.expanduser("~/.hermes/plugins")
     r = run_cmd(args, timeout=600, cwd=REPO_ROOT, env=env)
     if r.returncode == 0:
         summary = [l for l in r.stdout.strip().split("\n") if "passed" in l]
@@ -711,9 +715,15 @@ def run_tests(test_files: list[str]) -> bool:
             print("     Gezielt prüfen: pytest tests -q -n 8")
             print("\n  Commit abgebrochen.")
             return False
-        failures = [l for l in (r.stderr or "").strip().split("\n") if "FAILED" in l]
-        errors = [l for l in (r.stdout or "").strip().split("\n") if "ERROR" in l]
-        all_fails = failures + errors
+        # pytest -q schreibt 'FAILED ...' nach stdout, nicht stderr — beides lesen.
+        combined = (r.stdout or "") + "\n" + (r.stderr or "")
+        all_fails = [l for l in combined.splitlines()
+                     if l.lstrip().startswith(("FAILED", "ERROR"))]
+        if not all_fails:
+            tail = [l for l in combined.strip().splitlines() if l.strip()][-8:]
+            print("  (pytest-Ausgabe ohne FAILED/ERROR-Zeile — Tail:)")
+            for line in tail:
+                print(f"     {line[:160]}")
         print(f"  ❌ {len(all_fails)} Test(s) fehlgeschlagen:")
         for f in all_fails[:10]:
             print(f"     {f}")
@@ -747,7 +757,11 @@ def check_coverage() -> bool:
     # faelschlich "Coverage zu niedrig" statt "Timeout".
     if run_cmd([VENV_PYTHON, "-c", "import xdist"], timeout=15).returncode == 0:
         args.extend(["-n", "8"])
-    env = {**os.environ, "PYTHONPATH": os.path.expanduser("~/.hermes/plugins")}
+    # git exportiert GIT_*-Variablen (GIT_INDEX_FILE=.git/index, GIT_PREFIX, ...)
+    # an Hooks. Relativ aufgeloest brechen sie Tests, die in tmp-Repos eigene
+    # git-Befehle ausfuehren (z. B. die Worktree-Tests aus plan_stage).
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["PYTHONPATH"] = os.path.expanduser("~/.hermes/plugins")
     r = run_cmd(args, timeout=600, cwd=REPO_ROOT, env=env)
     cov_line = [l for l in (r.stdout or "").split("\n") if l.strip().startswith("TOTAL")]
     threshold = _coverage_threshold(coverage_rc)
