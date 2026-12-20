@@ -1,0 +1,477 @@
+"""plan_stage_bridge.py — Bruecke plan_follow <-> agentiker-stage (Phase 1).
+
+Die Bruecke macht den Stage-State (agentiker-stage, State-Version 1) im
+plan_follow-Prozess nutzbar, ohne Code zwischen den Plugins zu verschieben.
+Phase 2 zieht den Stage-Code als plan_stage/ hierher und loest diese Datei ab.
+
+  * liest den Stage-State unter
+      $STAGE_GATE_DATA_DIR/<plan_id|manual>/<task_id>/state.json
+      (Default: $HERMES_HOME/plugin-data/agentiker-stage)
+  * leitet Grade (S/M/L) und die Code-/Opt-out-Regel deterministisch aus dem
+    plan_follow-Task ab (gleiche Regel wie stage._grade_from_plan_task)
+  * legt den initialen State im selben JSON-Format wie stage.state.create_state
+    an (ensure_stage_state), atomar unter demselben .lock-Schema wie stage
+  * liefert Summary, Banner-Zeile und Blockade-Text fuer plan_hooks /
+    plan_complete
+
+Vertrag und Entscheidungen: docs/STAGE_BRIDGE.md.
+
+Der plan_follow-Task bleibt die Quelle der Task-Deklaration (files, verify,
+kind, review_profile), der Stage-State ist die Quelle des Stufen-Fortschritts.
+Beide werden nicht in einer Datei gefuehrt, teilen aber das Schema (version=1).
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import logging
+import os
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("plan_follow.stage_bridge")
+
+MANUAL_SCOPE = "manual"
+STATE_VERSION = 1
+
+GRADE_STAGES: dict[str, tuple[str, ...]] = {
+    "S": ("implement", "verify"),
+    "M": ("understand", "implement", "verify", "review"),
+    "L": ("understand", "design", "implement", "verify", "review", "release"),
+}
+GRADES = tuple(GRADE_STAGES)
+STATUSES = ("active", "done", "aborted")
+
+# kind-Werte, die Code-Arbeit sind -> Stage automatisch an (auch ohne verify).
+CODE_KINDS: frozenset[str] = frozenset({
+    "feature", "fix", "bugfix", "refactor", "refactoring", "code", "implementation",
+    "test", "testing", "release", "deploy", "infrastructure",
+})
+# kind-Werte, die ohne Stage laufen (Opt-out per Konvention).
+OFF_KINDS: frozenset[str] = frozenset({
+    "docs", "documentation", "research", "analysis", "spec", "ops",
+})
+
+# Grade-Mapping wie stage/tool.py:_grade_from_plan_task (bewusst 1:1).
+_GRADE_L_KINDS = frozenset({"release", "deploy", "infrastructure"})
+_GRADE_M_KINDS = frozenset({
+    "feature", "fix", "bugfix", "refactor", "refactoring", "code", "implementation",
+    "test", "testing",
+})
+_GRADE_M_PROFILES = frozenset({"unit-test", "api-route", "ui-component", "security"})
+
+GUARD_ENV = "PLAN_FOLLOW_TEST_GUARD"
+# Beim Import eingefroren, damit ein Test, der Path.home() monkeypatcht, den
+# Guard nicht entwaffnet (Muster: tools/paths.py).
+_PROTECTED_PLUGIN_DATA: Path = (Path.home() / ".hermes" / "plugin-data").resolve()
+
+
+class StageBridgeError(Exception):
+    """Ungueltige IDs, kaputter/ungueltiger State oder fehlende Task-ID."""
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ─── Pfade ────────────────────────────────────────────────────────────────────
+
+def stage_data_dir() -> Path:
+    """Datenwurzel des Stage-States (zur Laufzeit aufgeloest, testbar per Env)."""
+    raw = os.environ.get("STAGE_GATE_DATA_DIR")
+    if raw:
+        return Path(raw).expanduser()
+    hermes_home = os.environ.get("HERMES_HOME")
+    base = Path(hermes_home).expanduser() if hermes_home else Path.home() / ".hermes"
+    return base / "plugin-data" / "agentiker-stage"
+
+
+def validate_ids(plan_id: str | None = None, task_id: str | None = None) -> None:
+    """Verhindert Pfad-Ausbruch ueber plan_id/task_id (nur einfache Pfadkomponenten)."""
+    for label, value in (("plan_id", plan_id), ("task_id", task_id)):
+        if value is None or value == "":
+            continue
+        text = str(value)
+        if not text.strip() or text in (".", "..") or any(ch in text for ch in ("/", "\\", "\x00")):
+            raise StageBridgeError(f"ungueltige {label}: {text!r}")
+
+
+def stage_state_path(plan_id: str | None, task_id: str) -> Path:
+    validate_ids(plan_id, task_id)
+    if not str(task_id or "").strip():
+        raise StageBridgeError("task_id fehlt")
+    scope = plan_id or MANUAL_SCOPE
+    return stage_data_dir() / scope / str(task_id) / "state.json"
+
+
+def stage_task_dir(plan_id: str | None, task_id: str) -> Path:
+    return stage_state_path(plan_id, task_id).parent
+
+
+# ─── Regeln: Grade und Code-/Opt-out ──────────────────────────────────────────
+
+def grade_for_task(task: dict[str, Any]) -> str:
+    """Plan-Task -> Grade (S/M/L). Port von stage/tool.py:_grade_from_plan_task."""
+    kind = str(task.get("kind") or "").strip().lower()
+    profile = str(task.get("review_profile") or "none").strip().lower()
+    if profile == "full" or kind in _GRADE_L_KINDS:
+        return "L"
+    if profile in _GRADE_M_PROFILES or kind in _GRADE_M_KINDS:
+        return "M"
+    return "S"
+
+
+def is_code_task(task: dict[str, Any]) -> bool:
+    """Entscheidet, ob fuer einen Task automatisch ein Stage-State entsteht.
+
+    Opt-out-Regel (Entscheidung 2026-12-20):
+      * task["stage"] is False        -> nie
+      * kind in OFF_KINDS             -> nie (docs/research/analysis/spec/ops)
+      * kind in CODE_KINDS            -> ja
+      * kind fehlt/unbekannt          -> nur mit nicht-leerem verify
+        (ein Task ohne verify ist nicht Gate-faehig und wuerde sonst am
+        verify-Gate haengenbleiben)
+    """
+    if not isinstance(task, dict):
+        return False
+    if task.get("stage") is False:
+        return False
+    kind = str(task.get("kind") or "").strip().lower()
+    if kind in OFF_KINDS:
+        return False
+    if kind in CODE_KINDS:
+        return True
+    return bool(str(task.get("verify") or "").strip())
+
+
+# ─── State-Schema (wie agentiker-stage, version 1) ────────────────────────────
+
+def validate_state(state: Any) -> None:
+    """Prueft die Pflichtfelder des Stage-Schemas (wie stage.state.validate_state)."""
+    if not isinstance(state, dict):
+        raise StageBridgeError("State ist kein JSON-Objekt")
+    required = ("task_id", "grade", "stages", "stage", "status", "files", "globs", "gates", "history")
+    missing = [key for key in required if key not in state]
+    if missing:
+        raise StageBridgeError(f"State ungueltig: Feld(er) fehlen: {', '.join(missing)}")
+    if not str(state.get("task_id") or "").strip():
+        raise StageBridgeError("State ungueltig: task_id fehlt")
+    validate_ids(state.get("plan_id") or None, str(state.get("task_id") or ""))
+    if state.get("grade") not in GRADE_STAGES:
+        raise StageBridgeError(f"State ungueltig: grade {state.get('grade')!r}")
+    if state.get("status") not in STATUSES:
+        raise StageBridgeError(f"State ungueltig: status {state.get('status')!r}")
+    if not isinstance(state.get("stages"), list):
+        raise StageBridgeError("State ungueltig: stages ist keine Liste")
+    if list(state["stages"]) != list(GRADE_STAGES[state["grade"]]):
+        raise StageBridgeError("State ungueltig: stages passt nicht zur grade")
+    if state.get("stage") not in state["stages"] and state.get("status") == "active":
+        raise StageBridgeError(f"State ungueltig: stage {state.get('stage')!r} nicht in stages")
+    if not isinstance(state.get("files"), list) or not isinstance(state.get("globs"), list):
+        raise StageBridgeError("State ungueltig: files/globs muessen Listen sein")
+    if state.get("base_head") is not None and not isinstance(state.get("base_head"), str):
+        raise StageBridgeError("State ungueltig: base_head muss String oder null sein")
+    if not isinstance(state.get("gates"), dict):
+        raise StageBridgeError("State ungueltig: gates ist kein Objekt")
+    if not isinstance(state.get("history"), list):
+        raise StageBridgeError("State ungueltig: history ist keine Liste")
+
+
+def _str_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, (list, tuple, set)):
+        return [str(item) for item in value if str(item).strip()]
+    return []
+
+
+def build_initial_state(
+    plan_id: str | None,
+    task_id: str,
+    *,
+    grade: str = "M",
+    goal: str = "",
+    files: list[str] | None = None,
+    globs: list[str] | None = None,
+    verify: str = "",
+    repo: str = "",
+    base_head: str | None = None,
+) -> dict[str, Any]:
+    """Initialer Stage-State im Format von stage.state.create_state (version 1)."""
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise StageBridgeError("task_id fehlt")
+    task_id = task_id.strip()
+    grade = str(grade or "").upper()
+    if grade not in GRADE_STAGES:
+        raise StageBridgeError(f"Unbekannte Grade {grade!r} (erlaubt: {', '.join(GRADES)})")
+    validate_ids(plan_id, task_id)
+    stages = list(GRADE_STAGES[grade])
+    ts = _now_iso()
+    state: dict[str, Any] = {
+        "version": STATE_VERSION,
+        "task_id": task_id,
+        "plan_id": plan_id or None,
+        "grade": grade,
+        "stages": stages,
+        "stage": stages[0],
+        "status": "active",
+        "goal": goal or "",
+        "files": _str_list(files),
+        "globs": _str_list(globs),
+        "verify": verify or "",
+        "repo": repo or "",
+        "base_head": base_head,
+        "gates": {},
+        "gate_fingerprint": None,
+        "stale": False,
+        "stale_reason": None,
+        "reviews": [],
+        "history": [{"at": ts, "by": "start", "from": None, "to": stages[0], "reason": None}],
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    validate_state(state)
+    return state
+
+
+# ─── Lesen / Schreiben (atomar, gleiches .lock-Schema wie stage) ──────────────
+
+def _read_state_file(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StageBridgeError(f"Stage-State nicht lesbar ({path}): {exc}") from exc
+    if not isinstance(data, dict):
+        raise StageBridgeError(f"Stage-State ungueltig ({path}): kein JSON-Objekt")
+    return data
+
+
+def read_stage_state(plan_id: str | None, task_id: str) -> dict[str, Any] | None:
+    """Liest den Stage-State eines Tasks; None wenn keiner existiert.
+
+    Kaputte Dateien und Fremdformate werfen StageBridgeError (nie still None).
+    """
+    return _read_state_file(stage_state_path(plan_id, task_id))
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / ".lock").open("w", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _tmp_suffix() -> str:
+    return f"{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}"
+
+
+def _write_unlocked(state: dict[str, Any], path: Path) -> Path:
+    """Atomarer Write im bereits gehaltenen Task-Lock."""
+    tmp = path.with_name(f"{path.name}.tmp.{_tmp_suffix()}")
+    tmp.write_text(
+        json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    tmp.replace(path)
+    return path
+
+
+def guard_enabled() -> bool:
+    """True, wenn der Test-Write-Guard der Suite aktiv ist."""
+    return os.environ.get(GUARD_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _assert_writable(path: Path) -> None:
+    """Verhindert Stage-State-Writes in echte Produktionsdaten aus Testlaeufen."""
+    if not guard_enabled():
+        return
+    try:
+        resolved = Path(path).resolve()
+    except OSError:
+        return
+    if resolved == _PROTECTED_PLUGIN_DATA or _PROTECTED_PLUGIN_DATA in resolved.parents:
+        raise RuntimeError(
+            f"Write-Guard aktiv ({GUARD_ENV}=1): Stage-State unter Produktionsdaten blockiert: {path}. "
+            "Tests muessen STAGE_GATE_DATA_DIR auf ein temporaeres Verzeichnis setzen."
+        )
+
+
+def save_stage_state(state: dict[str, Any]) -> Path:
+    """Validiert und schreibt den State atomar unter dem Task-Lock."""
+    validate_state(state)
+    path = stage_state_path(state.get("plan_id") or None, str(state.get("task_id") or ""))
+    _assert_writable(path)
+    with _locked(path):
+        _write_unlocked(state, path)
+    return path
+
+
+def _git_head(repo: str) -> str | None:
+    """HEAD-SHA als base_head (None, wenn kein Repo/Commit) — wie stage.gates.git_head."""
+    if not repo or not Path(repo).is_dir():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=10,
+            encoding="utf-8", errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    head = (proc.stdout or "").strip()
+    return head if proc.returncode == 0 and head else None
+
+
+def ensure_stage_state(
+    plan_id: str | None,
+    task: dict[str, Any],
+    *,
+    repo: str = "",
+) -> dict[str, Any] | None:
+    """Legt fuer einen Code-Task den initialen Stage-State an (idempotent).
+
+    Rueckgabe:
+      * None, wenn is_code_task(task) False ist (Opt-out/Nicht-Code-Kind)
+      * existierender State unveraendert, wenn schon einer da ist
+      * der neu geschriebene State sonst
+
+    Wirft StageBridgeError bei fehlender Task-ID oder ungueltigen IDs.
+    """
+    if not is_code_task(task):
+        return None
+    task_id = str(task.get("id") or task.get("task_id") or "").strip()
+    if not task_id:
+        raise StageBridgeError("Task ohne id — kann keinen Stage-State anlegen")
+    path = stage_state_path(plan_id, task_id)
+    _assert_writable(path)
+    with _locked(path):
+        existing = _read_state_file(path)
+        if existing is not None:
+            return existing
+        task_repo = repo or str(task.get("repo") or "")
+        state = build_initial_state(
+            plan_id,
+            task_id,
+            grade=grade_for_task(task),
+            goal=str(task.get("name") or ""),
+            files=_str_list(task.get("files")),
+            globs=_str_list(task.get("globs")),
+            verify=str(task.get("verify") or ""),
+            repo=task_repo,
+            base_head=_git_head(task_repo),
+        )
+        _write_unlocked(state, path)
+    return state
+
+
+# ─── Auswertung: Summary, Banner, Blockade ────────────────────────────────────
+
+def stage_summary(state: dict[str, Any]) -> dict[str, Any]:
+    """Kompakte Auswertung eines Stage-States fuer Banner und Blockade-Texte."""
+    stages = list(state.get("stages") or [])
+    stage = str(state.get("stage") or "")
+    index = stages.index(stage) + 1 if stage in stages else 0
+    gate_entry = (state.get("gates") or {}).get(stage) or {}
+    gate = str(gate_entry.get("status") or "offen") if isinstance(gate_entry, dict) else "offen"
+    status = str(state.get("status") or "")
+    return {
+        "task_id": str(state.get("task_id") or ""),
+        "plan_id": state.get("plan_id"),
+        "grade": state.get("grade"),
+        "stage": stage,
+        "index": index,
+        "total": len(stages),
+        "status": status,
+        "stale": bool(state.get("stale")),
+        "gate": gate,
+        "done": status == "done",
+    }
+
+
+def next_step(state: dict[str, Any]) -> str:
+    """Naechster stage-Op fuer den aktuellen Zustand (wie stage._next_hint)."""
+    if str(state.get("status") or "") != "active":
+        return str(state.get("status") or "done")
+    summary = stage_summary(state)
+    if summary["gate"] == "pass" and not summary["stale"]:
+        return "advance"
+    return "gate"
+
+
+def stage_banner_line(state: dict[str, Any]) -> str:
+    """Ein-Zeilen-Banner (identisches Format wie stage.brief.banner_text)."""
+    summary = stage_summary(state)
+    stale = " STALE" if summary["stale"] else ""
+    return (
+        f"[STAGE {summary['index']}/{summary['total']} {summary['stage']}] gate: {summary['gate']}{stale} | "
+        f"task: {summary['task_id']} | naechster: stage op={next_step(state)} task_id={summary['task_id']}"
+    )
+
+
+def stage_block_reason(state: dict[str, Any] | None) -> str | None:
+    """Blockade-Text fuer plan_complete oder None, wenn der Abschluss erlaubt ist.
+
+    Blockiert nur bei aktivem Stage-State (status=active). done/aborted und
+    "kein State" blockieren nicht.
+    """
+    if state is None:
+        return None
+    status = str(state.get("status") or "")
+    if status in ("done", "aborted"):
+        return None
+    summary = stage_summary(state)
+    stale = " (stale: Datei seit dem Gate geaendert)" if summary["stale"] else ""
+    scope = f", plan_id={summary['plan_id']}" if summary.get("plan_id") else ""
+    return (
+        f"Stage-Gate offen: Task {summary['task_id']!r} steht auf Stufe "
+        f"{summary['index']}/{summary['total']} {summary['stage']!r} "
+        f"(Gate: {summary['gate']}{stale}). Abschluss erst nach gruenem Gate und letzter Stufe. "
+        f"Naechster Schritt: stage(op={next_step(state)}, task_id={summary['task_id']}{scope}). "
+        "Nicht-Code-Tasks: kind in docs/research/analysis/spec/ops oder stage=false beim Anlegen."
+    )
+
+
+def is_stage_blocking(state: dict[str, Any] | None) -> bool:
+    """True, wenn der Stage-State den Abschluss blockiert."""
+    return stage_block_reason(state) is not None
+
+
+__all__ = [
+    "CODE_KINDS",
+    "GRADES",
+    "GRADE_STAGES",
+    "MANUAL_SCOPE",
+    "OFF_KINDS",
+    "STATE_VERSION",
+    "StageBridgeError",
+    "build_initial_state",
+    "ensure_stage_state",
+    "grade_for_task",
+    "guard_enabled",
+    "is_code_task",
+    "is_stage_blocking",
+    "next_step",
+    "read_stage_state",
+    "save_stage_state",
+    "stage_banner_line",
+    "stage_block_reason",
+    "stage_data_dir",
+    "stage_state_path",
+    "stage_summary",
+    "stage_task_dir",
+    "validate_ids",
+    "validate_state",
+]

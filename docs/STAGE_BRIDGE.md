@@ -1,0 +1,127 @@
+# STAGE_BRIDGE — Stage-Gate in plan_follow integrieren (Phase 1)
+
+Entscheidung (2026-12-20, Johannes): Stage-Gate soll bei **jeder** Code-Arbeit
+laufen, ohne dass der Agent es startet. Der Trigger sitzt dort, wo jeder Task
+ohnehin vorbeikommt: `plan_create` / `plan_complete` in `agentiker-plan-follow`.
+Zwei getrennte Plugins koennen das nicht verlaesslich (kein Cross-Plugin-Import
+im Gateway), deshalb wird `agentiker-stage` als Modul `plan_stage/` nach
+plan_follow gezogen.
+
+Phase 1 (dieser Vertrag, v0.5.67): **Bruecke** — plan_follow legt den
+Stage-State selbst an und blockiert den Abschluss, agentiker-stage bleibt
+Runner. Phase 2: Code-Umzug nach `plan_stage/`, ein Verify-/Review-Pfad,
+Release 0.6.0, agentiker-stage deaktiviert.
+
+Implementierung: `plan_stage_bridge.py`, Tests: `tests/test_plan_stage_bridge.py`.
+
+## Entscheidungen (gelten fuer Phase 1 und Phase 2)
+
+| Frage | Entscheidung |
+|---|---|
+| Wann ist Stage an? | Default an fuer Code-Tasks; Opt-out per Konvention und per Flag |
+| Opt-out per Konvention | `kind` in `docs`, `documentation`, `research`, `analysis`, `spec`, `ops` -> nie Stage |
+| Opt-out per Flag | `task["stage"] is False` -> nie Stage (bool, kein String) |
+| Grade S | Auto-Advance erlaubt: gruenes Gate fuehrt automatisch auf die naechste Stufe (`implement` -> `verify` -> `done`) |
+| Grade M/L | Stufenwechsel bleibt manuell (`stage op=advance`), Review-Gate gilt |
+| Reihenfolge | Phase 1 Bruecke zuerst, dann Umzug (Phase 2) |
+
+## State-Ort und Format
+
+- Pfad: `$STAGE_GATE_DATA_DIR/<plan_id|manual>/<task_id>/state.json`
+  Default `$HERMES_HOME/plugin-data/agentiker-stage` (wie `agentiker-stage`),
+  danach `~/.hermes/plugin-data/agentiker-stage`.
+- Format: `agentiker-stage` State-Version 1 (`state.version == 1`), erzeugt von
+  `plan_stage_bridge.build_initial_state()` mit denselben Pflichtfeldern wie
+  `stage.state.create_state()`:
+  `version, task_id, plan_id, grade, stages, stage, status, goal, files, globs,
+  verify, repo, base_head, gates, gate_fingerprint, stale, stale_reason, reviews,
+  history, created_at, updated_at`.
+- Schreiben: atomar (`tmp` + `replace`) unter `<task_dir>/.lock` (fcntl LOCK_EX,
+  identisches Schema wie stage). Lesen: `read_stage_state()` liefert `None`, wenn
+  keine Datei da ist; kaputtes JSON / kein Objekt -> `StageBridgeError` (nie still).
+- Test-Guard: Bei `PLAN_FOLLOW_TEST_GUARD=1` (setzt `tests/conftest.py`) wirft
+  jeder Write unter `~/.hermes/plugin-data` einen `RuntimeError`. Tests setzen
+  `STAGE_GATE_DATA_DIR` auf ein temporaeres Verzeichnis.
+
+Der plan_follow-Task bleibt Quelle der Deklaration (name, files, globs, verify,
+kind, review_profile). Der Stage-State ist Quelle des Fortschritts (stage,
+gates, stale, status). Kein Feld wird doppelt gepflegt: `ensure_stage_state`
+legt nur an (idempotent), `save_stage_state` valdiert vor dem Schreiben.
+
+## Grade-Mapping (`grade_for_task`)
+
+1:1-Port von `stage/tool.py:_grade_from_plan_task`:
+
+| Bedingung (zuerst zutreffend gewinnt) | Grade | Stufen |
+|---|---|---|
+| `review_profile == "full"` oder `kind` in `release, deploy, infrastructure` | L | understand, design, implement, verify, review, release |
+| `review_profile` in `unit-test, api-route, ui-component, security` oder `kind` in `feature, fix, bugfix, refactor, refactoring, code, implementation, test, testing` | M | understand, implement, verify, review |
+| sonst | S | implement, verify |
+
+`kind`/`review_profile` werden lowercased und getrimmt; `review_profile` default
+`none`. `code-intel` faellt nicht in die M-Profile (Port, nicht erweitern).
+
+## Code-/Opt-out-Regel (`is_code_task`)
+
+Reihenfolge:
+
+1. `task["stage"] is False` -> `False`
+2. `kind` in `OFF_KINDS` -> `False`
+3. `kind` in `CODE_KINDS` -> `True`
+4. sonst (kind fehlt/unbekannt): `True` nur wenn `verify` nicht leer ist
+
+Begruendung zu 4: ein Task ohne verify ist nicht Gate-faehig und wuerde am
+verify-Gate haengenbleiben. Ein Task mit `verify` und ohne kind ist Code-Arbeit.
+
+`CODE_KINDS`: feature, fix, bugfix, refactor, refactoring, code, implementation,
+test, testing, release, deploy, infrastructure.
+
+`OFF_KINDS`: docs, documentation, research, analysis, spec, ops.
+
+## API (plan_stage_bridge)
+
+| Funktion | Zweck |
+|---|---|
+| `grade_for_task(task) -> "S"|"M"|"L"` | Grade aus dem Plan-Task |
+| `is_code_task(task) -> bool` | Opt-out-Regel |
+| `stage_data_dir() -> Path` | Datenwurzel (Env `STAGE_GATE_DATA_DIR`, `HERMES_HOME`) |
+| `stage_state_path(plan_id, task_id) / stage_task_dir(...)` | Pfad, validiert IDs (kein `/`, `\\`, `..`) |
+| `read_stage_state(plan_id, task_id) -> dict|None` | Lesen; wirft bei kaputter Datei |
+| `build_initial_state(...)` | State-Dict Version 1 (wie `stage create_state`), validiert |
+| `ensure_stage_state(plan_id, task, repo="")` | idempotent; `None` wenn kein Code-Task; setzt `base_head` per `git rev-parse HEAD` |
+| `save_stage_state(state) -> Path` | atomarer Write unter Lock |
+| `stage_summary(state)` | `task_id, plan_id, grade, stage, index, total, status, stale, gate, done` |
+| `next_step(state)` | `gate` / `advance` / `done` / `aborted` |
+| `stage_banner_line(state)` | Ein-Zeilen-Banner wie `stage.brief.banner_text` |
+| `stage_block_reason(state)` | Blockade-Text oder `None` (done/aborted/kein State) |
+| `is_stage_blocking(state)` | `stage_block_reason(...) is not None` |
+
+Blockade-Regel: `state.status == "active"` blockiert immer (auch bei gruenem
+Gate), bis die letzte Stufe erreicht und das Gate gruen ist
+(`next_step == "advance"` -> `stage op=advance` setzt `done`). `status` in
+`done, aborted` und "kein State" blockieren nicht.
+
+Banner-Format: `[STAGE <i>/<n> <stage>] gate: <gate>[ STALE] | task: <id> |
+naechster: stage op=<op> task_id=<id>`.
+
+## Offene Punkte fuer Phase 1 (p1b-p1g)
+
+- p1b: `plan_create_tool`/`plan_update_tool` rufen `ensure_stage_state(plan_id,
+  task, repo=plan["repo"])` nach dem Speichern; Fehler nur als Warnung im
+  Ergebnis (Plan wird trotzdem angelegt).
+- p1c: `plan_complete_tool` liest den State via `read_stage_state` und blockt
+  mit `stage_block_reason`. `StageBridgeError` beim Lesen blockiert ebenfalls
+  (Fehler nicht still).
+- p1d: `plan_hooks` haengt `stage_banner_line` an den Task-Header, wenn ein
+  State existiert.
+- p1e: `stage/hooks.py:on_pre_llm_call` liefert `None`, wenn
+  `state["plan_id"]` gesetzt ist (Banner kommt aus plan_follow).
+- p1f: `stage/tool.py` auto-advance nur bei `grade == "S"`.
+- p1g: Releases 0.5.67 (plan_follow) + 0.4.18 (stage), Deploy, Live-Smoke.
+
+## Verifikation (p1a)
+
+```
+cd /home/jo/dev/plugins/plan_follow
+env -u PYTHONPATH /home/jo/.hermes/hermes-agent/venv/bin/python3 -m pytest tests/test_plan_stage_bridge.py -q --no-cov
+```

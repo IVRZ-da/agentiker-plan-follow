@@ -1,0 +1,496 @@
+"""Tests fuer plan_stage_bridge.py (Phase 1: Bruecke plan_follow -> agentiker-stage)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from plan_follow import plan_stage_bridge as bridge
+
+
+@pytest.fixture(autouse=True)
+def _isolate_stage_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("STAGE_GATE_DATA_DIR", str(tmp_path / "stage-data"))
+    return tmp_path / "stage-data"
+
+
+def _task(**kw):
+    task = {
+        "id": "t1",
+        "name": "Fix bridge",
+        "kind": "fix",
+        "files": ["/home/jo/dev/plugins/plan_follow/plan_core.py"],
+        "verify": "pytest -q",
+    }
+    task.update(kw)
+    return task
+
+
+def _state(**kw):
+    state = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="g", files=["a.py"], verify="pytest -q",
+    )
+    state.update(kw)
+    return state
+
+
+# ─── Grade-Mapping ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    ("task", "expected"),
+    [
+        ({"kind": "feature"}, "M"),
+        ({"kind": "fix"}, "M"),
+        ({"kind": "bugfix"}, "M"),
+        ({"kind": "refactor"}, "M"),
+        ({"kind": "refactoring"}, "M"),
+        ({"kind": "code"}, "M"),
+        ({"kind": "implementation"}, "M"),
+        ({"kind": "test"}, "M"),
+        ({"kind": "testing"}, "M"),
+        ({"review_profile": "unit-test"}, "M"),
+        ({"review_profile": "api-route"}, "M"),
+        ({"review_profile": "ui-component"}, "M"),
+        ({"review_profile": "security"}, "M"),
+        ({"kind": "fix", "review_profile": "unit-test"}, "M"),
+        ({"kind": "release"}, "L"),
+        ({"kind": "deploy"}, "L"),
+        ({"kind": "infrastructure"}, "L"),
+        ({"kind": "fix", "review_profile": "full"}, "L"),
+        ({"review_profile": "full"}, "L"),
+        ({"kind": "docs"}, "S"),
+        ({"kind": "research"}, "S"),
+        ({"review_profile": "none"}, "S"),
+        ({"review_profile": "code-intel"}, "S"),
+        ({}, "S"),
+    ],
+)
+def test_grade_for_task_mapping(task, expected):
+    assert bridge.grade_for_task(task) == expected
+
+
+def test_grade_for_task_ignores_case_and_whitespace():
+    assert bridge.grade_for_task({"kind": " Fix "}) == "M"
+    assert bridge.grade_for_task({"review_profile": " FULL "}) == "L"
+
+
+def test_grade_for_task_tolerates_non_mapping_values():
+    assert bridge.grade_for_task({"kind": None, "review_profile": None}) == "S"
+
+
+# ─── Code-/Opt-out-Regel ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    "kind", ["docs", "documentation", "research", "analysis", "spec", "ops", "DOCS", " Research "],
+)
+def test_is_code_task_off_kinds_are_never_stage(kind):
+    task = _task(kind=kind)  # hat files+verify -> trotzdem aus
+    assert bridge.is_code_task(task) is False
+    assert bridge.ensure_stage_state("plan1", task) is None
+
+
+def test_is_code_task_stage_flag_false_disables():
+    assert bridge.is_code_task(_task(stage=False)) is False
+    assert bridge.is_code_task(_task(kind="release", stage=False)) is False
+
+
+@pytest.mark.parametrize(
+    "kind", ["feature", "fix", "bugfix", "refactor", "release", "deploy", "infrastructure"],
+)
+def test_is_code_task_code_kinds_always_on(kind):
+    assert bridge.is_code_task(_task(kind=kind, verify="", files=[])) is True
+
+
+def test_is_code_task_unknown_kind_requires_verify():
+    assert bridge.is_code_task({"id": "t1", "kind": None, "verify": "pytest -q"}) is True
+    assert bridge.is_code_task({"id": "t1", "kind": None, "verify": ""}) is False
+    assert bridge.is_code_task({"id": "t1", "kind": None, "files": ["a.py"]}) is False
+    assert bridge.is_code_task({"id": "t1", "kind": "chore", "verify": "make"}) is True
+    assert bridge.is_code_task({"id": "t1", "kind": "chore"}) is False
+
+
+def test_is_code_task_non_dict_false():
+    assert bridge.is_code_task(None) is False
+    assert bridge.is_code_task("fix") is False
+
+
+# ─── Pfade ───────────────────────────────────────────────────────────────────
+
+def test_stage_state_path_layout(_isolate_stage_data):
+    path = bridge.stage_state_path("2026-12-20-plan", "p1a")
+    assert path == _isolate_stage_data / "2026-12-20-plan" / "p1a" / "state.json"
+    assert bridge.stage_task_dir("2026-12-20-plan", "p1a") == path.parent
+
+
+def test_stage_state_path_manual_scope(_isolate_stage_data):
+    assert bridge.stage_state_path(None, "t1") == _isolate_stage_data / "manual" / "t1" / "state.json"
+    assert bridge.stage_state_path("", "t1") == _isolate_stage_data / "manual" / "t1" / "state.json"
+
+
+@pytest.mark.parametrize(
+    ("plan_id", "task_id"),
+    [
+        ("../evil", "t1"),
+        ("plan/1", "t1"),
+        ("plan1", "a/b"),
+        ("plan1", ".."),
+        ("plan1", "."),
+        ("plan1", "a\\b"),
+        ("plan1", " "),
+    ],
+)
+def test_stage_state_path_rejects_bad_ids(plan_id, task_id):
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.stage_state_path(plan_id, task_id)
+
+
+def test_validate_ids_allows_none_and_empty():
+    bridge.validate_ids(None, None)
+    bridge.validate_ids("", "")
+    bridge.validate_ids("plan-1", "t.1")
+
+
+def test_stage_data_dir_env_override(_isolate_stage_data):
+    assert bridge.stage_data_dir() == _isolate_stage_data
+
+
+def test_stage_data_dir_hermes_home_fallback(tmp_path, monkeypatch):
+    monkeypatch.delenv("STAGE_GATE_DATA_DIR", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hh"))
+    assert bridge.stage_data_dir() == tmp_path / "hh" / "plugin-data" / "agentiker-stage"
+
+
+def test_stage_data_dir_home_fallback(tmp_path, monkeypatch):
+    monkeypatch.delenv("STAGE_GATE_DATA_DIR", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert bridge.stage_data_dir() == tmp_path / "home" / ".hermes" / "plugin-data" / "agentiker-stage"
+
+
+# ─── State-Schema ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    ("grade", "stages"),
+    [
+        ("S", ["implement", "verify"]),
+        ("M", ["understand", "implement", "verify", "review"]),
+        ("L", ["understand", "design", "implement", "verify", "review", "release"]),
+    ],
+)
+def test_build_initial_state_grades(grade, stages):
+    state = bridge.build_initial_state("plan1", "t1", grade=grade)
+    assert state["grade"] == grade
+    assert state["stages"] == stages
+    assert state["stage"] == stages[0]
+
+
+def test_build_initial_state_fields():
+    state = bridge.build_initial_state(
+        "plan1", " t1 ", grade="m", goal="Fix X", files=["a.py", " b.py", ""],
+        globs=["*.py"], verify="pytest -q", repo="/repo", base_head="abc123",
+    )
+    assert state["version"] == bridge.STATE_VERSION == 1
+    assert state["task_id"] == "t1"
+    assert state["plan_id"] == "plan1"
+    assert state["grade"] == "M"
+    assert state["status"] == "active"
+    assert state["goal"] == "Fix X"
+    assert state["files"] == ["a.py", " b.py"]
+    assert state["globs"] == ["*.py"]
+    assert state["verify"] == "pytest -q"
+    assert state["repo"] == "/repo"
+    assert state["base_head"] == "abc123"
+    assert state["gates"] == {}
+    assert state["stale"] is False
+    assert state["stale_reason"] is None
+    assert state["reviews"] == []
+    assert len(state["history"]) == 1
+    entry = state["history"][0]
+    assert entry["by"] == "start"
+    assert entry["from"] is None
+    assert entry["to"] == "understand"
+    assert entry["reason"] is None
+    assert state["created_at"] == state["updated_at"]
+    assert str(state["created_at"]).endswith("Z")
+
+
+def test_build_initial_state_none_plan_is_null():
+    state = bridge.build_initial_state(None, "t1", grade="S")
+    assert state["plan_id"] is None
+
+
+def test_build_initial_state_defaults_are_empty_strings_and_lists():
+    state = bridge.build_initial_state("plan1", "t1")
+    assert state["grade"] == "M"
+    assert state["goal"] == ""
+    assert state["files"] == []
+    assert state["globs"] == []
+    assert state["verify"] == ""
+    assert state["repo"] == ""
+    assert state["base_head"] is None
+
+
+def test_build_initial_state_rejects_unknown_grade():
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.build_initial_state("plan1", "t1", grade="XL")
+
+
+def test_build_initial_state_rejects_empty_task_id():
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.build_initial_state("plan1", "  ")
+
+
+def test_build_initial_state_normalizes_string_files():
+    state = bridge.build_initial_state("plan1", "t1", files="a.py")  # type: ignore[arg-type]
+    assert state["files"] == ["a.py"]
+
+
+def test_validate_state_rejects_broken_states():
+    base = _state()
+    for broken in (
+        "kein dict",
+        {k: v for k, v in base.items() if k == "task_id"},
+        {**base, "grade": "XL"},
+        {**base, "status": "weird"},
+        {**base, "stages": ["nur", "zwei"]},
+        {**base, "stage": "nicht-da"},
+        {**base, "files": "a.py"},
+        {**base, "globs": "*.py"},
+        {**base, "gates": []},
+        {**base, "history": {}},
+        {**base, "base_head": 123},
+        {**base, "task_id": ""},
+        {**base, "plan_id": "../evil"},
+    ):
+        with pytest.raises(bridge.StageBridgeError):
+            bridge.validate_state(broken)
+
+
+# ─── Lesen / Schreiben ───────────────────────────────────────────────────────
+
+def test_read_stage_state_missing_is_none(_isolate_stage_data):
+    assert bridge.read_stage_state("plan1", "t1") is None
+
+
+def test_save_and_read_roundtrip(_isolate_stage_data):
+    state = _state()
+    path = bridge.save_stage_state(state)
+    assert path == _isolate_stage_data / "plan1" / "t1" / "state.json"
+    assert path.exists()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["task_id"] == "t1"
+    assert bridge.read_stage_state("plan1", "t1") == state
+    assert sorted(p.name for p in path.parent.iterdir()) == [".lock", "state.json"]
+
+
+def test_read_stage_state_corrupt_json_raises(_isolate_stage_data):
+    path = bridge.stage_state_path("plan1", "t1")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{ kaputt", encoding="utf-8")
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.read_stage_state("plan1", "t1")
+
+
+def test_read_stage_state_non_dict_raises(_isolate_stage_data):
+    path = bridge.stage_state_path("plan1", "t1")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("[1, 2, 3]", encoding="utf-8")
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.read_stage_state("plan1", "t1")
+
+
+def test_save_stage_state_invalid_raises(_isolate_stage_data):
+    state = _state()
+    del state["task_id"]
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.save_stage_state(state)
+
+
+def test_guard_blocks_production_plugin_data():
+    if not bridge.guard_enabled():
+        pytest.skip("Test-Guard nicht aktiv")
+    target = bridge._PROTECTED_PLUGIN_DATA / "agentiker-stage" / "plan1" / "t1" / "state.json"
+    with pytest.raises(RuntimeError, match="Write-Guard aktiv"):
+        bridge._assert_writable(target)
+
+
+def test_ensure_stage_state_guard_before_mkdir(tmp_path, monkeypatch):
+    if not bridge.guard_enabled():
+        pytest.skip("Test-Guard nicht aktiv")
+    monkeypatch.delenv("STAGE_GATE_DATA_DIR", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(bridge._PROTECTED_PLUGIN_DATA.parent))
+    with pytest.raises(RuntimeError, match="Write-Guard aktiv"):
+        bridge.ensure_stage_state("plan1", _task())
+
+
+# ─── ensure_stage_state ──────────────────────────────────────────────────────
+
+def test_ensure_stage_state_creates_for_code_task(_isolate_stage_data):
+    state = bridge.ensure_stage_state("plan1", _task(), repo="/home/jo/dev/plugins/plan_follow")
+    assert state is not None
+    assert state["grade"] == "M"
+    assert state["plan_id"] == "plan1"
+    assert state["task_id"] == "t1"
+    assert state["goal"] == "Fix bridge"
+    assert state["files"] == ["/home/jo/dev/plugins/plan_follow/plan_core.py"]
+    assert state["verify"] == "pytest -q"
+    assert state["repo"] == "/home/jo/dev/plugins/plan_follow"
+    assert bridge.read_stage_state("plan1", "t1") == state
+
+
+def test_ensure_stage_state_is_idempotent(_isolate_stage_data):
+    first = bridge.ensure_stage_state("plan1", _task())
+    path = bridge.stage_state_path("plan1", "t1")
+    before = path.read_text(encoding="utf-8")
+    second = bridge.ensure_stage_state("plan1", _task(verify="anderer befehl", files=["x.py"]))
+    assert second == first
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_ensure_stage_state_keeps_existing_status(_isolate_stage_data):
+    state = _state(status="done", stage="review")
+    bridge.save_stage_state(state)
+    again = bridge.ensure_stage_state("plan1", _task())
+    assert again["status"] == "done"
+
+
+def test_ensure_stage_state_uses_git_head(monkeypatch):
+    monkeypatch.setattr(bridge, "_git_head", lambda repo: "deadbeef" if repo == "/repo" else None)
+    state = bridge.ensure_stage_state("plan1", _task(), repo="/repo")
+    assert state is not None
+    assert state["base_head"] == "deadbeef"
+    assert state["repo"] == "/repo"
+
+
+def test_ensure_stage_state_base_head_none_without_repo():
+    state = bridge.ensure_stage_state("plan1", _task())
+    assert state is not None
+    assert state["repo"] == ""
+    assert state["base_head"] is None
+
+
+def test_ensure_stage_state_unknown_kind_without_verify_is_none():
+    task = {"id": "t1", "name": "irgendwas", "kind": None}
+    assert bridge.ensure_stage_state("plan1", task) is None
+
+
+def test_ensure_stage_state_requires_task_id():
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.ensure_stage_state("plan1", {"kind": "fix"})
+
+
+def test_ensure_stage_state_uses_task_id_alias():
+    state = bridge.ensure_stage_state("plan1", {"task_id": "alias1", "kind": "fix"})
+    assert state is not None
+    assert state["task_id"] == "alias1"
+
+
+def test_ensure_stage_state_rejects_bad_plan_id():
+    with pytest.raises(bridge.StageBridgeError):
+        bridge.ensure_stage_state("../evil", _task())
+
+
+def test_git_head_none_for_non_repo(tmp_path):
+    assert bridge._git_head("") is None
+    assert bridge._git_head(str(tmp_path)) is None
+    assert bridge._git_head(str(tmp_path / "fehlt")) is None
+
+
+# ─── Summary / Banner / Blockade ─────────────────────────────────────────────
+
+def test_stage_summary_initial_m_state():
+    state = _state()
+    summary = bridge.stage_summary(state)
+    assert summary == {
+        "task_id": "t1", "plan_id": "plan1", "grade": "M", "stage": "understand",
+        "index": 1, "total": 4, "status": "active", "stale": False, "gate": "offen", "done": False,
+    }
+    assert bridge.next_step(state) == "gate"
+
+
+def test_stage_summary_gate_pass_and_stale():
+    state = _state(stage="implement", gates={"implement": {"status": "pass"}})
+    summary = bridge.stage_summary(state)
+    assert summary["index"] == 2
+    assert summary["gate"] == "pass"
+    assert bridge.next_step(state) == "advance"
+
+    state["stale"] = True
+    assert bridge.stage_summary(state)["stale"] is True
+    assert bridge.next_step(state) == "gate"
+
+
+def test_stage_summary_done_and_aborted():
+    done = _state(status="done", stage="review")
+    assert bridge.stage_summary(done)["done"] is True
+    assert bridge.next_step(done) == "done"
+    aborted = _state(status="aborted")
+    assert bridge.stage_summary(aborted)["done"] is False
+    assert bridge.next_step(aborted) == "aborted"
+
+
+def test_stage_summary_unknown_stage_and_null_gate():
+    state = _state(stage="nirgendwo", gates={"implement": None})
+    summary = bridge.stage_summary(state)
+    assert summary["index"] == 0
+    assert summary["gate"] == "offen"
+
+
+def test_stage_banner_line_format():
+    state = _state(stage="implement", gates={"implement": {"status": "pass"}})
+    line = bridge.stage_banner_line(state)
+    assert line == (
+        "[STAGE 2/4 implement] gate: pass | task: t1 | naechster: stage op=advance task_id=t1"
+    )
+
+
+def test_stage_banner_line_marks_stale():
+    state = _state(stage="implement", gates={"implement": {"status": "pass"}}, stale=True)
+    line = bridge.stage_banner_line(state)
+    assert "gate: pass STALE" in line
+    assert "op=gate" in line
+
+
+def test_stage_block_reason_allows_missing_done_aborted():
+    assert bridge.stage_block_reason(None) is None
+    assert bridge.stage_block_reason(_state(status="done", stage="review")) is None
+    assert bridge.stage_block_reason(_state(status="aborted")) is None
+    assert bridge.is_stage_blocking(None) is False
+    assert bridge.is_stage_blocking(_state(status="done", stage="review")) is False
+
+
+def test_stage_block_reason_active_initial():
+    state = _state()
+    reason = bridge.stage_block_reason(state)
+    assert reason is not None
+    assert "Stage-Gate offen" in reason
+    assert "Stufe 1/4 'understand'" in reason
+    assert "Gate: offen" in reason
+    assert "stage(op=gate, task_id=t1, plan_id=plan1)" in reason
+    assert bridge.is_stage_blocking(state) is True
+
+
+def test_stage_block_reason_stale_forces_gate():
+    state = _state(stage="implement", gates={"implement": {"status": "pass"}}, stale=True)
+    reason = bridge.stage_block_reason(state)
+    assert reason is not None
+    assert "stale" in reason
+    assert "stage(op=gate, task_id=t1" in reason
+
+
+def test_stage_block_reason_final_stage_green_points_to_advance():
+    state = bridge.build_initial_state("plan1", "t1", grade="S")
+    state["stage"] = "verify"
+    state["gates"] = {"verify": {"status": "pass"}}
+    reason = bridge.stage_block_reason(state)
+    assert reason is not None
+    assert "Stufe 2/2 'verify'" in reason
+    assert "stage(op=advance, task_id=t1, plan_id=plan1)" in reason
+
+
+def test_stage_block_reason_manual_task_has_no_plan_id():
+    state = bridge.build_initial_state(None, "t1", grade="S")
+    reason = bridge.stage_block_reason(state)
+    assert reason is not None
+    assert "plan_id=" not in reason
+    assert "stage(op=gate, task_id=t1)" in reason
