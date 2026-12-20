@@ -84,9 +84,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.5.67-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2398%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2398%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.5.67
+**Version:** 0.6.0
 
 **Tests:** 2398 tests
 
@@ -193,6 +193,15 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.0] — 2026-12-20
+
+### Stage-Gate ist Teil von plan_follow (Phase 2)
+
+Der frueher eigenstaendige agentiker-stage steckt jetzt als Paket `plan_stage/` in
+plan_follow. Ein Plugin, ein Tool-Set (40 Tools), ein State-Owner — die Bruecke aus 0.5.67
+bleibt als Kompatibilitaetsschicht (`plan_stage_bridge.py`) erhalten.
+
+
 ## [0.5.67] — 2026-12-20
 
 ### Stage-Bruecke (Phase 1): plan_follow erzeugt und erzwingt den agentiker-stage-State
@@ -214,24 +223,6 @@ Der Gateway-Prozess (systemd) hat eine minimale PATH — `~/.cargo/bin` fehlt do
   Duplikate. `auto_verify_task` übergibt die Umgebung an `Popen`.
 - Tests: `tests/test_p0_verify_path.py` (3 Tests: Ergänzung, kein Duplikat, Integration mit Tool
   im User-Bin). Repro vorher exit 127, nachher exit 0; Suite: 2100 passed, 7 skipped.
-
-## [0.5.65] — 2026-12-13
-
-### Verify-Timeout konfigurierbar (Befund R16-D1, aus Welle 4)
-
-Der feste 120-s-Timeout für Verify-Kommandos war zu knapp: die volle
-plan_follow-Suite braucht 60–85 s, unter paralleler Last lief ein Verify
-sporadisch in den Timeout und meldete `exit_code: None` statt eines echten
-Ergebnisses (ein `plan_complete` schlug fehl, obwohl die Suite grün war).
-
-- Default ist jetzt **300 s**, überschreibbar per `PLAN_FOLLOW_VERIFY_TIMEOUT`
-  (Sekunden). Ungültige oder nicht-positive Werte fallen mit einer Warning auf
-  300 s zurück.
-- Ein explizites `timeout=` eines Aufrufers gewinnt weiterhin.
-- Bewusst keine neue Schema-Property: das eager-Schema liegt bei 6.698 von
-  7.000 Zeichen, eine Env-Variable kostet keine Tokens pro Turn.
-
-Tests: `tests/test_r16_welle5.py` (4 Tests). Suite: 2097 passed, 7 skipped.
 
 <!-- END README_AUTO -->
 

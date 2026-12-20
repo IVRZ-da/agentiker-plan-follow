@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0] — 2026-12-20
+
+### Stage-Gate ist Teil von plan_follow (Phase 2)
+
+Der frueher eigenstaendige agentiker-stage steckt jetzt als Paket `plan_stage/` in
+plan_follow. Ein Plugin, ein Tool-Set (40 Tools), ein State-Owner — die Bruecke aus 0.5.67
+bleibt als Kompatibilitaetsschicht (`plan_stage_bridge.py`) erhalten.
+
+- `plan_stage/` uebernommen: state/gates/hooks/brief/paths/tool (14 Ops, unveraendert) mit
+  eigenen Tests unter `tests/plan_stage/`.
+- Registrierung: Tool `stage` (toolset plan_follow) + Hooks `pre_verify` und `subagent_stop`;
+  Stage-Banner/Nudge/Stale-Markierung/REVIEW.md-Nonce laufen ueber plan_hooks-Wrapper
+  (ein Handler je Event). Manifest: 40 Tools, 6 Hooks.
+- Session-Bindung: plan_create/plan_update binden den Stage-State an die plan_follow-Session
+  (sessions.json + state.session_id); load_active nutzt die Bindung vor dem active.json-Pointer.
+- Verify-Dedupe: plan_complete(auto_verify=true) nutzt bei Tasks mit Stage-State das Gate —
+  ein verify-Lauf pro Befehl (frischer verify-Gate-Eintrag wird wiederverwendet, ein State
+  auf Stufe verify wird direkt durch das Gate gefahren).
+- Review-Dedupe: das Stage-Review-Gate akzeptiert plan_follow `review_result=pass`
+  (Scope-geprueft); der REVIEW.md-/Nonce-Pfad gilt nur noch ohne gespeichertes review_result.
+- Hook-Fix: der pre-commit-Hook reicht GIT_*-Variablen (GIT_INDEX_FILE) nicht mehr an pytest
+  weiter und liest FAILED/ERROR aus stdout+stderr (vorher „0 Test(s) fehlgeschlagen" trotz
+  echter Fehlschlaege).
+- Tests: volle Suite gruen (2380+ passed, 7 skipped); Schema-Audit 40 Tools, 46.261 Zeichen.
+
 ## [0.5.67] — 2026-12-20
 
 ### Stage-Bruecke (Phase 1): plan_follow erzeugt und erzwingt den agentiker-stage-State
