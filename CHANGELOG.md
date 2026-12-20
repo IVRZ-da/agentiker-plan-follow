@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.5.67] — 2026-12-20
+
+### Stage-Bruecke (Phase 1): plan_follow erzeugt und erzwingt den agentiker-stage-State
+
+Entscheidung (2026-12-20): Stage-Gate soll bei jeder Code-Arbeit laufen, ohne dass der Agent
+den Start vergisst. Der Trigger sitzt jetzt in plan_create/plan_complete. Vertrag:
+`docs/STAGE_BRIDGE.md`; Modul: `plan_stage_bridge.py`.
+
+- Auto-Init: `plan_create` legt fuer Code-Tasks den Stage-State im Format des
+  agentiker-stage-Plugins an (`plugin-data/agentiker-stage/<plan_id>/<task>/state.json`,
+  Version 1, atomar unter `.lock`); `plan_update` holt das nach, wenn ein Task erst durch
+  `verify` zur Code-Arbeit wird. Opt-out: `kind` in docs/documentation/research/analysis/spec/ops
+  oder `stage: false` am Task (wird persistiert; fehlt das Feld, ist Stage an).
+- Grade: 1:1-Port des Mappings aus stage (kind/review_profile -> S/M/L).
+- `plan_complete` verweigert den Abschluss, solange ein aktiver Stage-State fuer (plan_id, task_id)
+  existiert oder die State-Datei nicht lesbar ist; die Meldung nennt den naechsten stage-Op.
+- `[PLAN]`-Banner zeigt eine Stage-Zeile (`Stage: [STAGE i/n stufe] gate: ... | naechster: op=...`)
+  im Task-Header; ein kaputter State wird sichtbar gemeldet, nicht still versteckt.
+- Bridge-Fehler bei plan_create/plan_update blockieren den Plan nie: sie stehen als
+  `stage_bridge_warnings` in der Antwort.
+- Tests: tests/test_plan_stage_bridge.py (95), test_plan_stage_autoinit.py (11),
+  test_plan_stage_block.py (7), test_plan_stage_banner.py (9); bestehende Gate-/Verify-Tests
+  nutzen jetzt `stage: false` (Opt-out). Suite: 2222 passed, 7 skipped.
+
 ## [0.5.66] — 2026-12-19
 
 ### auto_verify_task: PATH um User-Bin-Verzeichnisse ergänzt (P0-Stage-Gate-Pilot, m1-verify-path)
