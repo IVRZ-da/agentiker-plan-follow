@@ -445,6 +445,27 @@ def _build_banner(lines: list, session_id: str = "") -> Optional[str]:
 # ─── Banner-Builder ──────────────────────────────────────────────────────────
 
 
+def _stage_line_for_current(current: dict) -> str | None:
+    """Stage-Bruecke (p1d, docs/STAGE_BRIDGE.md): Banner-Zeile zum Stage-State.
+
+    None, wenn kein State existiert (Nicht-Code-Task, Opt-out, alter Plan).
+    Wirft StageBridgeError bei kaputter State-Datei — der Aufrufer macht das
+    sichtbar, statt die Zeile still zu verstecken.
+    """
+    from . import plan_stage_bridge as stage_bridge
+
+    plan_id = str(current.get("plan_id") or "")
+    if not plan_id:
+        try:
+            plan_id = str((plan_core._get_active_plan(recover=False) or {}).get("plan_id") or "")
+        except Exception:  # Anzeige-Fallback; leerer plan_id -> manual-Scope
+            plan_id = ""
+    state = stage_bridge.read_stage_state(plan_id or None, str(current.get("task_id") or ""))
+    if state is None:
+        return None
+    return stage_bridge.stage_banner_line(state)
+
+
 def _build_task_header(current: dict) -> list[str]:
     """Build task info header lines.
 
@@ -461,8 +482,15 @@ def _build_task_header(current: dict) -> list[str]:
         f"║  CURRENT TASK: {current.get('task_id', '?')} — {str(current.get('name') or '?')[:50]}",
         f"║  Files: {shown}" + (" ..." if len(files) > 3 else ""),
         f"║  Progress: {progress}",
-        "║                                       ║",
     ]
+    stage_line: Optional[str] = None
+    try:
+        stage_line = _stage_line_for_current(current)
+    except Exception as exc:  # kaputter State sichtbar machen, Banner nicht kippen
+        stage_line = f"⚠️ Stage-Banner fehlgeschlagen: {type(exc).__name__}"
+    if stage_line:
+        lines.append(f"║  Stage: {stage_line}")
+    lines.append("║                                       ║")
     return lines
 
 
