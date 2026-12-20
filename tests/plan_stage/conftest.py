@@ -16,6 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 def _isolate(tmp_path, monkeypatch):
     monkeypatch.setenv("STAGE_GATE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("STAGE_GATE_PLANS_DIR", str(tmp_path / "plans"))
+    # Aus einem git-Hook geerbte GIT_*-Variablen (GIT_INDEX_FILE=.git/index, ...)
+    # wuerden git-Subprozesse in tmp-Repos auf das falsche Repo zeigen lassen.
+    for var in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_WORK_TREE"):
+        monkeypatch.delenv(var, raising=False)
     yield
 
 
