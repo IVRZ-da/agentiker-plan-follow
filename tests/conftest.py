@@ -233,14 +233,18 @@ def reset_shared_state():
     plans_dir.mkdir(parents=True, exist_ok=True)
     (plans_dir / "plans_index.json").write_text("{}")
 
-    # Stage-Bruecke: States aus vorherigen Tests entfernen — nur innerhalb
-    # des Test-Roots, nie in echten plugin-data.
-    stage_root = _TEST_ROOT.resolve()
+    # Stage-Bruecke: States aus vorherigen Tests entfernen. Der Pfad kommt aus
+    # der Env (nicht aus _TEST_ROOT): pytest laedt conftest.py in zwei
+    # Modulinstanzen, die je ein eigenes mkdtemp-Root ziehen — die Env zeigt
+    # auf das letzte, die globale Variable dieser Instanz auf das erste.
+    # Gelöscht wird nur ein .../plan_follow_tests_*/stage-data-Pfad.
     try:
         stage_dir = Path(os.environ.get("STAGE_GATE_DATA_DIR") or str(_TEST_STAGE_DATA)).resolve()
     except OSError:
         stage_dir = _TEST_STAGE_DATA
-    if stage_dir == stage_root or stage_root in stage_dir.parents:
+    if stage_dir.name == "stage-data" and any(
+        part.startswith("plan_follow_tests_") for part in stage_dir.parts[:-1]
+    ):
         shutil.rmtree(stage_dir, ignore_errors=True)
         stage_dir.mkdir(parents=True, exist_ok=True)
 

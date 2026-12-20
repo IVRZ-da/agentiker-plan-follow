@@ -1069,6 +1069,17 @@ def _stage_bridge_init(plan_id, tasks, repo: str = "") -> list[str]:
     return warnings
 
 
+def _stage_block_for(plan_id, task_id) -> str | None:
+    """Blockade-Text der Stage-Bruecke (p1c) oder None, wenn der Abschluss frei ist."""
+    from .. import plan_stage_bridge as stage_bridge
+
+    try:
+        state = stage_bridge.read_stage_state(plan_id, task_id)
+    except stage_bridge.StageBridgeError as exc:
+        return f"Stage-State nicht lesbar — Abschluss blockiert bis das geklaert ist: {exc}"
+    return stage_bridge.stage_block_reason(state)
+
+
 def plan_create_tool(args: dict, **kwargs) -> str:
     """Create a new structured plan with enforceable tasks."""
     goal = args.get("goal", "")
@@ -1335,6 +1346,14 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
 
     if current["task_id"] != task_id:
         return fmt_err(f"Task '{task_id}' is not the current task. Aktuell: {current['task_id']}")
+
+    # STAGE GATE (Phase 1, docs/STAGE_BRIDGE.md): ein aktiver Stage-State
+    # blockiert den Abschluss bis zum gruenen Gate auf der letzten Stufe.
+    active_plan_for_stage = plan_core._get_active_plan()
+    active_plan_id = str((active_plan_for_stage or {}).get("plan_id") or "") or None
+    stage_block = _stage_block_for(active_plan_id, task_id)
+    if stage_block:
+        return fmt_err(stage_block, title="⛔ Stage-Gate offen")
 
     # REVIEW GATE
     if not skip_review and not plan_core.is_review_passed(current):

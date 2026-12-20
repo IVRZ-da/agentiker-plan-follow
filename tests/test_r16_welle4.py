@@ -101,7 +101,7 @@ def test_kein_besitz_ohne_session_kontext(monkeypatch):
 # ── B10: auto_retry typisiert ───────────────────────────────────────────────
 
 def test_auto_retry_string_ist_ganzzahl():
-    _create("retry probe", [{**TASK, "verify": "test -d /"}])
+    _create("retry probe", [{**TASK, "verify": "test -d /", "stage": False}])
     out = json.loads(task_mod.plan_complete_tool(
         {"task_id": "a", "skip_review": True, "auto_verify": True, "auto_retry": "2"}
     ))
@@ -109,7 +109,7 @@ def test_auto_retry_string_ist_ganzzahl():
 
 
 def test_auto_retry_ungueltig_meldet_fehler():
-    _create("retry bad", [{**TASK, "verify": "test -d /"}])
+    _create("retry bad", [{**TASK, "verify": "test -d /", "stage": False}])
     out = json.loads(task_mod.plan_complete_tool(
         {"task_id": "a", "skip_review": True, "auto_verify": True, "auto_retry": "viele"}
     ))

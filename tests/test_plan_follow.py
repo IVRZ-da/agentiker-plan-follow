@@ -1492,7 +1492,9 @@ class TestReviewGate:
 
     def test_complete_allows_without_profile(self, sample_tasks):
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks})
+        # Opt-out: hier geht es um das Review-Gate, nicht um die Stage-Kette.
+        tasks = [{**t, "stage": False} for t in sample_tasks]
+        plan_create_tool({"goal": "Test", "tasks": tasks})
         result = _parse_result(plan_complete_tool({"task_id": "p1"}))
         assert result["status"] == "completed"
 
@@ -1535,7 +1537,9 @@ class TestReviewGate:
     def test_complete_normal_flow_still_works(self, sample_tasks):
         """Alle bestehenden Verhalten müssen weitergehen."""
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks})
+        # Opt-out: Test prueft den Abschluss-Ablauf ohne Stage-Kette (p1c).
+        tasks = [{**t, "stage": False} for t in sample_tasks]
+        plan_create_tool({"goal": "Test", "tasks": tasks})
         r1 = _parse_result(plan_complete_tool({"task_id": "p1"}))
         assert r1["status"] == "completed"
         assert r1["next_task"] == "p2"
@@ -1604,11 +1608,11 @@ class TestAutoVerify:
 
     def test_complete_with_auto_verify_flag(self, sample_tasks):
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool
-        # Use a real command that passes the peer review (not echo)
+        # Stage-Bruecke (p1c): hier wird der auto_verify-Pfad geprueft, nicht die Stage-Kette.
         tasks = [
-            {"id": "p1", "name": "Validate", "files": ["lib/val.ts"],
+            {"id": "p1", "name": "Validate", "files": ["lib/val.ts"], "stage": False,
              "verify": "test -d /tmp && echo 'ok' || exit 1", "depends_on": []},
-            {"id": "p2", "name": "Form", "files": [], "verify": "",
+            {"id": "p2", "name": "Form", "files": [], "verify": "", "stage": False,
              "depends_on": ["p1"]},
         ]
         plan_create_tool({"goal": "Test", "tasks": tasks})
@@ -1621,14 +1625,15 @@ class TestAutoVerify:
 
     def test_complete_without_auto_verify(self, sample_tasks):
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks})
+        plan_create_tool({"goal": "Test", "tasks": [{**t, "stage": False} for t in sample_tasks]})
         result = _parse_result(plan_complete_tool({"task_id": "p1"}))
         assert result["status"] == "completed"
         assert result["auto_verify"]["status"] == "skipped"
 
     def test_complete_with_auto_commit_flag(self, sample_tasks):
         from plan_follow.plan_tools import plan_complete_tool, plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks, "repo": "/tmp"})
+        plan_create_tool({"goal": "Test", "tasks": [{**t, "stage": False} for t in sample_tasks],
+                          "repo": "/tmp"})
         result = _parse_result(plan_complete_tool({
             "task_id": "p1", "auto_commit": True,
         }))
