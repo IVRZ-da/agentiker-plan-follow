@@ -180,7 +180,19 @@ def _register_tools(ctx: PluginContext) -> None:
             handler=handler,
             description=TOOL_DESCRIPTIONS.get(name, ""),
         )
-    logger.info("plan_follow: %d tools registered", len(PLAN_TOOLS))
+
+    # Stage-Gate-Tool (Phase 2: aus dem frueheren agentiker-stage-Plugin uebernommen).
+    # Schema/Handler bringen ihr eigenes OpenAI-Format mit (STAGE_SCHEMA).
+    from .plan_stage.tool import STAGE_SCHEMA, stage_tool
+
+    ctx.register_tool(
+        name="stage",
+        toolset="plan_follow",
+        schema=STAGE_SCHEMA,
+        handler=stage_tool,
+        description="Stage-Gate fuer Code-Aufgaben: Stufen-State, Gates, Briefing, Evidence",
+    )
+    logger.info("plan_follow: %d tools registered", len(PLAN_TOOLS) + 1)
 
 
 def _valid_hook_names() -> set:
@@ -242,6 +254,7 @@ def _register_hooks(ctx: PluginContext) -> None:
         on_session_end,
         on_session_finalize,
     )
+    from .plan_stage import hooks as stage_hooks
 
     hook_pairs = [
         ("pre_llm_call", on_pre_llm_call),
@@ -250,6 +263,12 @@ def _register_hooks(ctx: PluginContext) -> None:
         ("on_session_end", on_session_end),
         # Echte Session-Grenze -> Plan sichern, Locks frei, Session abmelden.
         ("on_session_finalize", on_session_finalize),
+        # Stage-Gate-Hooks (Phase 2): eigenes Banner nur fuer manuelle States;
+        # fuer plan-gebundene States ist die Stage-Zeile im [PLAN]-Header (p1d/p1e).
+        ("pre_llm_call", stage_hooks.on_pre_llm_call),
+        ("pre_verify", stage_hooks.on_pre_verify),
+        ("post_tool_call", stage_hooks.on_post_tool_call),
+        ("subagent_stop", stage_hooks.on_subagent_stop),
     ]
     valid = _valid_hook_names()
     HOOK_REGISTRATION_ERRORS.clear()
@@ -273,7 +292,7 @@ def _register_hooks(ctx: PluginContext) -> None:
         )
     else:
         logger.info(
-            "plan_follow: %d hooks registriert (pre_llm_call, post_tool_call, on_session_end, on_session_finalize)",
+            "plan_follow: %d hooks registriert (pre_llm_call, post_tool_call, on_session_end, on_session_finalize, pre_verify, subagent_stop)",
             registered,
         )
 

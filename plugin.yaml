@@ -54,8 +54,11 @@ provides_tools:
   - plan_update
   - plan_validate
   - plan_verify
+  - stage
 provides_hooks:
   - on_session_end
   - on_session_finalize
   - post_tool_call
   - pre_llm_call
+  - pre_verify
+  - subagent_stop

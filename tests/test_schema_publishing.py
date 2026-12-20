@@ -47,7 +47,8 @@ def _registered():
 
 
 def test_all_tools_are_registered():
-    assert len(_registered()) == len(plan_follow.PLAN_TOOLS)
+    # 39 plan_*-Tools + das Stage-Gate-Tool 'stage' aus plan_stage/ (p2b)
+    assert len(_registered()) == len(plan_follow.PLAN_TOOLS) + 1
 
 
 def test_every_tool_publishes_parameters():
@@ -60,15 +61,22 @@ def test_every_tool_publishes_parameters():
 
 def test_no_property_is_lost_at_registration():
     """Was im Schema definiert ist, muss beim Tool ankommen."""
+    from plan_follow.plan_stage.tool import STAGE_SCHEMA
+
     for name, entry in _registered().items():
-        declared = set(PER_TOOL_SCHEMAS.get(name, {}).get("properties", {}))
+        if name == "stage":
+            declared = set(STAGE_SCHEMA["parameters"].get("properties", {}))
+        else:
+            declared = set(PER_TOOL_SCHEMAS.get(name, {}).get("properties", {}))
         published = set(entry["schema"]["parameters"].get("properties", {}))
         assert declared == published, f"{name}: verlorene Properties {declared - published}"
 
 
 def test_required_stays_required():
+    from plan_follow.plan_stage.tool import STAGE_SCHEMA
+
     for name, entry in _registered().items():
-        declared = PER_TOOL_SCHEMAS.get(name, {})
+        declared = STAGE_SCHEMA["parameters"] if name == "stage" else PER_TOOL_SCHEMAS.get(name, {})
         if "required" in declared:
             assert entry["schema"]["parameters"].get("required") == declared["required"]
 
@@ -76,7 +84,7 @@ def test_required_stays_required():
 def test_no_tool_without_description():
     for name, entry in _registered().items():
         assert entry["description"] and entry["description"].strip(), f"{name}: leere Beschreibung"
-        assert name in TOOL_DESCRIPTIONS, f"{name}: fehlt in TOOL_DESCRIPTIONS"
+        assert name in TOOL_DESCRIPTIONS or name == "stage", f"{name}: fehlt in TOOL_DESCRIPTIONS"
 
 
 def test_eager_budget_is_kept():
