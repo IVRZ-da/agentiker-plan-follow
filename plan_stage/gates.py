@@ -361,7 +361,53 @@ def _verify_gate(state: dict) -> tuple[str, str, dict]:
     return "fail", f"verify exit {rc}", evidence
 
 
+def _plan_review_gate(state: dict) -> tuple[str, str, dict] | None:
+    """Review-Gate ueber das plan_follow-review_result (p2d, Review-Dedupe).
+
+    Liefert (status, reason, evidence), wenn der Task zu einem Plan gehoert und
+    dort ein ``review_result`` gespeichert ist (plan_review_save_result).
+    None = kein plan_follow-Review vorhanden — dann bleibt der bisherige
+    REVIEW.md-/Nonce-Pfad zustaendig (z. B. manuelle Stage-States).
+    """
+    plan_id = str(state.get("plan_id") or "").strip()
+    if not plan_id:
+        return None
+    try:
+        from .. import plan_core
+
+        plan = plan_core._load_plan(plan_id)
+        task = (plan or {}).get("tasks", {}).get(str(state.get("task_id") or ""))
+    except Exception:  # noqa: BLE001 — Lesefehler = kein plan_follow-Review
+        return None
+    if not isinstance(task, dict):
+        return None
+    result = task.get("review_result")
+    if not isinstance(result, dict) or not result:
+        return None
+    from ..tools.review import _scope_fingerprint
+
+    status = str(result.get("status") or "").lower()
+    stored_scope = result.get("scope")
+    scope_ok = (not stored_scope) or stored_scope == _scope_fingerprint(task)
+    evidence = {
+        "source": "plan_follow",
+        "status": status,
+        "scope": stored_scope,
+        "timestamp": result.get("timestamp"),
+    }
+    if status == "passed" and scope_ok:
+        return "pass", "plan_follow review_result=pass", evidence
+    if status == "passed":
+        return "fail", "plan_follow review_result veraltet (Scope geaendert)", evidence
+    return "fail", f"plan_follow review_result={status or 'unknown'}", evidence
+
+
 def _review_gate(state: dict) -> tuple[str, str, dict]:
+    # p2d: plan_follow-review_result hat Vorrang; der Nonce-/REVIEW.md-Pfad
+    # gilt nur fuer Tasks ohne gespeichertes plan_follow-Review.
+    plan_gate = _plan_review_gate(state)
+    if plan_gate is not None:
+        return plan_gate
     path = task_dir(state) / "REVIEW.md"
     if not path.exists():
         return "fail", "REVIEW.md fehlt (Clean-Context-Review, Verdict pass)", {}
