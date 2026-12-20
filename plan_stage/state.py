@@ -354,6 +354,26 @@ def bind_session(keys: tuple[str | None, ...] | list[str | None], plan_id: str |
         return
 
 
+def bind_plan_session(plan_id: str | None, task_id: str, session_id: str | None = None) -> str:
+    """Bindet die plan_follow-Session an den Stage-Task (p2e).
+
+    Ohne explizite session_id wird die laufende plan_follow-Session aufgeloest
+    (ContextVar des Gateways, tools/base.get_session_id). Rueckgabe: gebundener
+    Schluessel, '' wenn keiner ermittelbar war. Nie werfen.
+    """
+    sid = str(session_id or "").strip()
+    if not sid:
+        try:
+            from ..tools.base import get_session_id
+
+            sid = str(get_session_id() or "").strip()
+        except Exception:  # noqa: BLE001 — Bindung ist best-effort
+            sid = ""
+    if sid:
+        bind_session([sid], plan_id, task_id)
+    return sid
+
+
 def _bound_active(key: str) -> tuple[bool, dict | None]:
     """(gebunden?, State). Gebunden aber nicht aktiv -> (True, None), kein Pointer-Fallback."""
     try:

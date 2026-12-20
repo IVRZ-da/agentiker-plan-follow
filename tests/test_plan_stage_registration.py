@@ -58,24 +58,46 @@ def test_register_hooks_registriert_stage_hooks_zusaetzlich():
     for name in ("pre_llm_call", "post_tool_call", "on_session_end", "on_session_finalize",
                  "pre_verify", "subagent_stop"):
         assert ctx.hooks[name], name
-    assert len(ctx.hooks["pre_llm_call"]) == 2
-    assert len(ctx.hooks["post_tool_call"]) == 2
+    # p2e: ein Handler je Event — die Stage-Hooks laufen ueber plan_hooks-Wrapper
+    assert len(ctx.hooks["pre_llm_call"]) == 1
+    assert len(ctx.hooks["post_tool_call"]) == 1
     assert len(ctx.hooks["pre_verify"]) == 1
     assert len(ctx.hooks["subagent_stop"]) == 1
-    assert sum(len(v) for v in ctx.hooks.values()) == 8
+    assert sum(len(v) for v in ctx.hooks.values()) == 6
 
 
-def test_hooks_sind_die_plan_stage_callbacks():
+def test_hooks_delegieren_an_plan_stage(monkeypatch):
+    from plan_follow import plan_hooks
+    from plan_follow.plan_stage import hooks as stage_hooks
+
+    seen: list = []
+    monkeypatch.setattr(stage_hooks, "on_pre_llm_call", lambda **kw: "STAGE-Banner")
+    monkeypatch.setattr(stage_hooks, "on_pre_verify", lambda **kw: {"decision": "block", "kw": kw})
+    monkeypatch.setattr(stage_hooks, "on_subagent_stop", lambda **kw: {"ok": True, "kw": kw})
+    monkeypatch.setattr(stage_hooks, "on_post_tool_call", lambda **kw: seen.append(kw.get("tool_name")))
+    monkeypatch.setattr(plan_hooks, "_on_pre_llm_call_impl", lambda **kw: None)
+    monkeypatch.setattr(plan_hooks, "_on_post_tool_call_impl", lambda **kw: None)
+
+    assert plan_hooks.on_pre_llm_call(session_id="s") == "STAGE-Banner"
+    assert plan_hooks.on_pre_verify(session_id="s") == {"decision": "block", "kw": {"session_id": "s"}}
+    assert plan_hooks.on_subagent_stop(session_id="s") == {"ok": True, "kw": {"session_id": "s"}}
+    plan_hooks.on_post_tool_call(tool_name="patch", session_id="s")
+    assert seen == ["patch"]
+
+    # Ein plan_follow-Banner hat Vorrang; der Stage-Banner wird dann nicht gefragt.
+    monkeypatch.setattr(plan_hooks, "_on_pre_llm_call_impl", lambda **kw: "PLAN-Banner")
+    assert plan_hooks.on_pre_llm_call(session_id="s") == "PLAN-Banner"
+
+
+def test_register_hooks_registriert_plan_hooks_wrapper():
     from plan_follow import plan_hooks
     from plan_follow.__init__ import _register_hooks
-    from plan_follow.plan_stage import hooks as stage_hooks
 
     ctx = RegistryCtx()
     _register_hooks(ctx)
-    assert plan_hooks.on_pre_llm_call in ctx.hooks["pre_llm_call"]
-    assert stage_hooks.on_pre_llm_call in ctx.hooks["pre_llm_call"]
-    assert ctx.hooks["pre_verify"] == [stage_hooks.on_pre_verify]
-    assert ctx.hooks["subagent_stop"] == [stage_hooks.on_subagent_stop]
+    assert ctx.hooks["pre_verify"] == [plan_hooks.on_pre_verify]
+    assert ctx.hooks["subagent_stop"] == [plan_hooks.on_subagent_stop]
+    assert ctx.hooks["pre_llm_call"] == [plan_hooks.on_pre_llm_call]
 
 
 def test_manifest_stimmt_mit_registrierung_ueberein():

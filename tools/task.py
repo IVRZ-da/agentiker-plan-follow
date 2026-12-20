@@ -1062,10 +1062,25 @@ def _stage_bridge_init(plan_id, tasks, repo: str = "") -> list[str]:
         if not isinstance(task, dict):
             continue
         try:
-            stage_bridge.ensure_stage_state(plan_id, task, repo=repo)
+            state = stage_bridge.ensure_stage_state(plan_id, task, repo=repo)
         except Exception as exc:  # Bridge-Fehler blockieren Plan/Task nicht
             logger.warning("stage_bridge: Task %r: %s", task.get("id"), exc)
             warnings.append(f"stage: Task {task.get('id')!r}: {type(exc).__name__}: {exc}")
+            continue
+        if state is None:
+            continue
+        # p2e: Stage-State an die plan_follow-Session binden (sessions.json +
+        # state.session_id), damit Stage-Hooks/load_active den richtigen Task
+        # dieser Session sehen statt des globalen active.json-Pointers.
+        try:
+            from ..plan_stage.state import bind_plan_session
+
+            sid = bind_plan_session(plan_id, str(task.get("id") or ""), None)
+            if sid and state.get("session_id") != sid:
+                state["session_id"] = sid
+                stage_bridge.save_stage_state(state)
+        except Exception as exc:  # Bindung ist best-effort
+            logger.warning("stage_bridge: Session-Bindung %r: %s", task.get("id"), exc)
     return warnings
 
 

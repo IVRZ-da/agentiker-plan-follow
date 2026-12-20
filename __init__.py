@@ -251,10 +251,11 @@ def _register_hooks(ctx: PluginContext) -> None:
     from .plan_hooks import (
         on_post_tool_call,
         on_pre_llm_call,
+        on_pre_verify,
         on_session_end,
         on_session_finalize,
+        on_subagent_stop,
     )
-    from .plan_stage import hooks as stage_hooks
 
     hook_pairs = [
         ("pre_llm_call", on_pre_llm_call),
@@ -263,12 +264,11 @@ def _register_hooks(ctx: PluginContext) -> None:
         ("on_session_end", on_session_end),
         # Echte Session-Grenze -> Plan sichern, Locks frei, Session abmelden.
         ("on_session_finalize", on_session_finalize),
-        # Stage-Gate-Hooks (Phase 2): eigenes Banner nur fuer manuelle States;
-        # fuer plan-gebundene States ist die Stage-Zeile im [PLAN]-Header (p1d/p1e).
-        ("pre_llm_call", stage_hooks.on_pre_llm_call),
-        ("pre_verify", stage_hooks.on_pre_verify),
-        ("post_tool_call", stage_hooks.on_post_tool_call),
-        ("subagent_stop", stage_hooks.on_subagent_stop),
+        # p2e: Stage-Hooks laufen ueber plan_hooks-Wrapper (ein Handler je Event);
+        # plan_hooks delegiert an plan_stage.hooks (Banner nur ohne Plan, Nudge,
+        # Stale-Markierung, REVIEW.md-Nonce).
+        ("pre_verify", on_pre_verify),
+        ("subagent_stop", on_subagent_stop),
     ]
     valid = _valid_hook_names()
     HOOK_REGISTRATION_ERRORS.clear()

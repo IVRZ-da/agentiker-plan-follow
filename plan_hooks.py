@@ -1245,7 +1245,7 @@ def _nudge_line(session_id: str, platform: str = "") -> Optional[str]:
     return " ".join(lines) if lines else None
 
 
-def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
+def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
     """Pre-LLM-call hook: inject plan context into user message.
 
     Registered via PluginContext.register_hook("pre_llm_call", ...).
@@ -1355,7 +1355,7 @@ def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
 # ─── post_tool_call Hook (Observability) ───────────────────────────────────────
 
 
-def on_post_tool_call(**kwargs: Any) -> None:
+def _on_post_tool_call_impl(**kwargs: Any) -> None:
     """Observe tool calls for metrics and auto-drift-tracking.
 
     Registered via PluginContext.register_hook("post_tool_call", ...).
@@ -1630,3 +1630,41 @@ def on_session_finalize(**kwargs: Any) -> None:
 
     except Exception as e:
         logger.warning("on_session_finalize failed (non-blocking): %s", e)
+
+
+# ─── Stage-Gate-Hooks (p2e: in plan_hooks integriert) ──────────────────────────
+
+
+def _stage_hook(name: str, **kwargs: Any) -> Any:
+    """Delegiert an den uebernommenen plan_stage-Hook (nie werfen)."""
+    try:
+        from .plan_stage import hooks as stage_hooks
+
+        return getattr(stage_hooks, name)(**kwargs)
+    except Exception:
+        return None
+
+
+def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
+    """plan_follow-Banner zuerst; ohne Banner (kein aktiver Plan) der Stage-Banner."""
+    out = _on_pre_llm_call_impl(**kwargs)
+    if out:
+        return out
+    stage = _stage_hook("on_pre_llm_call", **kwargs)
+    return stage if isinstance(stage, str) and stage.strip() else out
+
+
+def on_post_tool_call(**kwargs: Any) -> None:
+    """plan_follow-Observer + Stage-Gate-Stale-Markierung (ein Hook-Handler)."""
+    _on_post_tool_call_impl(**kwargs)
+    _stage_hook("on_post_tool_call", **kwargs)
+
+
+def on_pre_verify(**kwargs: Any) -> Any:
+    """Stage-Gate-Nudge vor Verify-Laeufen (aus plan_stage/hooks)."""
+    return _stage_hook("on_pre_verify", **kwargs)
+
+
+def on_subagent_stop(**kwargs: Any) -> Any:
+    """REVIEW.md aus Subagent-Antwort einsammeln (Nonce-Pfad, aus plan_stage/hooks)."""
+    return _stage_hook("on_subagent_stop", **kwargs)
