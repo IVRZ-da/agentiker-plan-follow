@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.6.3] — 2026-12-21
+
+### Sync plan_update→State + `stage op=update` (monoton)
+
+- `plan_create`/`plan_update` persistieren `globs`; `plan_update` akzeptiert zusaetzlich `globs`,
+  `kind` und `stage` (bool; `false` wird persistiert, `true` entfernt das Flag).
+- `plan_stage/state.py:apply_update`: monotone Regeln („nur hoch") — `files`/`globs` Union (nie
+  entfernen), `verify`/`goal` nur setzen wenn leer, `grade` nur hochstufen S<M<L (`stages` neu,
+  `stage` bleibt), `opt_out` beendet pending/aktive States als `aborted`, done/aborted sind
+  eingefroren; jede Aenderung mit History-Eintrag.
+- `plan_stage_bridge.sync_stage_state`: uebernimmt Task-Aenderungen nach `plan_update` in den
+  vorhandenen Stage-State (`by=sync`; Opt-out aus `is_code_task` beendet die Blockade).
+- `stage op=update` (15. Op): dieselbe monotone Regel direkt auf den State
+  (`files/globs/verify/goal/grade/opt_out`, mindestens eines Pflicht), BRIEFING.md-Refresh,
+  Rueckgabe `changed/applied/ignored`.
+- Review-Scope (`tools/review.py:_scope_fingerprint`) enthaelt jetzt `globs` — Glob-Aenderungen
+  invalidieren ein gespeichertes `review_result` wie Datei-Aenderungen. `stage=true` bzw. `kind`
+  wieder Code hebt ein Sync-Opt-out (`opt-out (sync)`) wieder auf (`by=reactivate`); ein manuelles
+  `stage op=update opt_out=true` (`opt-out (update)`) bleibt endgueltig. Grade-Upgrade auf pending
+  setzt `stage` auf die neue erste Stufe. Fehlermeldung/Doku (Ops, Tippfehler) korrigiert.
+- Schema-Beschreibungen (plan_create/plan_update/stage) und Doku (docs/STAGE_BRIDGE.md,
+  references/plan_stage.md) nachgezogen; Tests: neue Datei tests/test_plan_stage_update.py.
+
 ## [0.6.2] — 2026-12-21
 
 ### Task-Lebenszyklus: pending/aktiv, base_head beim Task-Start, Session-Bindung

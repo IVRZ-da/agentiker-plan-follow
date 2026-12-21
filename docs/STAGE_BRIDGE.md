@@ -115,6 +115,25 @@ review, plan, report).
 - `stage status` zaehlt `pending` mit; ein Gate-/Advance-Lauf auf einem pending State ist ein
   Fehler ("Task ist pending — kein Gate mehr").
 
+## Sync plan_update -> State (ab 0.6.3)
+
+- `plan_create`/`plan_update` persistieren `globs`; `plan_update` akzeptiert zusaetzlich
+  `globs`, `kind`, `stage` (bool). `stage=true` entfernt das Flag und hebt ein *Sync*-Opt-out
+  (History `by=opt_out`, Reason `opt-out (sync)`) wieder auf (`active`/`pending`, History
+  `by=reactivate`); ein manuelles `stage op=update opt_out=true` (`opt-out (update)`) bleibt
+  endgueltig.
+- `review.py:_scope_fingerprint` enthaelt `globs`; eine `globs`-Aenderung invalidiert ein
+  gespeichertes `review_result` wie eine `files`-Aenderung.
+- `plan_stage_bridge.sync_stage_state(plan_id, task, repo="", sync_active=True)` uebernimmt
+  Task-Aenderungen monoton (`plan_stage.state.apply_update`, History `by=sync`):
+  `files`/`globs` Union; `verify`/`goal` nur wenn leer; `grade` nur hoch (S<M<L, `stages` neu);
+  Opt-out (`stage=false`/OFF_KIND) beendet pending/aktive States als `aborted` (History
+  `by=opt_out`); done/aborted eingefroren. `sync_active=False` laesst `active.json` unberuehrt.
+- `stage op=update` wendet dieselbe Regel direkt an (`files/globs/verify/goal/grade/opt_out`,
+  mindestens eines noetig; BRIEFING.md wird bei Aenderung neu geschrieben; Rueckgabe
+  `changed/applied/ignored`). `gate_fingerprint` bleibt unveraendert — erweiterte Deklaration
+  macht bestehende Gates via `refresh_stale` stale, bis sie neu laufen.
+
 Blockade-Regel: `state.status == "active"` blockiert immer (auch bei gruenem
 Gate), bis die letzte Stufe erreicht und das Gate gruen ist
 (`next_step == "advance"` -> `stage op=advance` setzt `done`). `status` in

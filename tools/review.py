@@ -29,6 +29,7 @@ def _scope_fingerprint(task: dict) -> str:
     payload = json.dumps(
         {
             "files": sorted(str(f) for f in (task.get("files") or [])),
+            "globs": sorted(str(g) for g in (task.get("globs") or [])),
             "verify": task.get("verify") or "",
             "review_profile": task.get("review_profile") or "none",
         },

@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.2-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2450%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.3-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2462%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.2
+**Version:** 0.6.3
 
-**Tests:** 2450 tests
+**Tests:** 2462 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.3] — 2026-12-21
+
+### Sync plan_update→State + `stage op=update` (monoton)
+
+
 ## [0.6.2] — 2026-12-21
 
 ### Task-Lebenszyklus: pending/aktiv, base_head beim Task-Start, Session-Bindung
@@ -217,15 +222,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.1] — 2026-12-21
 
 ### Auto-Init korrekt: Repo-Aufloesung, Pfad-Normalisierung, Opt-out, BRIEFING
-
-
-## [0.6.0] — 2026-12-20
-
-### Stage-Gate ist Teil von plan_follow (Phase 2)
-
-Der frueher eigenstaendige agentiker-stage steckt jetzt als Paket `plan_stage/` in
-plan_follow. Ein Plugin, ein Tool-Set (40 Tools), ein State-Owner — die Bruecke aus 0.5.67
-bleibt als Kompatibilitaetsschicht (`plan_stage_bridge.py`) erhalten.
 
 
 <!-- END README_AUTO -->

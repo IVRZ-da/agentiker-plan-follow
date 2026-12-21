@@ -21,10 +21,14 @@ from .gates import (
     run_gate,
     tree_fingerprint,
 )
+from .gates import (
+    normalize_files as _normalize_files,
+)
 from .paths import data_dir, plans_dir, state_path, task_dir
 from .state import (
     StageError,
     add_history,
+    apply_update,
     bind_session,
     bump_counter,
     create_state,
@@ -46,7 +50,7 @@ from .state import (
 
 OPS = (
     "start", "current", "next", "brief", "gate", "advance", "back", "review", "lesson",
-    "status", "abort", "handoff", "cleanup", "restart",
+    "update", "status", "abort", "handoff", "cleanup", "restart",
 )
 
 STAGE_SCHEMA = {
@@ -54,7 +58,9 @@ STAGE_SCHEMA = {
     "description": (
         "Stage-Gate fuer Code-Aufgaben: Stufen-State-Machine mit ausfuehrbaren Gates "
         "(verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/next/brief/gate/"
-        "advance/back/review/lesson/status/abort/handoff/cleanup/restart; status filtert per "
+        "advance/back/review/lesson/update/status/abort/handoff/cleanup/restart; "
+        "update erweitert den State monoton (files/globs Union, verify/goal nur wenn leer, "
+        "grade nur hoch, opt_out beendet); status filtert per "
         "status=pending|active|done|aborted und plan_id; worktree=true legt ein eigenes git worktree an."
     ),
     "parameters": {
@@ -74,6 +80,10 @@ STAGE_SCHEMA = {
             "worktree": {"type": "boolean"},
             "force_reason": {"type": "string"},
             "status": {"type": "string", "enum": ["pending", "active", "done", "aborted"]},
+            "opt_out": {
+                "type": "boolean",
+                "description": "op=update: Stage-Gate fuer den Task beenden (Status aborted)",
+            },
         },
         "required": ["op"],
     },
@@ -602,6 +612,59 @@ def _op_lesson(args: dict) -> dict:
     }
 
 
+def _update_list_arg(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    raise StageError(f"files/globs muss Liste oder String sein, ist {type(value).__name__}")
+
+
+def _op_update(args: dict) -> dict:
+    """Monotone State-Erweiterung: files/globs Union, verify/goal nur wenn leer, grade nur hoch."""
+    plan_id, task_id = _resolve_task(args)
+    state_before = load_state(plan_id, task_id)
+    repo = str(state_before.get("repo") or "")
+    files_arg = _update_list_arg(args.get("files")) if "files" in args else None
+    files = _normalize_files(files_arg, repo) if files_arg is not None else None
+    globs = _update_list_arg(args.get("globs")) if "globs" in args else None
+    verify = args.get("verify") if isinstance(args.get("verify"), str) else None
+    goal = args.get("goal") if isinstance(args.get("goal"), str) else None
+    grade = args.get("grade") if isinstance(args.get("grade"), str) else None
+    opt_out = args.get("opt_out") is True
+    if (
+        files is None and globs is None and verify is None
+        and goal is None and grade is None and not opt_out
+    ):
+        raise StageError("op=update: mindestens eines von files/globs/verify/goal/grade/opt_out angeben")
+    out: dict = {}
+
+    def mutate(state: dict) -> bool:
+        res = apply_update(
+            state, files=files, globs=globs, verify=verify, goal=goal,
+            grade=grade, opt_out=opt_out, by="update",
+        )
+        out.clear()
+        out.update(res)
+        return bool(res.get("changed"))
+
+    update_state(plan_id, task_id, mutate)
+    state = load_state(plan_id, task_id)
+    if out.get("changed"):
+        _write_brief(state)
+    return {
+        "ok": True, "op": "update", "task_id": task_id, "plan_id": state.get("plan_id"),
+        "changed": bool(out.get("changed")),
+        "applied": list(out.get("applied") or []),
+        "ignored": list(out.get("ignored") or []),
+        "grade": state["grade"], "stage": state["stage"], "status": state["status"],
+        "files": list(state.get("files") or []), "globs": list(state.get("globs") or []),
+        "verify": state.get("verify") or "", "goal": state.get("goal") or "",
+    }
+
+
 def _op_status(args: dict) -> dict:
     wanted = str(args.get("status") or "").strip()
     plan_filter = str(args.get("plan_id") or "").strip() or None
@@ -757,6 +820,7 @@ _HANDLERS: dict[str, Any] = {
     "back": _op_back,
     "review": _op_review,
     "lesson": _op_lesson,
+    "update": _op_update,
     "status": _op_status,
     "abort": _op_abort,
     "handoff": _op_handoff,

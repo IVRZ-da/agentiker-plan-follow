@@ -142,6 +142,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         # "." in "src/a.py" staged den ganzen Worktree (inkl. .env). Dieselbe
         # Normalisierung wie update_task (_as_str_list), plus subtasks.
         files_val = _as_str_list(t.get("files", []))
+        globs_val = _as_str_list(t.get("globs", []))
         verify_val = t.get("verify", "")
         if not isinstance(verify_val, str):
             verify_val = "" if verify_val is None else str(verify_val)
@@ -150,6 +151,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             "status": "pending",
             "name": t.get("name", ""),
             "files": files_val if files_val is not None else [],
+            "globs": globs_val if globs_val is not None else [],
             "verify": verify_val,
             "review_profile": t.get("review_profile") or _default_review_profile(),
             "review_result": None,
@@ -692,16 +694,20 @@ def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
     plan_complete und plan_verify mit KeyError 'status' sterben.
     """
     problems: list[str] = []
-    for key in ("files", "depends_on"):
+    for key in ("files", "depends_on", "globs"):
         if key in changes and not isinstance(changes[key], (str, list, tuple)):
             problems.append(
                 f"'{key}' muss Liste oder String sein, ist {type(changes[key]).__name__}"
             )
-    for key in ("verify", "name"):
+    for key in ("verify", "name", "kind"):
         if key in changes and not isinstance(changes[key], str):
             problems.append(
                 f"'{key}' muss String sein, ist {type(changes[key]).__name__}"
             )
+    if "stage" in changes and not isinstance(changes["stage"], bool):
+        problems.append(
+            f"'stage' muss Boolean sein, ist {type(changes['stage']).__name__}"
+        )
     if "review_profile" in changes:
         rp = changes["review_profile"]
         if not isinstance(rp, str):
@@ -803,18 +809,27 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
     # und staggte den ganzen Worktree — Bughunt R15-B8).
     scope_before = task.get("review_result", {}).get("scope") if isinstance(
         task.get("review_result"), dict) else None
-    for key in ("files", "depends_on"):
+    for key in ("files", "depends_on", "globs"):
         if key in changes:
             norm = _as_str_list(changes[key])
             if norm is not None:
                 task[key] = norm
                 updated = True
-    for key in ("verify", "name", "review_profile"):
+    for key in ("verify", "name", "review_profile", "kind"):
         if key in changes:
             val = changes[key]
             if isinstance(val, str):
                 task[key] = val
                 updated = True
+    # Stage-Opt-out per Flag: False wird persistiert, True entfernt das Flag
+    # (zurueck zur Default-Regel code/OFF_KINDS). True ist auch ohne Flag ein
+    # gueltiger No-op-Wunsch (kein "no changes applied").
+    if "stage" in changes and isinstance(changes["stage"], bool):
+        if changes["stage"]:
+            task.pop("stage", None)
+        else:
+            task["stage"] = False
+        updated = True
 
     # Aendert sich der gepruefte Umfang, ist ein vorhandenes Review-Ergebnis
     # wertlos: es deckt den neuen Stand nicht ab (Bughunt R15-B17). Ein neuer
@@ -1081,6 +1096,7 @@ def _stage_bridge_init(plan_id, tasks, repo: str = "", bind: bool = True) -> lis
             continue
         try:
             stage_bridge.ensure_stage_state(plan_id, task, repo=repo)
+            stage_bridge.sync_stage_state(plan_id, task, repo=repo, sync_active=bind)
         except Exception as exc:  # Bridge-Fehler blockieren Plan/Task nicht
             logger.warning("stage_bridge: Task %r: %s", task.get("id"), exc)
             warnings.append(f"stage: Task {task.get('id')!r}: {type(exc).__name__}: {exc}")
@@ -1676,7 +1692,8 @@ def plan_update_tool(args: dict, **kwargs) -> str:
         return fmt_err(
             f"Task '{task_id}' not found, no changes applied, "
             f"or 'changes' contains no supported keys. "
-            f"Supported keys: files, verify, depends_on, name, review_profile, parallel_groups"
+            f"Supported keys: files, globs, verify, depends_on, name, review_profile, "
+            f"kind, stage, status, parallel_groups"
         )
 
     # Stage-Bruecke: macht plan_update den Task zu Code-Arbeit (z. B. verify

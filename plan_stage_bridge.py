@@ -791,6 +791,92 @@ def ensure_stage_state(
     return state
 
 
+def sync_stage_state(
+    plan_id: str | None,
+    task: dict[str, Any],
+    *,
+    repo: str = "",
+    sync_active: bool = True,
+) -> dict[str, Any] | None:
+    """Uebernimmt Aenderungen des Plan-Tasks monoton in einen vorhandenen Stage-State (0.6.3).
+
+    - files/globs Union, verify/goal nur wenn leer, grade nur hoch (grade_for_task)
+    - Opt-out (is_code_task False: stage=false oder OFF_KIND) beendet pending/aktive
+      States als `aborted` (Blockade weg); done/aborted bleiben unveraendert
+    - `sync_active=False` (fremder Plan) laesst active.json unberuehrt
+    Rueckgabe: apply_update-Ergebnis oder None (kein State / Task ohne id).
+    """
+    if not isinstance(task, dict):
+        return None
+    task_id = str(task.get("id") or task.get("task_id") or "").strip()
+    if not task_id:
+        return None
+    path = stage_state_path(plan_id, task_id)
+    if not path.exists():
+        return None
+    existing = _read_state_file(path)
+    if not isinstance(existing, dict):
+        return None
+    task_repo = str(task.get("repo") or "") or str(repo or "")
+    repo_for_norm = task_repo or str(existing.get("repo") or "")
+    files = normalize_files(repo_for_norm, _str_list(task.get("files")))
+    globs = _str_list(task.get("globs"))
+    verify = str(task.get("verify") or "")
+    goal = str(task.get("name") or task.get("goal") or "")
+    grade = grade_for_task(task)
+    opt_out = not is_code_task(task)
+    result: dict[str, Any] = {}
+
+    def mutate(cand: dict[str, Any]) -> bool:
+        from .plan_stage.state import apply_update
+
+        revived = False
+        history = cand.get("history") or []
+        last = history[-1] if isinstance(history, list) and history else None
+        if (
+            not opt_out
+            and cand.get("status") == "aborted"
+            and isinstance(last, dict)
+            and last.get("by") == "opt_out"
+            and str(last.get("reason") or "").startswith("opt-out (sync)")
+        ):
+            # Plan-Opt-out aufgehoben (stage=true / kind wieder Code): State reaktivieren.
+            # Nur fuer by=opt_out aus dem Sync, nicht fuer manuelles `stage op=update opt_out=true`.
+            plan_obj = _load_plan_safe(plan_id)
+            running = True if plan_obj is None else task_id in _plan_running_ids(plan_obj)
+            cand["status"] = "active" if running else "pending"
+            if running and not cand.get("base_head"):
+                cand["base_head"] = _git_head(cand.get("repo") or repo)
+            cand.setdefault("history", []).append({
+                "at": _now_iso(), "by": "reactivate", "from": None,
+                "to": cand.get("stage"), "reason": "opt-out aufgehoben",
+            })
+            revived = True
+        res = apply_update(
+            cand, files=files, globs=globs, verify=verify, goal=goal,
+            grade=grade, opt_out=opt_out, by="sync",
+        )
+        result.clear()
+        result.update({
+            "changed": revived or bool(res.get("changed")),
+            "applied": (["reactivate"] if revived else []) + list(res.get("applied") or []),
+            "ignored": list(res.get("ignored") or []),
+        })
+        return bool(result.get("changed"))
+
+    updated = _mutate_state_file(plan_id, task_id, mutate, sync_active=sync_active)
+    if updated is None:
+        return None
+    if result.get("changed"):
+        try:
+            from .plan_stage.brief import render_brief
+
+            (path.parent / "BRIEFING.md").write_text(render_brief(updated), encoding="utf-8")
+        except Exception:  # noqa: BLE001 — Briefing-Refresh ist best-effort
+            logger.debug("stage_bridge: BRIEFING nach sync nicht geschrieben", exc_info=True)
+    return result
+
+
 # ─── Auswertung: Summary, Banner, Blockade ────────────────────────────────────
 
 def stage_summary(state: dict[str, Any]) -> dict[str, Any]:
@@ -895,6 +981,7 @@ __all__ = [
     "stage_state_path",
     "stage_summary",
     "stage_task_dir",
+    "sync_stage_state",
     "validate_ids",
     "validate_state",
 ]

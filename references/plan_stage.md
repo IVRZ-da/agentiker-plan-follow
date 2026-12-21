@@ -35,6 +35,30 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
 - `stage status` zaehlt `pending`; Gate/Advance auf pending schlaegt fehl. `pending` blockt
   `plan_complete` mit eigenem Text.
 
+## Sync plan_update -> State und `stage op=update` (ab 0.6.3)
+
+- `plan_create`/`plan_update` persistieren `globs` (Liste, wie `files` normalisiert);
+  `plan_update` akzeptiert zusaetzlich `globs`, `kind`, `stage` (bool).
+- Nach jedem `plan_update` werden Aenderungen monoton in den vorhandenen Stage-State
+  uebernommen (`plan_stage_bridge.sync_stage_state`, History `by=sync`):
+  - `files`/`globs`: Union (nur ergaenzen, nie entfernen)
+  - `verify`/`goal`: nur setzen, wenn im State leer; abweichende Werte werden ignoriert
+  - `grade`: nur hochstufen S<M<L (`grade_for_task` aus kind/review_profile), `stages` neu
+  - Opt-out (`stage=false` oder `kind` in OFF_KINDS): pending/aktive States -> `aborted`
+    (Blockade weg, History `by=opt_out`, Reason `opt-out (sync)`); `stage=true` bzw. `kind` wieder
+    Code hebt genau diese Sync-Opt-outs wieder auf (`by=reactivate`). Ein manuelles
+    `stage op=update opt_out=true` (Reason `opt-out (update)`) bleibt endgueltig (eingefroren).
+  - done/aborted sind eingefroren (normale Updates ignoriert); `stage=true` ohne Flag ist ein
+    gueltiger No-op (kein Fehler)
+  - Grade-Anhebung auf `pending` setzt `stage` auf die neue erste Stufe (`understand`), aktive
+    States behalten ihre laufende Stufe
+  - `review.py:_scope_fingerprint` enthaelt `globs` (Review wird bei Glob-Aenderung ungueltig)
+- `stage op=update task_id=... files=... globs=... verify=... goal=... grade=... opt_out=true`
+  wendet dieselbe monotone Regel direkt an (`by=update`), schreibt bei Aenderung BRIEFING.md
+  neu und meldet `changed/applied/ignored`. Mindestens ein Feld/opt_out ist Pflicht.
+- `gate_fingerprint` bleibt unangetastet: erweiterte `files`/`globs` aendern den
+  `tree_fingerprint` -> `refresh_stale` markiert ehrlich stale, bis das Gate neu laeuft.
+
 ## Grade und Stufen
 
 | Grade | Stufen | Weiter |
@@ -46,10 +70,11 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
 Grade-Mapping (aus plan_follow-Task): `review_profile=full` oder kind release/deploy/infrastructure -> L;
 review_profile unit-test/api-route/ui-component/security oder kind feature/fix/bugfix/refactor/test -> M; sonst S.
 
-## Tool `stage` (deferred, 14 Ops, Toolset plan_follow)
+## Tool `stage` (deferred, 15 Ops, Toolset plan_follow)
 
 `start` (auch `plan_id=`/`worktree=true`), `current`, `next`, `brief`, `gate`, `advance`, `back`,
-`review` (Delegate-Payload + Nonce), `lesson`, `status`, `abort`, `handoff`, `cleanup`, `restart`.
+`review` (Delegate-Payload + Nonce), `lesson`, `update` (monoton: files/globs/verify/goal/grade,
+opt_out), `status`, `abort`, `handoff`, `cleanup`, `restart`.
 State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/state.json`
 (Env `STAGE_GATE_DATA_DIR`), atomar unter `.lock`. Task-Ordner enthaelt `BRIEFING.md`,
 `VERIFY.log`, `REVIEW.md`/`REVIEW_PROMPT.md`, `LESSON.md`, `HANDOFF.md`.

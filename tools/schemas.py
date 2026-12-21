@@ -16,9 +16,10 @@ PER_TOOL_SCHEMAS = {
                 # Schema-Budget pro Turn, validiert wird er dort ohnehin nicht.
                 "type": ["array", "object", "string"],
                 "description": (
-                    "Task-Liste: [{id, name, files[], verify, review_profile, depends_on[], "
-                    "kind}]. name ist Pflicht (id wird sonst vergeben, title gilt als name). "
+                    "Task-Liste: [{id, name, files[], globs[], verify, review_profile, depends_on[], "
+                    "kind, stage}]. name ist Pflicht (id wird sonst vergeben, title gilt als name). "
                     "review_profile: none|unit-test|api-route|ui-component|security|full. "
+                    "stage=false schaltet das Stage-Gate fuer den Task aus. "
                     "Dict {task_id: {...}} und JSON-String werden normalisiert. "
                     "Gewinnt gegen template."
                 ),
@@ -103,15 +104,20 @@ PER_TOOL_SCHEMAS = {
             "changes": {
                 "type": "object",
                 "description": (
-                    "Zu ändernde Felder (files, verify, depends_on, name, review_profile). "
+                    "Zu ändernde Felder (files, globs, verify, depends_on, name, review_profile, "
+                    "kind, stage). Stage-State wird monoton nachgezogen (0.6.3); stage=false "
+                    "beendet ein Stage-Gate. "
                     "parallel_groups ist eine PLANWEITE Änderung und arbeitet daher "
                     "unabhängig von task_id."
                 ),
                 "properties": {
                     "files": {"type": "array", "items": {"type": "string"}},
+                    "globs": {"type": "array", "items": {"type": "string"}},
                     "verify": {"type": "string"},
                     "depends_on": {"type": "array", "items": {"type": "string"}},
                     "name": {"type": "string"},
+                    "kind": {"type": "string"},
+                    "stage": {"type": "boolean"},
                     "review_profile": {
                         "type": "string",
                         "enum": VALID_REVIEW_PROFILES,

@@ -271,6 +271,113 @@ def update_state(plan_id: str | None, task_id: str, mutate):
     return result
 
 
+GRADE_ORDER = {"S": 0, "M": 1, "L": 2}
+
+
+def _clean_update_list(values) -> list[str]:
+    out: list[str] = []
+    for raw in values or []:
+        text = str(raw).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def apply_update(
+    state: dict,
+    *,
+    files: list | None = None,
+    globs: list | None = None,
+    verify: str | None = None,
+    goal: str | None = None,
+    grade: str | None = None,
+    opt_out: bool = False,
+    by: str = "update",
+) -> dict:
+    """Monotone State-Erweiterung ("nur hoch") fuer `stage op=update` und plan_update-Sync.
+
+    - files/globs: Union, nur ergaenzen (nie entfernen)
+    - verify/goal: nur setzen, wenn im State leer; abweichender Wert wird ignoriert
+    - grade: nur hochstufen S<M<L; `stages` wird neu gesetzt, `stage` bleibt
+    - opt_out: pending/active -> aborted (Stage-Blockade weg); done/aborted unveraendert
+    - done/aborted: normale Updates eingefroren
+    Mutiert state in place und haengt bei Aenderung einen History-Eintrag an.
+    Rueckgabe: {"changed": bool, "applied": [str], "ignored": [str]}.
+    """
+    applied: list[str] = []
+    ignored: list[str] = []
+    status = state.get("status")
+    if opt_out:
+        if status in ("pending", "active"):
+            state["status"] = "aborted"
+            add_history(
+                state, by="opt_out", from_stage=None, to_stage=state.get("stage"),
+                reason=f"opt-out ({by}) — Task nicht mehr Stage-pflichtig",
+            )
+            return {"changed": True, "applied": ["opt_out"], "ignored": ignored}
+        return {"changed": False, "applied": applied, "ignored": [f"opt_out (status {status})"]}
+    if status in ("done", "aborted"):
+        return {
+            "changed": False, "applied": applied,
+            "ignored": [f"status {status} — State eingefroren"],
+        }
+    if files is not None:
+        merged = _clean_update_list(state.get("files"))
+        added = [entry for entry in _clean_update_list(files) if entry not in merged]
+        if added:
+            state["files"] = [*merged, *added]
+            applied.append("files:+" + ",".join(added))
+    if globs is not None:
+        merged = _clean_update_list(state.get("globs"))
+        added = [entry for entry in _clean_update_list(globs) if entry not in merged]
+        if added:
+            state["globs"] = [*merged, *added]
+            applied.append("globs:+" + ",".join(added))
+    if verify is not None:
+        val = str(verify).strip()
+        cur = str(state.get("verify") or "").strip()
+        if val and not cur:
+            state["verify"] = val
+            applied.append("verify gesetzt")
+        elif val and cur and val != cur:
+            ignored.append("verify (nur setzen wenn leer)")
+    if goal is not None:
+        val = str(goal).strip()
+        cur = str(state.get("goal") or "").strip()
+        if val and not cur:
+            state["goal"] = val
+            applied.append("goal gesetzt")
+        elif val and cur and val != cur:
+            ignored.append("goal (nur setzen wenn leer)")
+    if grade is not None:
+        val = str(grade).strip().upper()
+        if val:
+            if val not in GRADE_STAGES:
+                raise StageError(f"Unbekannte Grade {grade!r} (erlaubt: {', '.join(GRADES)})")
+            cur_grade = str(state.get("grade") or "")
+            if GRADE_ORDER.get(val, 0) > GRADE_ORDER.get(cur_grade, -1):
+                state["grade"] = val
+                state["stages"] = stages_for(val)
+                applied.append(f"grade {cur_grade}->{val}")
+                # pending State: hoehere Grade beginnt bei der neuen ersten Stufe
+                # (sonst wuerde der Task spaeter understand/design ueberspringen);
+                # aktive States behalten ihre laufende Stufe.
+                if state.get("status") == "pending":
+                    first = state["stages"][0]
+                    if state.get("stage") != first:
+                        state["stage"] = first
+                        applied.append(f"stage -> {first}")
+            elif val != cur_grade:
+                ignored.append(f"grade {val} (nur hoch, bleibt {cur_grade})")
+    changed = bool(applied)
+    if changed:
+        add_history(
+            state, by=by, from_stage=None, to_stage=state.get("stage"),
+            reason="; ".join(applied)[:300],
+        )
+    return {"changed": changed, "applied": applied, "ignored": ignored}
+
+
 def load_state(plan_id: str | None, task_id: str) -> dict:
     validate_ids(plan_id, task_id)
     path = state_path(plan_id, task_id)
