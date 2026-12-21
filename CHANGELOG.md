@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.8] — 2026-12-21
+
+### Session-faehiger plans_index
+
+- `plans_index.json` traegt jetzt `index_version: 2` und
+  `sessions: {sid: {plan_id, goal, since, updated}}` neben dem Legacy-Feld `active_plan_id`.
+  Jede Session schreibt ihren Eintrag ueber `tools/session_scope.scope_key()`
+  (Gateway-ContextVar → Env), auch wenn der geteilte Legacy-Anker einer anderen lebenden
+  Session gehoert — bisher wurde in dem Fall gar nichts geschrieben.
+- Stale-Cleanup: Eintraege mit `updated` aelter als 14 Tage, ohne parsebares Datum, ohne
+  `plan_id` oder die kein dict sind, werden beim Schreiben entfernt
+  (`_prune_index_sessions`); `_clear_plans_index` laeuft seit 0.6.8 unter
+  `plans_index_lock()` und bereinigt die sessions-Map genauso.
+- Recovery (`_recover_plan_from_disk`) prueft zuerst `sessions[eigene sid]`, dann den
+  Legacy-Anker; `index_status_hint()` schweigt, wenn die eigene Session ihren Eintrag hat;
+  `_clear_plans_index` entfernt den eigenen sessions-Eintrag und laesst fremde Anker stehen.
+- v1-Indexe bleiben lesbar und werden beim naechsten Write auf v2 gehoben
+  (`_load_plans_index` / `_index_sessions` tolerieren beide Formen).
+- Tests: `tests/test_session_plan_index.py` (13 Tests: Eintrag je Session, zweite Session
+  trotz fremdem Legacy-Anker, Hinweis-Unterdrueckung, Recovery in zwei Sessions im selben
+  Prozess, v1-Migration, Stale-Cleanup inkl. naiver Timestamps und kaputter Eintraege,
+  Eintrag-Entfernen ohne current_task, Clear, Aufruf ohne Session-Kontext, sessions als
+  Nicht-dict, Clear auf v1-Index; eigener Shared-Dir je Test).
+
 ## [0.6.7] — 2026-12-21
 
 ### plan_update: Schema und Implementierung deckungsgleich

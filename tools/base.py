@@ -318,11 +318,18 @@ def index_status_hint() -> str:
     try:
         if not resolve_plans_index().exists():
             return ""
-        index = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
+        index = _load_plans_index()
     except Exception:
         return ""
-    foreign_plan = (index.get("active_plan_id") or "").strip()
     mine = STATE.active_plan_id or ""
+    # Session-faehiger Index (0.6.8): traegt der eigene sessions-Eintrag den aktiven
+    # Plan, ist der geteilte Legacy-Anker kein Problem mehr — kein Hinweis.
+    sid = _own_index_session()
+    if sid and mine:
+        eigener = _index_sessions(index).get(sid)
+        if isinstance(eigener, dict) and (eigener.get("plan_id") or "") == mine:
+            return ""
+    foreign_plan = (index.get("active_plan_id") or "").strip()
     if not foreign_plan or foreign_plan == mine:
         return ""
     owner = index_owner(foreign_plan)
@@ -370,6 +377,70 @@ def plans_index_lock():
             pass
 
 
+INDEX_VERSION = 2
+#: sessions-Eintraege im Index aelter als die TTL gelten als verwaist (Stale-Cleanup
+#: beim Schreiben, 0.6.8). Ob eine Session noch lebt, fuehrt coord_state/sessions.json.
+_INDEX_SESSION_TTL_SECONDS = 14 * 24 * 3600
+
+
+def _load_plans_index() -> dict:
+    """plans_index.json lesen (v1 wie v2); fehlende/kaputte Datei -> leeres dict."""
+    try:
+        data = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _index_sessions(index: dict) -> dict:
+    """sessions-Map des Index (v2) — v1-Indexe haben keine."""
+    sessions = index.get("sessions") if isinstance(index, dict) else None
+    return sessions if isinstance(sessions, dict) else {}
+
+
+def _prune_index_sessions(index: dict, now: datetime | None = None) -> int:
+    """Entfernt kaputte und verwaiste sessions-Eintraege (0.6.8).
+
+    Kaputt = kein dict oder ohne ``plan_id``; verwaist = ``updated`` fehlt/unlesbar oder
+    liegt mehr als die TTL zurueck.
+    """
+    sessions = _index_sessions(index)
+    if not sessions:
+        return 0
+    jetzt = now or datetime.now(timezone.utc)
+    entfernt = 0
+    for sid, entry in list(sessions.items()):
+        if not isinstance(entry, dict) or not entry.get("plan_id"):
+            sessions.pop(sid, None)
+            entfernt += 1
+            continue
+        stamp = entry.get("updated")
+        try:
+            ts = datetime.fromisoformat(str(stamp))
+        except (TypeError, ValueError):
+            sessions.pop(sid, None)
+            entfernt += 1
+            continue
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        if (jetzt - ts).total_seconds() > _INDEX_SESSION_TTL_SECONDS:
+            sessions.pop(sid, None)
+            entfernt += 1
+    if entfernt:
+        index["sessions"] = sessions
+    return entfernt
+
+
+def _own_index_session() -> str:
+    """Eigene Session-ID fuers Index-Mapping ("" ohne Gateway-Kontext)."""
+    try:
+        from .session_scope import scope_key
+
+        return scope_key()
+    except Exception:  # pragma: no cover - Session-Kontext ist Komfort
+        return ""
+
+
 def _update_plans_index(plan: dict) -> None:
     """Write active plan info to a small index file for session recovery.
 
@@ -377,6 +448,9 @@ def _update_plans_index(plan: dict) -> None:
     nicht überschrieben: der eigene Plan lebt dann in ``sessions.json`` weiter (und in der
     eigenen Plan-Datei), der fremde Anker bleibt für dessen Recovery intakt. Vorher gewann
     schlicht der letzte Schreiber — und die andere Session verlor ihren aktiven Plan.
+
+    Seit 0.6.8 fuehrt der Index zusaetzlich ``sessions: {sid: {plan_id, ...}}``: der eigene
+    Eintrag wird IMMER geschrieben (auch wenn der Legacy-Anker fremd ist).
 
     Lesen und Schreiben laufen unter ``plans_index_lock()`` (Bughunt R15-A3), und der
     eigene Plan wird *vor* dem Schreiben in ``sessions.json`` registriert — sonst sieht
@@ -387,14 +461,27 @@ def _update_plans_index(plan: dict) -> None:
 
 
 def _update_plans_index_locked(plan: dict) -> None:
-    index = {}
-    if resolve_plans_index().exists():
-        try:
-            index = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            pass
+    index = _load_plans_index()
+    index["index_version"] = INDEX_VERSION
+    sessions = _index_sessions(index)
+    index["sessions"] = sessions
     index["last_updated"] = datetime.now(timezone.utc).isoformat()
-    if plan.get("current_task"):
+    _prune_index_sessions(index)
+
+    sid = _own_index_session()
+    owns_current = bool(plan.get("current_task"))
+    if sid:
+        if owns_current:
+            sessions[sid] = {
+                "plan_id": plan.get("plan_id", ""),
+                "goal": (plan.get("goal") or "")[:80],
+                "since": _to_utc_iso(plan.get("created", "")),
+                "updated": index["last_updated"],
+            }
+        else:
+            sessions.pop(sid, None)
+
+    if owns_current:
         foreign = (index.get("active_plan_id") or "").strip()
         if foreign and foreign != plan.get("plan_id"):
             owner = index_owner(foreign)
@@ -403,9 +490,11 @@ def _update_plans_index_locked(plan: dict) -> None:
                 key = (owner, plan.get("plan_id", ""))
                 if key not in _INDEX_WARNED:
                     _INDEX_WARNED.add(key)
+                    wo = (f"steht in sessions['{sid[:20]}']" if sid
+                          else "hat keinen sessions-Eintrag (kein Session-Kontext)")
                     hint = (f"plans_index.json gehört Session {owner[:20]} (Plan '{foreign}') — "
-                            f"eigener Plan '{plan.get('plan_id')}' wird nicht als globaler "
-                            f"Anker eingetragen")
+                            f"eigener Plan '{plan.get('plan_id')}' {wo}, "
+                            f"nicht als globaler Anker")
                     # record_drift_warning setzt den Scope; ein roher append landete
                     # im Scope der zuletzt schreibenden fremden Session (R15-A12).
                     try:
@@ -415,6 +504,11 @@ def _update_plans_index_locked(plan: dict) -> None:
                     except Exception:  # pragma: no cover - Anzeige darf nie werfen
                         STATE.drift_warnings.append(hint)
                     logger.info(hint)
+                # Eigener sessions-Eintrag + last_updated muessen trotzdem auf Platte.
+                try:
+                    _write_json_atomic(resolve_plans_index(), index)
+                except OSError:
+                    logger.warning("plans_index.json could not be written")
                 return
         # Eigene Registrierung VOR dem Anker: damit ist der Besitz fuer die
         # naechste Session auch dann sichtbar, wenn sie den Index liest.
@@ -441,25 +535,39 @@ def _update_plans_index_locked(plan: dict) -> None:
 
 
 def _clear_plans_index() -> None:
+    """Remove active plan entry from plans_index.json — unter plans_index_lock.
+
+    Seit 0.6.8 mutiert Clear auch die geteilte ``sessions``-Map; ohne Lock konnte ein
+    paralleler ``_update_plans_index`` dessen frischen Eintrag ueberschreiben.
+    """
+    with plans_index_lock():
+        _clear_plans_index_locked()
+
+
+def _clear_plans_index_locked() -> None:
     """Remove active plan entry from plans_index.json — nur eigene/freie Anker.
 
     Der Index ist geteilt: zeigt er auf den Plan einer anderen lebenden Session,
-    bleibt er stehen, sonst verliert diese Session ihren Recovery-Anker und
-    adoptiert beim naechsten Aufruf irgendeinen fremden Plan (Bughunt R14).
+    bleibt der Legacy-Anker stehen, sonst verliert diese Session ihren Recovery-Anker
+    und adoptiert beim naechsten Aufruf irgendeinen fremden Plan (Bughunt R14).
+    Der eigene ``sessions``-Eintrag (0.6.8) wird immer entfernt; die sessions-Map wird
+    dabei mit derselben TTL geprueft wie beim Schreiben.
     """
-    index = {}
-    if resolve_plans_index().exists():
-        try:
-            index = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            pass
+    index = _load_plans_index()
+    index["index_version"] = INDEX_VERSION
+    _prune_index_sessions(index)
+    sessions = _index_sessions(index)
+    sid = _own_index_session()
+    if sid:
+        sessions.pop(sid, None)
+    index["sessions"] = sessions
     current = (index.get("active_plan_id") or "").strip()
     if current and index_owner(current):
         logger.info("plans_index bleibt auf Plan '%s' (fremde lebende Session)", current)
-        return
-    index.pop("active_plan_id", None)
-    index.pop("active_goal", None)
-    index.pop("active_since", None)
+    else:
+        index.pop("active_plan_id", None)
+        index.pop("active_goal", None)
+        index.pop("active_since", None)
     index["last_updated"] = datetime.now(timezone.utc).isoformat()
     try:
         _write_json_atomic(resolve_plans_index(), index)
@@ -471,21 +579,31 @@ def _recover_plan_from_disk() -> Optional[str]:
     """Find the most recent active plan on disk.
 
     Search order:
-    1. plans_index.json → active_plan_id, only if plan has a current_task
+    1. plans_index.json → sessions[eigene Session] zuerst, dann active_plan_id (Legacy),
+       only if plan has a current_task
     2. Newest .json with current_task set (actively in progress)
 
     Returns plan_id or None (no in-progress plan on disk).
     """
     # 1. Index file — only if the plan has a valid current_task
+    #    0.6.8: zuerst der sessions-Eintrag der eigenen Session, dann der Legacy-Anker.
     if resolve_plans_index().exists():
         try:
-            index = json.loads(resolve_plans_index().read_text(encoding="utf-8"))
-            pid = index.get("active_plan_id")
-            if pid and _safe_plan_id(pid) and _plan_path(pid).exists():
-                plan = _load_plan(pid)
-                if plan and plan.get("current_task"):
-                    logger.info("Disk-Recovery (Index): Plan '%s' loaded from index", pid)
-                    return pid
+            index = _load_plans_index()
+            kandidaten: list[str] = []
+            sid = _own_index_session()
+            if sid:
+                eintrag = _index_sessions(index).get(sid)
+                if isinstance(eintrag, dict) and eintrag.get("plan_id"):
+                    kandidaten.append(str(eintrag["plan_id"]))
+            if index.get("active_plan_id"):
+                kandidaten.append(str(index.get("active_plan_id")))
+            for pid in kandidaten:
+                if pid and _safe_plan_id(pid) and _plan_path(pid).exists():
+                    plan = _load_plan(pid)
+                    if plan and plan.get("current_task"):
+                        logger.info("Disk-Recovery (Index): Plan '%s' loaded from index", pid)
+                        return pid
         except (json.JSONDecodeError, KeyError, OSError):
             pass
 
