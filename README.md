@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.11-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2595%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.12-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2632%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.11
+**Version:** 0.6.12
 
-**Tests:** 2595 tests
+**Tests:** 2632 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.12] — 2026-12-21
+
+### Bridge-Slim: duenner Adapter statt 955 Zeilen
+
+
 ## [0.6.11] — 2026-12-21
 
 ### MCP-Server + Dashboard auf 0.6.x
@@ -201,11 +206,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.10] — 2026-12-21
 
 ### Stage-State-Version + Migration
-
-
-## [0.6.9] — 2026-12-21
-
-### Ein Mutationspfad fuer Task-Zustand
 
 
 <!-- END README_AUTO -->

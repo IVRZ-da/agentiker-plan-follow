@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.6.12] — 2026-12-21
+
+### Bridge-Slim: duenner Adapter statt 955 Zeilen
+
+- `plan_stage_bridge.py`: von 955 auf 316 Zeilen reduziert. Die Datei ist jetzt
+  ein duenner Kompatibilitaets-Adapter: sie importiert State-, Gate- und
+  Lebenszyklus-Funktionen aus `plan_stage/` und reicht sie unter den bisherigen
+  Namen weiter (`__all__` und private Test-Hooks bleiben erhalten).
+- Entfernte Duplikate: `validate_ids`, `validate_state`, `create_state`,
+  `_write_unlocked`, `save_state`, `read_state_file`, `resolve_repo`,
+  `_git_toplevel`, `_expand`, `git_head` (`_git_head`), `normalize_files`,
+  `grade_for_task`, `ensure_stage_state`, `sync_stage_state`, `activate_plan`,
+  `_repair_existing_state`, `_mutate_state_file` sowie `stage_summary`,
+  `next_step`, `stage_banner_line`, `stage_block_reason` und
+  `is_stage_blocking`. Die Logik lebt in `plan_stage/state.py`,
+  `plan_stage/gates.py` und `plan_stage/tool.py`.
+- `plan_stage/state.py`: `create_state` akzeptiert optional `status` und
+  `base_head`; neu `read_state_file`, `mutate_state_file` und `str_list`
+  (atomarer Locked-RMW mit Test-Guard-Callback, Migration ohne Validierung).
+- `plan_stage/gates.py`: neu `resolve_repo`, `_git_toplevel`, `_expand` und
+  `repair_existing_state` (Legacy-State-Reparatur mit repo/files-Normalisierung).
+- `plan_stage/tool.py`: neu `CODE_KINDS`/`OFF_KINDS`, `is_code_task`,
+  `grade_for_task`, `ensure_stage_state`, `sync_stage_state`, `activate_plan`,
+  `stage_summary`, `next_step`, `stage_banner_line`, `stage_block_reason`,
+  `is_stage_blocking` und `write_briefing`; die Bruecke reicht Plan-Loader,
+  Git-HEAD und Write-Guard als Callbacks durch (Monkeypatch-Verhalten bleibt).
+- Oeffentliche Fehler bleiben `StageBridgeError`: die Bruecke uebersetzt
+  `StageError` aus `plan_stage/` an der Oberflaeche und behaelt die
+  zusaetzliche Pruefung auf leere `task_id` in `validate_state`.
+- Tests: neu `tests/test_bridge_characterization.py` (37 Tests) nagelt die
+  oeffentliche API, Fehlertypen, `stage_summary`/Banner/`next_step`,
+  Blockade-Texte, `validate_state`-Fehler, build/read/save-Roundtrip,
+  `validate_ids`-Pfadausbruch sowie `grade_for_task`/`is_code_task` fest und
+  war vor dem Umbau gruen. Volle Suite: 2625 passed, 7 skipped.
+
 ## [0.6.11] — 2026-12-21
 
 ### MCP-Server + Dashboard auf 0.6.x

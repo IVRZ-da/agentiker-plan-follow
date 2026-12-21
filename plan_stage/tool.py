@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import re
 import secrets
 from pathlib import Path
@@ -18,6 +19,8 @@ from .gates import (
     load_config,
     parse_verdict,
     refresh_stale,
+    repair_existing_state,
+    resolve_repo,
     run_gate,
     tree_fingerprint,
 )
@@ -28,6 +31,10 @@ from .paths import data_dir, plans_dir, state_path, task_dir
 from .state import (
     BACK_LIMIT,
     StageError,
+    _locked,
+    _sync_active,
+    _tmp_suffix,
+    _write_unlocked,
     add_history,
     apply_update,
     bind_session,
@@ -36,12 +43,16 @@ from .state import (
     list_states,
     load_active,
     load_state,
+    mutate_state_file,
     now_iso,
+    read_state_file,
     record_gate_telemetry,
     save_state,
     status_metrics,
+    str_list,
     update_state,
     validate_ids,
+    validate_state,
 )
 from .state import (
     abort as abort_state,
@@ -49,6 +60,8 @@ from .state import (
 from .state import (
     advance as advance_state,
 )
+
+logger = logging.getLogger(__name__)
 
 OPS = (
     "start", "current", "next", "brief", "gate", "advance", "back", "review", "lesson",
@@ -875,3 +888,457 @@ def stage_tool(args: dict, **kwargs: Any) -> str:
         except StageError:
             pass
     return _dumps(result)
+
+
+# ─── Plan-Follow-Bruecke: Grade, Lebenszyklus, Auswertung ────────────────────
+
+# kind-Werte, die Code-Arbeit sind -> Stage automatisch an (auch ohne verify).
+CODE_KINDS: frozenset[str] = frozenset({
+    "feature", "fix", "bugfix", "refactor", "refactoring", "code", "implementation",
+    "test", "testing", "release", "deploy", "infrastructure",
+})
+# kind-Werte, die ohne Stage laufen (Opt-out per Konvention).
+OFF_KINDS: frozenset[str] = frozenset({
+    "docs", "documentation", "research", "analysis", "spec", "ops",
+    "review", "plan", "report",
+})
+
+
+def grade_for_task(task: dict) -> str:
+    """Plan-Task -> Grade (S/M/L)."""
+    return _grade_from_plan_task(task)
+
+
+def is_code_task(task: dict) -> bool:
+    """Entscheidet, ob fuer einen Task automatisch ein Stage-State entsteht.
+
+    Opt-out-Regel (Entscheidung 2026-12-20):
+      * task["stage"] is False        -> nie
+      * kind in OFF_KINDS             -> nie (docs/research/analysis/spec/ops)
+      * kind in CODE_KINDS            -> ja
+      * kind fehlt/unbekannt          -> nur mit nicht-leerem verify
+        (ein Task ohne verify ist nicht Gate-faehig und wuerde sonst am
+        verify-Gate haengenbleiben)
+    """
+    if not isinstance(task, dict):
+        return False
+    if task.get("stage") is False:
+        return False
+    kind = str(task.get("kind") or "").strip().lower()
+    if kind in OFF_KINDS:
+        return False
+    if kind in CODE_KINDS:
+        return True
+    return bool(str(task.get("verify") or "").strip())
+
+
+def _stage_path(plan_id: str | None, task_id: str) -> Path:
+    validate_ids(plan_id, task_id)
+    if not str(task_id or "").strip():
+        raise StageError("task_id fehlt")
+    return state_path(plan_id, str(task_id))
+
+
+def _plan_running_ids(plan: dict | None) -> set[str]:
+    """Task-IDs, die laut plan_follow laufen: current_task + alle status=in_progress."""
+    if not isinstance(plan, dict):
+        return set()
+    ids: set[str] = set()
+    current = str(plan.get("current_task") or "").strip()
+    if current:
+        ids.add(current)
+    tasks = plan.get("tasks")
+    if isinstance(tasks, dict):
+        for tid, task in tasks.items():
+            if isinstance(task, dict) and task.get("status") == "in_progress":
+                ids.add(str(tid))
+    return ids
+
+
+def _no_repo_gate_passed(state: dict) -> bool:
+    """True, solange kein repo-abhaengiges Gate (implement/verify/review/release) gruen ist."""
+    if int(state.get("backs") or 0) > 0:
+        return False
+    gates = state.get("gates") or {}
+    passed = {
+        str(name) for name, entry in gates.items()
+        if isinstance(entry, dict) and entry.get("status") == "pass"
+    }
+    return passed <= {"understand", "design"}
+
+
+def _untouched_state(state: dict) -> bool:
+    """Aktiver State ohne jeden gruenen Gate-Lauf und ohne Steuer-Ereignisse (demotierbar)."""
+    if not _no_repo_gate_passed(state):
+        return False
+    if any(isinstance(e, dict) and e.get("status") == "pass" for e in (state.get("gates") or {}).values()):
+        return False
+    allowed = {"start", "repair", "lead", "activate", "lifecycle"}
+    return all(
+        str(entry.get("by") or "") in allowed
+        for entry in (state.get("history") or [])
+        if isinstance(entry, dict)
+    )
+
+
+def _has_activate_marker(state: dict) -> bool:
+    return any(
+        isinstance(entry, dict) and str(entry.get("by") or "") == "activate"
+        for entry in (state.get("history") or [])
+    )
+
+
+def _sync_active_pointer(state: dict) -> None:
+    """active.json (Fallback-Pointer) auf einen aktiven State synchronisieren."""
+    try:
+        _sync_active(state)
+    except Exception:  # noqa: BLE001 — Pointer ist Komfort, nie blockierend
+        logger.debug("stage_bridge: active.json nicht synchronisiert", exc_info=True)
+
+
+def write_briefing(state: dict, folder: Path) -> None:
+    """BRIEFING.md atomar schreiben (Komfort, nie blockierend)."""
+    try:
+        path = folder / "BRIEFING.md"
+        tmp = path.with_name(f"{path.name}.tmp.{_tmp_suffix()}")
+        tmp.write_text(render_brief(state), encoding="utf-8")
+        tmp.replace(path)
+    except Exception as exc:  # noqa: BLE001 — Briefing ist Komfort, nie blockierend
+        logger.warning("stage_bridge: BRIEFING.md nicht geschrieben: %s", exc)
+
+
+def ensure_stage_state(
+    plan_id: str | None,
+    task: dict,
+    *,
+    repo: str = "",
+    load_plan=None,
+    git_head_fn=None,
+    guard=None,
+) -> dict | None:
+    """Legt fuer einen Code-Task den initialen Stage-State an (idempotent)."""
+    if not is_code_task(task):
+        return None
+    task_id = str(task.get("id") or task.get("task_id") or "").strip()
+    if not task_id:
+        raise StageError("Task ohne id — kann keinen Stage-State anlegen")
+    path = _stage_path(plan_id, task_id)
+    if guard is not None:
+        guard(path)
+    head_fn = git_head_fn or git_head
+    loader = load_plan or (lambda _pid: None)
+    pre_repo = ""
+    if not path.exists():
+        pre_repo = resolve_repo(repo, task)
+        if not pre_repo:
+            logger.warning(
+                "stage_bridge: Task %r uebersprungen — kein Repo aufloesbar (repo/files/verify)",
+                task_id,
+            )
+            return None
+    with _locked(path):
+        existing = read_state_file(path)
+        if existing is not None:
+            if isinstance(existing, dict):
+                repaired = repair_existing_state(existing, repo, task, git_head_fn=head_fn)
+                briefing_stale = False
+                if repaired is not None:
+                    try:
+                        validate_state(repaired)
+                    except StageError as exc:
+                        logger.warning("stage_bridge: Reparatur verworfen (%s): %s", task_id, exc)
+                    else:
+                        _write_unlocked(repaired, path)
+                        existing = repaired
+                        briefing_stale = True
+                if briefing_stale or not (path.parent / "BRIEFING.md").exists():
+                    write_briefing(existing, path.parent)
+            return existing
+        task_repo = pre_repo or resolve_repo(repo, task)
+        if not task_repo:
+            logger.warning(
+                "stage_bridge: Task %r uebersprungen — kein Repo aufloesbar (repo/files/verify)",
+                task_id,
+            )
+            return None
+        plan = loader(plan_id)
+        desired_status = (
+            "active" if plan is None or task_id in _plan_running_ids(plan) else "pending"
+        )
+        state = create_state(
+            task_id,
+            plan_id=plan_id,
+            grade=grade_for_task(task),
+            goal=str(task.get("name") or ""),
+            files=_normalize_files(str_list(task.get("files")), task_repo),
+            globs=str_list(task.get("globs")),
+            verify=str(task.get("verify") or ""),
+            repo=task_repo,
+            status=desired_status,
+            base_head=head_fn(task_repo) if desired_status == "active" else None,
+        )
+        _write_unlocked(state, path)
+        write_briefing(state, path.parent)
+    return state
+
+
+def sync_stage_state(
+    plan_id: str | None,
+    task: dict,
+    *,
+    repo: str = "",
+    sync_active: bool = True,
+    load_plan=None,
+    git_head_fn=None,
+    guard=None,
+) -> dict | None:
+    """Uebernimmt Aenderungen des Plan-Tasks monoton in einen vorhandenen Stage-State."""
+    if not isinstance(task, dict):
+        return None
+    task_id = str(task.get("id") or task.get("task_id") or "").strip()
+    if not task_id:
+        return None
+    path = _stage_path(plan_id, task_id)
+    if not path.exists():
+        return None
+    existing = read_state_file(path)
+    if not isinstance(existing, dict):
+        return None
+    head_fn = git_head_fn or git_head
+    loader = load_plan or (lambda _pid: None)
+    task_repo = str(task.get("repo") or "") or str(repo or "")
+    repo_for_norm = task_repo or str(existing.get("repo") or "")
+    files = _normalize_files(str_list(task.get("files")), repo_for_norm)
+    globs = str_list(task.get("globs"))
+    verify = str(task.get("verify") or "")
+    goal = str(task.get("name") or task.get("goal") or "")
+    grade = grade_for_task(task)
+    opt_out = not is_code_task(task)
+    result: dict[str, Any] = {}
+
+    def mutate(cand: dict) -> bool:
+        revived = False
+        history = cand.get("history") or []
+        last = history[-1] if isinstance(history, list) and history else None
+        if (
+            not opt_out
+            and cand.get("status") == "aborted"
+            and isinstance(last, dict)
+            and last.get("by") == "opt_out"
+            and str(last.get("reason") or "").startswith("opt-out (sync)")
+        ):
+            plan_obj = loader(plan_id)
+            running = True if plan_obj is None else task_id in _plan_running_ids(plan_obj)
+            cand["status"] = "active" if running else "pending"
+            if running and not cand.get("base_head"):
+                cand["base_head"] = head_fn(cand.get("repo") or repo)
+            cand.setdefault("history", []).append({
+                "at": now_iso(), "by": "reactivate", "from": None,
+                "to": cand.get("stage"), "reason": "opt-out aufgehoben",
+            })
+            revived = True
+        res = apply_update(
+            cand, files=files, globs=globs, verify=verify, goal=goal,
+            grade=grade, opt_out=opt_out, by="sync",
+        )
+        result.clear()
+        result.update({
+            "changed": revived or bool(res.get("changed")),
+            "applied": (["reactivate"] if revived else []) + list(res.get("applied") or []),
+            "ignored": list(res.get("ignored") or []),
+        })
+        return bool(result.get("changed"))
+
+    updated = mutate_state_file(path, mutate, guard=guard, sync_active=sync_active)
+    if updated is None:
+        return None
+    if result.get("changed"):
+        try:
+            (path.parent / "BRIEFING.md").write_text(render_brief(updated), encoding="utf-8")
+        except Exception:  # noqa: BLE001 — Briefing-Refresh ist best-effort
+            logger.debug("stage_bridge: BRIEFING nach sync nicht geschrieben", exc_info=True)
+    return result
+
+
+def activate_plan(
+    plan_id: str | None,
+    repo: str = "",
+    sync_active: bool = True,
+    *,
+    load_plan=None,
+    git_head_fn=None,
+    ensure_fn=None,
+    guard=None,
+) -> list[str]:
+    """Aktiviert Stage-States passend zum Plan-Task-Lebenszyklus (idempotent)."""
+    if not plan_id:
+        return []
+    loader = load_plan or (lambda _pid: None)
+    head_fn = git_head_fn or git_head
+    ensure = ensure_fn or ensure_stage_state
+    plan = loader(plan_id)
+    if plan is None:
+        return []
+    tasks = plan.get("tasks")
+    if not isinstance(tasks, dict) or not tasks:
+        return []
+    active_ids = _plan_running_ids(plan)
+    tids = list(tasks)
+    base = data_dir() / plan_id
+    if base.is_dir():
+        for child in base.iterdir():
+            if child.is_dir() and child.name not in tids and (child / "state.json").is_file():
+                tids.append(child.name)
+    activated: list[str] = []
+    for tid in tids:
+        task = tasks.get(tid)
+        try:
+            if tid in active_ids and isinstance(task, dict) and is_code_task({**task, "id": task.get("id") or tid}):
+                task_full = {**task, "id": task.get("id") or tid}
+                if ensure(plan_id, task_full, repo=repo) is None:
+                    continue
+
+                def activate(cand: dict) -> bool:
+                    changed = False
+                    recompute_fp = False
+                    reason = ""
+                    if cand.get("status") == "pending":
+                        cand["status"] = "active"
+                        cand["base_head"] = head_fn(cand.get("repo") or repo)
+                        recompute_fp = bool(cand.get("gate_fingerprint"))
+                        reason = "Task-Start"
+                        changed = True
+                    elif cand.get("status") == "active" and not _has_activate_marker(cand):
+                        if _no_repo_gate_passed(cand):
+                            head = head_fn(cand.get("repo") or repo)
+                            if head and cand.get("base_head") != head:
+                                cand["base_head"] = head
+                                recompute_fp = bool(cand.get("gates") and cand.get("gate_fingerprint"))
+                                reason = f"Legacy-base_head -> {head[:8]}"
+                            else:
+                                reason = "Task-Start bestaetigt"
+                        else:
+                            reason = "Task-Start (Gate bereits gruen, base_head unveraendert)"
+                        changed = True
+                    if not changed:
+                        return False
+                    cand.setdefault("history", []).append({
+                        "at": now_iso(), "by": "activate", "from": None,
+                        "to": cand.get("stage"), "reason": reason,
+                    })
+                    if recompute_fp:
+                        fp = tree_fingerprint(
+                            cand.get("repo") or "", cand.get("files") or [],
+                            cand.get("globs") or [], cand.get("base_head"),
+                        )
+                        cand["gate_fingerprint"] = fp
+                        for entry in (cand.get("gates") or {}).values():
+                            if isinstance(entry, dict) and "fingerprint" in entry:
+                                entry["fingerprint"] = fp
+                    return True
+
+                updated = mutate_state_file(
+                    _stage_path(plan_id, tid), activate, guard=guard, sync_active=sync_active
+                )
+                if updated and updated.get("status") == "active":
+                    activated.append(tid)
+            else:
+                def demote(cand: dict) -> bool:
+                    if cand.get("status") == "active" and _untouched_state(cand):
+                        cand["status"] = "pending"
+                        cand["base_head"] = None
+                        cand.pop("session_id", None)
+                        cand.setdefault("history", []).append({
+                            "at": now_iso(), "by": "lifecycle", "from": "active",
+                            "to": "pending", "reason": "Task nicht aktuell",
+                        })
+                        return True
+                    return False
+
+                mutate_state_file(
+                    _stage_path(plan_id, tid), demote, guard=guard, sync_active=sync_active
+                )
+        except Exception as exc:  # noqa: BLE001 — ein kaputter Task blockiert den Plan nicht
+            logger.warning("stage_bridge: activate_plan %r: %s", tid, exc)
+    if activated and sync_active:
+        current = str(plan.get("current_task") or "")
+        primary = current if current in activated else activated[0]
+        try:
+            pointer = read_state_file(_stage_path(plan_id, primary))
+            if pointer is not None and pointer.get("status") == "active":
+                _sync_active_pointer(pointer)
+        except Exception:  # noqa: BLE001 — Pointer-Sync ist best-effort
+            logger.debug("stage_bridge: active.json Sync (%s) fehlgeschlagen", primary, exc_info=True)
+    return activated
+
+
+def stage_summary(state: dict) -> dict:
+    """Kompakte Auswertung eines Stage-States fuer Banner und Blockade-Texte."""
+    stages = list(state.get("stages") or [])
+    stage = str(state.get("stage") or "")
+    index = stages.index(stage) + 1 if stage in stages else 0
+    gate_entry = (state.get("gates") or {}).get(stage) or {}
+    gate = str(gate_entry.get("status") or "offen") if isinstance(gate_entry, dict) else "offen"
+    status = str(state.get("status") or "")
+    return {
+        "task_id": str(state.get("task_id") or ""),
+        "plan_id": state.get("plan_id"),
+        "grade": state.get("grade"),
+        "stage": stage,
+        "index": index,
+        "total": len(stages),
+        "status": status,
+        "stale": bool(state.get("stale")),
+        "gate": gate,
+        "done": status == "done",
+    }
+
+
+def next_step(state: dict) -> str:
+    """Naechster stage-Op fuer den aktuellen Zustand."""
+    if str(state.get("status") or "") != "active":
+        return str(state.get("status") or "done")
+    summary = stage_summary(state)
+    if summary["gate"] == "pass" and not summary["stale"]:
+        return "advance"
+    return "gate"
+
+
+def stage_banner_line(state: dict) -> str:
+    """Ein-Zeilen-Banner (identisches Format wie stage.brief.banner_text)."""
+    summary = stage_summary(state)
+    stale = " STALE" if summary["stale"] else ""
+    return (
+        f"[STAGE {summary['index']}/{summary['total']} {summary['stage']}] gate: {summary['gate']}{stale} | "
+        f"task: {summary['task_id']} | naechster: stage op={next_step(state)} task_id={summary['task_id']}"
+    )
+
+
+def stage_block_reason(state: dict | None) -> str | None:
+    """Blockade-Text fuer plan_complete oder None, wenn der Abschluss erlaubt ist."""
+    if state is None:
+        return None
+    status = str(state.get("status") or "")
+    if status in ("done", "aborted"):
+        return None
+    if status == "pending":
+        return (
+            f"Stage-Gate pending: Task {state.get('task_id')!r} ist nicht der aktuelle Plan-Task "
+            "(Status pending). Abschluss erst, wenn der Task aktiv ist "
+            "(current_task/in_progress in plan_follow)."
+        )
+    summary = stage_summary(state)
+    stale = " (stale: Datei seit dem Gate geaendert)" if summary["stale"] else ""
+    scope = f", plan_id={summary['plan_id']}" if summary.get("plan_id") else ""
+    return (
+        f"Stage-Gate offen: Task {summary['task_id']!r} steht auf Stufe "
+        f"{summary['index']}/{summary['total']} {summary['stage']!r} "
+        f"(Gate: {summary['gate']}{stale}). Abschluss erst nach gruenem Gate und letzter Stufe. "
+        f"Naechster Schritt: stage(op={next_step(state)}, task_id={summary['task_id']}{scope}). "
+        "Nicht-Code-Tasks: kind in docs/research/analysis/spec/ops/review/plan/report oder stage=false beim Anlegen."
+    )
+
+
+def is_stage_blocking(state: dict | None) -> bool:
+    """True, wenn der Stage-State den Abschluss blockiert."""
+    return stage_block_reason(state) is not None

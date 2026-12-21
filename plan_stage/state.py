@@ -275,6 +275,67 @@ def validate_ids(plan_id: str | None = None, task_id: str | None = None) -> None
             raise StageError(f"ungueltige {label}: {text!r}")
 
 
+def str_list(value: Any) -> list[str]:
+    """String/Iterable -> bereinigte Liste von Strings (Bruecken-Helfer)."""
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, (list, tuple, set)):
+        return [str(item) for item in value if str(item).strip()]
+    return []
+
+
+def read_state_file(path: Path) -> dict[str, Any] | None:
+    """Liest einen State (mit Migration), ohne zu validieren; None wenn keine Datei."""
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StageError(f"Stage-State nicht lesbar ({path}): {exc}") from exc
+    if not isinstance(data, dict):
+        raise StageError(f"Stage-State ungueltig ({path}): kein JSON-Objekt")
+    try:
+        return migrate_state(data)
+    except StageError as exc:
+        raise StageError(f"Stage-State ungueltig ({path}): {exc}") from exc
+
+
+def mutate_state_file(
+    path: Path, mutate, *, guard=None, sync_active: bool = True
+) -> dict[str, Any] | None:
+    """Locked Read-Mutate-Write eines vorhandenen States; None wenn keine Datei existiert."""
+    if guard is not None:
+        guard(path)
+    if not path.exists():
+        return None
+    with _locked(path):
+        state = read_state_file(path)
+        if not isinstance(state, dict):
+            return state
+        candidate = {**state}
+        candidate["history"] = list(state.get("history") or [])
+        try:
+            changed = bool(mutate(candidate))
+        except Exception as exc:  # noqa: BLE001 — Lifecycle-Mutation darf den Aufrufer nicht kippen
+            logger.warning("stage_bridge: Lifecycle-Mutation %r: %s", path.parent.name, exc)
+            return state
+        if not changed:
+            return state
+        candidate["updated_at"] = now_iso()
+        try:
+            validate_state(candidate)
+            _write_unlocked(candidate, path)
+        except StageError as exc:
+            logger.warning("stage_bridge: Lifecycle-Update verworfen (%s): %s", path.parent.name, exc)
+            return state
+        if sync_active:
+            try:
+                _sync_active(candidate)
+            except Exception:  # noqa: BLE001 — Pointer ist Komfort, nie blockierend
+                logger.debug("stage_bridge: active.json nicht synchronisiert", exc_info=True)
+        return candidate
+
+
 def create_state(
     task_id: str,
     *,
@@ -285,6 +346,8 @@ def create_state(
     globs: list[str] | None = None,
     verify: str = "",
     repo: str = "",
+    status: str = "active",
+    base_head: str | None = None,
 ) -> dict:
     if not isinstance(task_id, str) or not task_id.strip():
         raise StageError("task_id fehlt")
@@ -298,13 +361,13 @@ def create_state(
         "grade": grade,
         "stages": stages,
         "stage": stages[0],
-        "status": "active",
+        "status": status,
         "goal": goal or "",
         "files": list(files or []),
         "globs": list(globs or []),
         "verify": verify or "",
         "repo": repo or "",
-        "base_head": None,
+        "base_head": base_head,
         "gates": {},
         "gate_fingerprint": None,
         "stale": False,

@@ -12,9 +12,10 @@ import signal
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 from .paths import task_dir
-from .state import StageError, now_iso
+from .state import StageError, now_iso, str_list
 
 GATE_TIMEOUT_S = float(os.environ.get("STAGE_GATE_VERIFY_TIMEOUT", "300"))
 
@@ -935,3 +936,138 @@ def verify_result_from_gate(entry: dict) -> dict:
         "deduped": True,
         "reason": str(entry.get("reason") or ""),
     }
+
+
+# ─── Repo-Aufloesung (Bruecken-Helfer, auch vom Stage-Runner nutzbar) ────────
+
+_VERIFY_CD_RE = re.compile(
+    r"""(?:^|[;&|(\n]|\$\()\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s&;|)]+))"""
+)
+
+
+def _expand(path: str | Path) -> Path | None:
+    """Path.expanduser ohne RuntimeError bei unbekanntem ~user."""
+    try:
+        return Path(path).expanduser()
+    except (RuntimeError, OSError, ValueError):
+        return None
+
+
+def _git_toplevel(path: Path) -> str:
+    """Repo-Wurzel (Verzeichnis mit .git) oberhalb von path; '' wenn keine."""
+    candidate = _expand(path)
+    if candidate is None:
+        return ""
+    try:
+        dirs = [candidate] if candidate.is_dir() else []
+        dirs.extend(candidate.parents)
+    except OSError:
+        return ""
+    for directory in dirs:
+        try:
+            if directory.is_dir() and (directory / ".git").exists():
+                return str(directory.resolve())
+        except OSError:
+            continue
+    return ""
+
+
+def resolve_repo(repo: str | None, task: dict[str, Any] | None = None) -> str:
+    """Repo fuer einen Task: Argument > task.repo > git-Toplevel der files > `cd` in verify.
+
+    Ein expliziter Pfad wird expandiert, relative Pfade werden gegen cwd absolut
+    gemacht; existiert das Verzeichnis nicht, wird aus den Task-Daten weitergesucht.
+    """
+    task = task or {}
+    for raw in (repo, task.get("repo")):
+        explicit_raw = str(raw or "").strip()
+        if not explicit_raw:
+            continue
+        explicit = _expand(explicit_raw)
+        if explicit is None:
+            continue
+        if not explicit.is_absolute():
+            explicit = Path.cwd() / explicit
+        if explicit.is_dir():
+            return str(explicit.resolve())
+    for raw in str_list(task.get("files")):
+        path = _expand(str(raw))
+        if path is not None and path.is_absolute():
+            top = _git_toplevel(path)
+            if top:
+                return top
+    for match in _VERIFY_CD_RE.finditer(str(task.get("verify") or "")):
+        raw = next((g for g in match.groups() if g), "")
+        path = _expand(raw)
+        if path is None or not path.is_absolute():
+            continue
+        top = _git_toplevel(path)
+        if top:
+            return top
+    return ""
+
+
+def repair_existing_state(
+    state: dict[str, Any], repo: str = "", task: dict[str, Any] | None = None,
+    *, git_head_fn=None,
+) -> dict[str, Any] | None:
+    """Legacy-State (repo leer, files absolut) reparieren; Rueckgabe: neuer State oder None.
+
+    Erlaubt, solange kein repo-abhaengiges Gate (implement/verify/review/release)
+    gruen ist. Datei-Gates (understand/design) bleiben gueltig; ein vorhandener
+    gate_fingerprint wird neu berechnet.
+    """
+    if state.get("status") != "active":
+        return None
+    gates = state.get("gates") or {}
+    passed = {
+        str(name) for name, entry in gates.items()
+        if isinstance(entry, dict) and entry.get("status") == "pass"
+    }
+    if not passed <= {"understand", "design"}:
+        return None
+    head_fn = git_head_fn or git_head
+    task = task if isinstance(task, dict) else {}
+    candidate = {**state}
+    candidate["history"] = list(state.get("history") or [])
+    candidate["gates"] = {
+        str(name): (dict(entry) if isinstance(entry, dict) else entry)
+        for name, entry in gates.items()
+    }
+    repo_now = str(candidate.get("repo") or "").strip()
+    files_now = str_list(candidate.get("files"))
+    merged = {
+        "repo": str(task.get("repo") or "") or repo_now,
+        "files": [*files_now, *str_list(task.get("files"))],
+        "verify": str(candidate.get("verify") or task.get("verify") or ""),
+    }
+    new_repo = resolve_repo(str(repo or ""), merged)
+    if not new_repo:
+        return None
+    new_files = normalize_files(files_now, new_repo)
+    new_base = candidate.get("base_head")
+    base_backfilled = False
+    if new_base is None:
+        new_base = head_fn(new_repo)
+        base_backfilled = new_base is not None
+    if new_repo == repo_now and new_files == files_now and not base_backfilled:
+        return None
+    candidate["repo"] = new_repo
+    candidate["files"] = new_files
+    if base_backfilled:
+        candidate["base_head"] = new_base
+    if passed and candidate.get("gate_fingerprint"):
+        fingerprint = tree_fingerprint(
+            new_repo, new_files, list(candidate.get("globs") or []), candidate.get("base_head")
+        )
+        candidate["gate_fingerprint"] = fingerprint
+        for name in passed:
+            entry = candidate["gates"].get(name)
+            if isinstance(entry, dict) and "fingerprint" in entry:
+                entry["fingerprint"] = fingerprint
+    candidate["history"].append({
+        "at": now_iso(), "by": "repair", "from": None, "to": candidate.get("stage"),
+        "reason": "repo/files normalisiert",
+    })
+    candidate["updated_at"] = now_iso()
+    return candidate
