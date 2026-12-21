@@ -199,6 +199,7 @@ def tree_fingerprint(
 
     Bewusst ohne HEAD-SHA: ein Commit darf die Evidence nicht stale machen.
     """
+    files = normalize_files(files, repo)
     tree_skip = {
         ".git", "node_modules", ".venv", "venv", "__pycache__",
         ".pytest_cache", ".ruff_cache", ".mypy_cache",
@@ -228,6 +229,46 @@ def tree_fingerprint(
         digest.update(_file_digest(target).encode("utf-8"))
         digest.update(b"\n")
     return digest.hexdigest()[:12]
+
+
+def normalize_files(files: list[str] | None, repo: str | None) -> list[str]:
+    """Deklarierte Pfade: absolute Pfade innerhalb von repo -> repo-relativ (POSIX).
+
+    Relative Pfade bleiben unveraendert (nur fuehrendes "./" faellt weg), absolute
+    Pfade ausserhalb des Repos bleiben absolut (der Aufrufer sieht sie im Feedback).
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+    try:
+        repo_root: Path | None = None
+        if repo and Path(repo).is_dir():
+            repo_root = Path(repo).expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        repo_root = None
+    for raw in files or []:
+        text = str(raw).strip()
+        if not text:
+            continue
+        value = text
+        try:
+            path = Path(text).expanduser()
+        except (RuntimeError, OSError, ValueError):
+            path = None
+        if path is not None and path.is_absolute():
+            if repo_root is not None:
+                try:
+                    rel = path.resolve(strict=False).relative_to(repo_root)
+                except (OSError, ValueError):
+                    rel = None
+                if rel is not None and str(rel) not in ("", "."):
+                    value = rel.as_posix()
+        else:
+            while value.startswith("./"):
+                value = value[2:]
+        if value and value not in seen:
+            seen.add(value)
+            out.append(value)
+    return out
 
 
 def allowed(rel: str, files: list[str], globs: list[str]) -> bool:
@@ -273,7 +314,7 @@ def _implement_gate(state: dict) -> tuple[str, str, dict]:
     repo = state.get("repo") or ""
     if not repo or not Path(repo).is_dir():
         return "fail", "repo fehlt oder ungueltig (stage op=start repo=...)", {}
-    files = state.get("files") or []
+    files = normalize_files(state.get("files") or [], repo)
     globs = state.get("globs") or []
     changed = filter_skipped(changed_paths(repo, state.get("base_head")), repo)
     if not files and not globs:

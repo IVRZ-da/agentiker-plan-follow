@@ -49,7 +49,12 @@ TASKS = [
 
 
 def _create(plan_id: str, tasks: list, **extra):
-    args = {"goal": f"Ziel {plan_id}", "plan_id": plan_id, "tasks": tasks}
+    args = {
+        "goal": f"Ziel {plan_id}",
+        "plan_id": plan_id,
+        "tasks": tasks,
+        "repo": str(plan_core.PLANS_DIR),
+    }
     args.update(extra)
     return _parse(plan_create_tool(args))
 
@@ -74,6 +79,28 @@ def test_plan_create_legt_states_nur_fuer_code_tasks_an(temp_plans, stage_dir):
     # docs ist per Konvention aus (kind in OFF_KINDS)
     assert bridge.read_stage_state("p-auto", "T2") is None
     assert not (stage_dir / "p-auto" / "T2").exists()
+
+
+def test_plan_create_leitet_repo_aus_absoluten_files_ab(temp_plans, stage_dir, tmp_path):
+    repo = tmp_path / "realrepo"
+    (repo / ".git").mkdir(parents=True)
+    task = {
+        "id": "T1", "name": "Fix", "kind": "fix",
+        "files": [str(repo / "x.py")], "verify": "pytest -q",
+    }
+    result = _create("p-infer", [task], repo="")
+    assert result["status"] in ("created", "warning"), result
+    state = bridge.read_stage_state("p-infer", "T1")
+    assert state is not None
+    assert state["repo"] == str(repo.resolve())
+    assert state["files"] == ["x.py"]
+
+
+def test_plan_create_ohne_aufloesbares_repo_kein_state(temp_plans, stage_dir):
+    task = {"id": "T9", "name": "Fix", "kind": "fix", "files": ["x.py"], "verify": "pytest -q"}
+    result = _create("p-norepo", [task], repo="")
+    assert result["status"] in ("created", "warning"), result
+    assert bridge.read_stage_state("p-norepo", "T9") is None
 
 
 def test_plan_create_grade_nach_task(temp_plans, stage_dir):

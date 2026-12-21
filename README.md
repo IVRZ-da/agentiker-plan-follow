@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2406%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2438%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.0
+**Version:** 0.6.1
 
-**Tests:** 2406 tests
+**Tests:** 2438 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.1] — 2026-12-21
+
+### Auto-Init korrekt: Repo-Aufloesung, Pfad-Normalisierung, Opt-out, BRIEFING
+
+
 ## [0.6.0] — 2026-12-20
 
 ### Stage-Gate ist Teil von plan_follow (Phase 2)
@@ -210,19 +215,6 @@ Entscheidung (2026-12-20): Stage-Gate soll bei jeder Code-Arbeit laufen, ohne da
 den Start vergisst. Der Trigger sitzt jetzt in plan_create/plan_complete. Vertrag:
 `docs/STAGE_BRIDGE.md`; Modul: `plan_stage_bridge.py`.
 
-
-## [0.5.66] — 2026-12-19
-
-### auto_verify_task: PATH um User-Bin-Verzeichnisse ergänzt (P0-Stage-Gate-Pilot, m1-verify-path)
-
-Der Gateway-Prozess (systemd) hat eine minimale PATH — `~/.cargo/bin` fehlt dort. Ein Verify wie
-`cargo test` endete deshalb mit exit 127, obwohl derselbe Befehl in der Login-Shell läuft.
-
-- `tools/auto.py`: `_verify_env()` ergänzt die PATH des Verify-Subprozesses um existierende
-  `~/.cargo/bin`, `~/go/bin`, `~/.local/bin`, `~/bin`; bestehende Einträge bleiben vorn, keine
-  Duplikate. `auto_verify_task` übergibt die Umgebung an `Popen`.
-- Tests: `tests/test_p0_verify_path.py` (3 Tests: Ergänzung, kein Duplikat, Integration mit Tool
-  im User-Bin). Repro vorher exit 127, nachher exit 0; Suite: 2100 passed, 7 skipped.
 
 <!-- END README_AUTO -->
 

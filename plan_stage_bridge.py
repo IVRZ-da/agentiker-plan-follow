@@ -27,6 +27,7 @@ import fcntl
 import json
 import logging
 import os
+import re
 import subprocess
 import threading
 import time
@@ -57,6 +58,7 @@ CODE_KINDS: frozenset[str] = frozenset({
 # kind-Werte, die ohne Stage laufen (Opt-out per Konvention).
 OFF_KINDS: frozenset[str] = frozenset({
     "docs", "documentation", "research", "analysis", "spec", "ops",
+    "review", "plan", "report",
 })
 
 # Grade-Mapping wie stage/tool.py:_grade_from_plan_task (bewusst 1:1).
@@ -335,6 +337,162 @@ def _git_head(repo: str) -> str | None:
     return head if proc.returncode == 0 and head else None
 
 
+_VERIFY_CD_RE = re.compile(
+    r"""(?:^|[;&|(\n]|\$\()\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s&;|)]+))"""
+)
+
+
+def _expand(path: str | Path) -> Path | None:
+    """Path.expanduser ohne RuntimeError bei unbekanntem ~user."""
+    try:
+        return Path(path).expanduser()
+    except (RuntimeError, OSError, ValueError):
+        return None
+
+
+def _git_toplevel(path: Path) -> str:
+    """Repo-Wurzel (Verzeichnis mit .git) oberhalb von path; '' wenn keine."""
+    candidate = _expand(path)
+    if candidate is None:
+        return ""
+    try:
+        dirs = [candidate] if candidate.is_dir() else []
+        dirs.extend(candidate.parents)
+    except OSError:
+        return ""
+    for directory in dirs:
+        try:
+            if directory.is_dir() and (directory / ".git").exists():
+                return str(directory.resolve())
+        except OSError:
+            continue
+    return ""
+
+
+def resolve_repo(repo: str | None, task: dict[str, Any] | None = None) -> str:
+    """Repo fuer einen Task: Argument > task.repo > git-Toplevel der files > `cd` in verify.
+
+    Ein expliziter Pfad wird expandiert, relative Pfade werden gegen cwd absolut
+    gemacht; existiert das Verzeichnis nicht, wird aus den Task-Daten weitergesucht.
+    """
+    task = task or {}
+    for raw in (repo, task.get("repo")):
+        explicit_raw = str(raw or "").strip()
+        if not explicit_raw:
+            continue
+        explicit = _expand(explicit_raw)
+        if explicit is None:
+            continue
+        if not explicit.is_absolute():
+            explicit = Path.cwd() / explicit
+        if explicit.is_dir():
+            return str(explicit.resolve())
+    for raw in _str_list(task.get("files")):
+        path = _expand(str(raw))
+        if path is not None and path.is_absolute():
+            top = _git_toplevel(path)
+            if top:
+                return top
+    for match in _VERIFY_CD_RE.finditer(str(task.get("verify") or "")):
+        raw = next((g for g in match.groups() if g), "")
+        path = _expand(raw)
+        if path is None:
+            continue
+        if not path.is_absolute():
+            continue
+        top = _git_toplevel(path)
+        if top:
+            return top
+    return ""
+
+
+def normalize_files(repo: str, files: list[str] | None) -> list[str]:
+    """plan_stage.gates.normalize_files — eine Implementierung fuer Gate und Bruecke."""
+    from .plan_stage.gates import normalize_files as _normalize
+
+    return _normalize(files, repo)
+
+
+def _write_briefing(state: dict[str, Any], folder: Path) -> None:
+    """BRIEFING.md beim Anlegen schreiben (Deliverables sichtbar ohne extra op)."""
+    try:
+        from .plan_stage.brief import render_brief
+
+        path = folder / "BRIEFING.md"
+        tmp = path.with_name(f"{path.name}.tmp.{_tmp_suffix()}")
+        tmp.write_text(render_brief(state), encoding="utf-8")
+        tmp.replace(path)
+    except Exception as exc:  # noqa: BLE001 — Briefing ist Komfort, nie blockierend
+        logger.warning("stage_bridge: BRIEFING.md nicht geschrieben: %s", exc)
+
+
+def _repair_existing_state(
+    state: dict[str, Any], repo: str = "", task: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """Legacy-State (repo leer, files absolut) reparieren; Rueckgabe: neuer State oder None.
+
+    Erlaubt, solange kein repo-abhaengiges Gate (implement/verify/review/release)
+    gruen ist. Datei-Gates (understand/design) bleiben gueltig; ein vorhandener
+    gate_fingerprint wird neu berechnet.
+    """
+    if state.get("status") != "active":
+        return None
+    gates = state.get("gates") or {}
+    passed = {
+        str(name) for name, entry in gates.items()
+        if isinstance(entry, dict) and entry.get("status") == "pass"
+    }
+    if not passed <= {"understand", "design"}:
+        return None
+    task = task if isinstance(task, dict) else {}
+    candidate = {**state}
+    candidate["history"] = list(state.get("history") or [])
+    candidate["gates"] = {
+        str(name): (dict(entry) if isinstance(entry, dict) else entry)
+        for name, entry in gates.items()
+    }
+    repo_now = str(candidate.get("repo") or "").strip()
+    files_now = _str_list(candidate.get("files"))
+    merged = {
+        "repo": str(task.get("repo") or "") or repo_now,
+        "files": [*files_now, *_str_list(task.get("files"))],
+        "verify": str(candidate.get("verify") or task.get("verify") or ""),
+    }
+    new_repo = resolve_repo(str(repo or ""), merged)
+    if not new_repo:
+        return None
+    new_files = normalize_files(new_repo, files_now)
+    new_base = candidate.get("base_head")
+    base_backfilled = False
+    if new_base is None:
+        new_base = _git_head(new_repo)
+        base_backfilled = new_base is not None
+    if new_repo == repo_now and new_files == files_now and not base_backfilled:
+        return None
+    candidate["repo"] = new_repo
+    candidate["files"] = new_files
+    if base_backfilled:
+        candidate["base_head"] = new_base
+    fingerprint = None
+    if passed and candidate.get("gate_fingerprint"):
+        from .plan_stage.gates import tree_fingerprint
+
+        fingerprint = tree_fingerprint(
+            new_repo, new_files, list(candidate.get("globs") or []), candidate.get("base_head")
+        )
+        candidate["gate_fingerprint"] = fingerprint
+        for name in passed:
+            entry = candidate["gates"].get(name)
+            if isinstance(entry, dict) and "fingerprint" in entry:
+                entry["fingerprint"] = fingerprint
+    candidate["history"].append({
+        "at": _now_iso(), "by": "repair", "from": None, "to": candidate.get("stage"),
+        "reason": "repo/files normalisiert",
+    })
+    candidate["updated_at"] = _now_iso()
+    return candidate
+
+
 def ensure_stage_state(
     plan_id: str | None,
     task: dict[str, Any],
@@ -344,9 +502,12 @@ def ensure_stage_state(
     """Legt fuer einen Code-Task den initialen Stage-State an (idempotent).
 
     Rueckgabe:
-      * None, wenn is_code_task(task) False ist (Opt-out/Nicht-Code-Kind)
-      * existierender State unveraendert, wenn schon einer da ist
-      * der neu geschriebene State sonst
+      * None, wenn is_code_task(task) False ist (Opt-out/Nicht-Code-Kind) oder
+        kein Repo aufloesbar ist (repo-Argument, task.repo, git-Toplevel der
+        deklarierten files, fuehrendes `cd` im verify-Command)
+      * existierender State (Legacy-States ohne gruenes Gate werden vorher
+        repariert: repo aufgeloest, absolute files relativiert)
+      * der neu geschriebene State sonst; BRIEFING.md liegt dann bereits im Task-Ordner
 
     Wirft StageBridgeError bei fehlender Task-ID oder ungueltigen IDs.
     """
@@ -357,23 +518,54 @@ def ensure_stage_state(
         raise StageBridgeError("Task ohne id — kann keinen Stage-State anlegen")
     path = stage_state_path(plan_id, task_id)
     _assert_writable(path)
+    pre_repo = ""
+    if not path.exists():
+        pre_repo = resolve_repo(repo, task)
+        if not pre_repo:
+            logger.warning(
+                "stage_bridge: Task %r uebersprungen — kein Repo aufloesbar (repo/files/verify)",
+                task_id,
+            )
+            return None
     with _locked(path):
         existing = _read_state_file(path)
         if existing is not None:
+            if isinstance(existing, dict):
+                repaired = _repair_existing_state(existing, repo, task)
+                briefing_stale = False
+                if repaired is not None:
+                    try:
+                        validate_state(repaired)
+                    except StageBridgeError as exc:
+                        logger.warning("stage_bridge: Reparatur verworfen (%s): %s", task_id, exc)
+                    else:
+                        _write_unlocked(repaired, path)
+                        existing = repaired
+                        briefing_stale = True
+                briefing = path.parent / "BRIEFING.md"
+                if briefing_stale or not briefing.exists():
+                    _write_briefing(existing, path.parent)
             return existing
-        task_repo = repo or str(task.get("repo") or "")
+        task_repo = pre_repo or resolve_repo(repo, task)
+        if not task_repo:
+            logger.warning(
+                "stage_bridge: Task %r uebersprungen — kein Repo aufloesbar (repo/files/verify)",
+                task_id,
+            )
+            return None
         state = build_initial_state(
             plan_id,
             task_id,
             grade=grade_for_task(task),
             goal=str(task.get("name") or ""),
-            files=_str_list(task.get("files")),
+            files=normalize_files(task_repo, _str_list(task.get("files"))),
             globs=_str_list(task.get("globs")),
             verify=str(task.get("verify") or ""),
             repo=task_repo,
             base_head=_git_head(task_repo),
         )
         _write_unlocked(state, path)
+        _write_briefing(state, path.parent)
     return state
 
 
@@ -440,7 +632,7 @@ def stage_block_reason(state: dict[str, Any] | None) -> str | None:
         f"{summary['index']}/{summary['total']} {summary['stage']!r} "
         f"(Gate: {summary['gate']}{stale}). Abschluss erst nach gruenem Gate und letzter Stufe. "
         f"Naechster Schritt: stage(op={next_step(state)}, task_id={summary['task_id']}{scope}). "
-        "Nicht-Code-Tasks: kind in docs/research/analysis/spec/ops oder stage=false beim Anlegen."
+        "Nicht-Code-Tasks: kind in docs/research/analysis/spec/ops/review/plan/report oder stage=false beim Anlegen."
     )
 
 
@@ -464,7 +656,9 @@ __all__ = [
     "is_code_task",
     "is_stage_blocking",
     "next_step",
+    "normalize_files",
     "read_stage_state",
+    "resolve_repo",
     "save_stage_state",
     "stage_banner_line",
     "stage_block_reason",

@@ -51,7 +51,12 @@ TASK = {
 
 
 def _setup(plan_id: str, **state_fields) -> None:
-    out = _parse(plan_create_tool({"goal": f"Ziel {plan_id}", "plan_id": plan_id, "tasks": [TASK]}))
+    out = _parse(plan_create_tool({
+        "goal": f"Ziel {plan_id}",
+        "plan_id": plan_id,
+        "tasks": [TASK],
+        "repo": str(plan_core.PLANS_DIR),
+    }))
     assert out["status"] in ("created", "warning"), out
     state = bridge.read_stage_state(plan_id, "T1")
     assert state is not None

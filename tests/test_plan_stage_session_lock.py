@@ -46,7 +46,12 @@ CODE_TASK = {"id": "T1", "name": "Fix", "kind": "fix", "files": ["a.py"], "verif
 
 
 def _create(plan_id: str) -> dict:
-    out = _parse(plan_create_tool({"goal": f"Ziel {plan_id}", "plan_id": plan_id, "tasks": [CODE_TASK]}))
+    out = _parse(plan_create_tool({
+        "goal": f"Ziel {plan_id}",
+        "plan_id": plan_id,
+        "tasks": [CODE_TASK],
+        "repo": str(plan_core.PLANS_DIR),
+    }))
     assert out["status"] in ("created", "warning"), out
     return out
 

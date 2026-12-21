@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.1] — 2026-12-21
+
+### Auto-Init korrekt: Repo-Aufloesung, Pfad-Normalisierung, Opt-out, BRIEFING
+
+- Repo-Aufloesung (`plan_stage_bridge.resolve_repo`): Argument > `task.repo` > git-Toplevel
+  der deklarierten files > `cd` im verify-Command (auch mit Prefix/Quotes). Explizite Pfade
+  werden expandiert/absolutiert und nur akzeptiert, wenn das Verzeichnis existiert. Bleibt
+  das Repo leer, entsteht kein Stage-State (logger.warning) statt eines States, der sicher
+  am implement-Gate scheitert.
+- Pfad-Normalisierung (`plan_stage.gates.normalize_files`): absolute files innerhalb des Repos
+  werden repo-relativ gespeichert; `_implement_gate` und `tree_fingerprint` normalisieren
+  ebenfalls, sodass bestehende States mit absoluten Pfaden das Gate bestehen.
+- Opt-out erweitert: `OFF_KINDS` enthaelt zusaetzlich `review`, `plan`, `report` (die
+  Template-Review-Tasks a4/dc4/s4 bekamen bisher einen M-State ohne Aenderung im Repo).
+- Legacy-Reparatur: aktive States werden bei `ensure_stage_state` normalisiert (repo/files,
+  base_head nachgezogen, `gate_fingerprint` neu berechnet, History-Eintrag `by=repair`),
+  solange kein repo-abhaengiges Gate (implement/verify/review/release) gruen ist; ein
+  fehlendes `BRIEFING.md` wird fuer bestehende States ergaenzt.
+- `BRIEFING.md` wird beim Anlegen des States in den Task-Ordner geschrieben und nach einer
+  Reparatur neu erzeugt.
+- Referenz/Doku nachgezogen: `references/plan_stage.md` (Auto-Init, Opt-out) und
+  `docs/STAGE_BRIDGE.md` (API: `resolve_repo`, `normalize_files`).
+- Tests: Stage-Teilmenge 326 passed.
+
 ## [0.6.0] — 2026-12-20
 
 ### Stage-Gate ist Teil von plan_follow (Phase 2)

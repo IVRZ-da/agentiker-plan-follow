@@ -6,9 +6,22 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
 
 ## Opt-out-Regel (Entscheidung 2026-12-20)
 
-- Kein Stage-State fuer `kind` in `docs`, `documentation`, `research`, `analysis`, `spec`, `ops`.
+- Kein Stage-State fuer `kind` in `docs`, `documentation`, `research`, `analysis`, `spec`, `ops`,
+  `review`, `plan`, `report`.
 - Explizit aus: Task-Feld `stage: false` / `stage=false` (wird persistiert; fehlt das Feld, ist Stage an).
 - Alles andere (feature/fix/refactor/…, auch ohne kind mit `verify`) bekommt Stage.
+
+## Auto-Init (ab 0.6.1)
+
+- `ensure_stage_state` loest das Repo auf: repo-Argument > `task.repo` > git-Toplevel der
+  deklarierten `files` > `cd` im `verify`-Command (auch Prefix/Quotes/mehrzeilig/`$(...)`).
+  Ist kein Repo aufloesbar, entsteht kein State (logger.warning).
+- Explizite Repo-Pfade werden expandiert/absolutiert und nur als existierendes Verzeichnis
+  akzeptiert; absolute `files` innerhalb des Repos speichert der State repo-relativ
+  (`plan_stage.gates.normalize_files`, ebenso in `_implement_gate`/`tree_fingerprint`).
+- `BRIEFING.md` liegt beim Anlegen im Task-Ordner. Aktive Legacy-States ohne repo-abhaengiges
+  gruenes Gate (implement/verify/review/release) repariert `ensure_stage_state`: repo/files,
+  `base_head`, `gate_fingerprint` neu, History-Eintrag `by=repair`.
 
 ## Grade und Stufen
 

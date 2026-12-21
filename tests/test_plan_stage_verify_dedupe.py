@@ -45,7 +45,12 @@ DOCS_TASK = {"id": "D1", "name": "Doku", "kind": "docs", "verify": "test -f docs
 
 
 def _create(plan_id: str, tasks: list) -> dict:
-    out = _parse(plan_create_tool({"goal": f"Ziel {plan_id}", "plan_id": plan_id, "tasks": tasks}))
+    out = _parse(plan_create_tool({
+        "goal": f"Ziel {plan_id}",
+        "plan_id": plan_id,
+        "tasks": tasks,
+        "repo": str(plan_core.PLANS_DIR),
+    }))
     assert out["status"] in ("created", "warning"), out
     return out
 

@@ -3,9 +3,26 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 from plan_follow import plan_stage_bridge as bridge
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _git_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {"PATH": "/usr/bin:/bin"}
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, env=env)
+    (repo / "a.py").write_text("print('a')\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.py"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True, env=env)
+    return repo
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +98,11 @@ def test_grade_for_task_tolerates_non_mapping_values():
 # ─── Code-/Opt-out-Regel ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(
-    "kind", ["docs", "documentation", "research", "analysis", "spec", "ops", "DOCS", " Research "],
+    "kind",
+    [
+        "docs", "documentation", "research", "analysis", "spec", "ops",
+        "review", "plan", "report", "DOCS", " Research ",
+    ],
 )
 def test_is_code_task_off_kinds_are_never_stage(kind):
     task = _task(kind=kind)  # hat files+verify -> trotzdem aus
@@ -326,23 +347,26 @@ def test_ensure_stage_state_guard_before_mkdir(tmp_path, monkeypatch):
 # ─── ensure_stage_state ──────────────────────────────────────────────────────
 
 def test_ensure_stage_state_creates_for_code_task(_isolate_stage_data):
-    state = bridge.ensure_stage_state("plan1", _task(), repo="/home/jo/dev/plugins/plan_follow")
+    state = bridge.ensure_stage_state("plan1", _task(), repo=str(ROOT))
     assert state is not None
     assert state["grade"] == "M"
     assert state["plan_id"] == "plan1"
     assert state["task_id"] == "t1"
     assert state["goal"] == "Fix bridge"
-    assert state["files"] == ["/home/jo/dev/plugins/plan_follow/plan_core.py"]
+    assert state["files"] == ["plan_core.py"]
     assert state["verify"] == "pytest -q"
-    assert state["repo"] == "/home/jo/dev/plugins/plan_follow"
+    assert state["repo"] == str(ROOT)
     assert bridge.read_stage_state("plan1", "t1") == state
+    assert (bridge.stage_task_dir("plan1", "t1") / "BRIEFING.md").is_file()
 
 
 def test_ensure_stage_state_is_idempotent(_isolate_stage_data):
-    first = bridge.ensure_stage_state("plan1", _task())
+    first = bridge.ensure_stage_state("plan1", _task(), repo=str(ROOT))
     path = bridge.stage_state_path("plan1", "t1")
     before = path.read_text(encoding="utf-8")
-    second = bridge.ensure_stage_state("plan1", _task(verify="anderer befehl", files=["x.py"]))
+    second = bridge.ensure_stage_state(
+        "plan1", _task(verify="anderer befehl", files=["x.py"]), repo=str(ROOT)
+    )
     assert second == first
     assert path.read_text(encoding="utf-8") == before
 
@@ -354,22 +378,241 @@ def test_ensure_stage_state_keeps_existing_status(_isolate_stage_data):
     assert again["status"] == "done"
 
 
-def test_ensure_stage_state_uses_git_head(monkeypatch):
-    monkeypatch.setattr(bridge, "_git_head", lambda repo: "deadbeef" if repo == "/repo" else None)
-    state = bridge.ensure_stage_state("plan1", _task(), repo="/repo")
+def test_ensure_stage_state_uses_git_head(tmp_path, monkeypatch):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    expected_repo = str(repo_dir.resolve())
+    monkeypatch.setattr(
+        bridge, "_git_head", lambda repo: "deadbeef" if repo == expected_repo else None
+    )
+    state = bridge.ensure_stage_state("plan1", _task(), repo=str(repo_dir))
     assert state is not None
     assert state["base_head"] == "deadbeef"
-    assert state["repo"] == "/repo"
+    assert state["repo"] == expected_repo
 
 
-def test_ensure_stage_state_base_head_none_without_repo():
-    state = bridge.ensure_stage_state("plan1", _task())
+def test_ensure_stage_state_skips_without_resolvable_repo(_isolate_stage_data):
+    task = _task(files=["relative/a.py"], verify="pytest -q")
+    assert bridge.resolve_repo("", task) == ""
+    assert bridge.ensure_stage_state("plan1", task) is None
+    assert bridge.read_stage_state("plan1", "t1") is None
+    assert not bridge.stage_state_path("plan1", "t1").parent.exists()
+
+
+def test_resolve_repo_from_absolute_declared_file(tmp_path):
+    repo = _git_repo(tmp_path)
+    task = _task(files=[str(repo / "a.py")], repo="")
+    assert bridge.resolve_repo("", task) == str(repo)
+
+
+def test_resolve_repo_from_verify_cd(tmp_path):
+    repo = _git_repo(tmp_path)
+    task = _task(files=[], verify=f"cd {repo} && exit 0")
+    assert bridge.resolve_repo("", task) == str(repo)
+
+
+def test_resolve_repo_prefers_explicit_argument(tmp_path):
+    repo = _git_repo(tmp_path)
+    explizit = tmp_path / "explizit"
+    explizit.mkdir()
+    assert bridge.resolve_repo(str(explizit), _task(files=[str(repo / "a.py")])) == str(explizit.resolve())
+
+
+def test_resolve_repo_ignoriert_nicht_existierenden_expliziten_pfad(tmp_path):
+    repo = _git_repo(tmp_path)
+    task = _task(files=[str(repo / "a.py")])
+    assert bridge.resolve_repo("/gibt/es/nicht", task) == str(repo)
+
+
+def test_resolve_repo_macht_relativen_expliziten_pfad_absolut(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert bridge.resolve_repo("repo", _task(files=[])) == str(repo.resolve())
+
+
+def test_resolve_repo_quoted_cd_mit_leerzeichen_und_prefix(tmp_path):
+    repo = tmp_path / "re po"
+    (repo / ".git").mkdir(parents=True)
+    task = _task(files=[], verify=f"set -e; cd \"{repo}\" && exit 0")
+    assert bridge.resolve_repo("", task) == str(repo.resolve())
+
+
+def test_resolve_repo_unbekannter_benutzer_ist_none(tmp_path):
+    task = _task(files=["~gibtesnicht_xyz/a.py"], verify="")
+    assert bridge.resolve_repo("", task) == ""
+
+
+def test_resolve_repo_empty_when_nothing_resolvable(_isolate_stage_data):
+    assert bridge.resolve_repo("", _task(files=["rel/a.py"], verify="pytest -q")) == ""
+
+
+def test_ensure_stage_state_normalisiert_absolute_pfade_und_legt_briefing_an(tmp_path):
+    repo = _git_repo(tmp_path)
+    task = _task(files=[str(repo / "a.py")], repo="")
+    state = bridge.ensure_stage_state("plan1", task)
+    assert state is not None
+    assert state["repo"] == str(repo)
+    assert state["files"] == ["a.py"]
+    assert state["base_head"]
+    briefing = bridge.stage_task_dir("plan1", "t1") / "BRIEFING.md"
+    assert briefing.is_file()
+    assert "t1" in briefing.read_text(encoding="utf-8")
+
+
+def test_ensure_stage_state_repariert_legacy_state_vor_gruenem_gate(tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo="",
+        files=[str(repo / "a.py")], verify="pytest -q",
+    )
+    bridge.save_stage_state(legacy)
+    state = bridge.ensure_stage_state("plan1", _task(files=[str(repo / "a.py")], repo=""))
+    assert state is not None
+    assert state["repo"] == str(repo)
+    assert state["files"] == ["a.py"]
+    assert state["base_head"]
+    assert state["history"][-1]["by"] == "repair"
+
+
+def test_ensure_stage_state_repariert_nach_datei_gate_und_rechnet_fingerprint_neu(tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo="",
+        files=[str(repo / "a.py")], verify="pytest -q",
+    )
+    legacy["gates"] = {"understand": {"status": "pass", "fingerprint": "alterfingerprint"}}
+    legacy["gate_fingerprint"] = "alterfingerprint"
+    bridge.save_stage_state(legacy)
+    state = bridge.ensure_stage_state("plan1", _task(files=[str(repo / "a.py")], repo=""))
+    assert state is not None
+    assert state["repo"] == str(repo)
+    assert state["files"] == ["a.py"]
+    assert state["gate_fingerprint"] != "alterfingerprint"
+    assert state["gates"]["understand"]["fingerprint"] == state["gate_fingerprint"]
+    assert state["history"][-1]["by"] == "repair"
+
+
+@pytest.mark.parametrize("gate", ["implement", "verify", "review", "release"])
+def test_ensure_stage_state_repariert_nicht_nach_repo_gate(gate, tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo="",
+        files=[str(repo / "a.py")], verify="pytest -q",
+    )
+    legacy["gates"] = {gate: {"status": "pass"}}
+    bridge.save_stage_state(legacy)
+    state = bridge.ensure_stage_state("plan1", _task(files=[str(repo / "a.py")], repo=""))
     assert state is not None
     assert state["repo"] == ""
-    assert state["base_head"] is None
+    assert state["files"] == [str(repo / "a.py")]
 
 
-def test_ensure_stage_state_unknown_kind_without_verify_is_none():
+def test_repair_nutzt_task_repo(tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo="",
+        files=["a.py"], verify="pytest -q",
+    )
+    bridge.save_stage_state(legacy)
+    state = bridge.ensure_stage_state("plan1", _task(files=["a.py"], repo=str(repo)), repo="")
+    assert state is not None
+    assert state["repo"] == str(repo)
+
+
+def test_repair_ersetzt_veraltetes_state_repo_durch_argument(tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo=str(tmp_path / "gone"),
+        files=["a.py"], verify="pytest -q",
+    )
+    bridge.save_stage_state(legacy)
+    state = bridge.ensure_stage_state(
+        "plan1", _task(files=["a.py"], repo=""), repo=str(repo)
+    )
+    assert state is not None
+    assert state["repo"] == str(repo)
+    assert state["history"][-1]["by"] == "repair"
+
+
+def test_blockade_hinweis_nennt_neue_opt_out_kinds():
+    state = bridge.build_initial_state("p", "t1", grade="M", repo="/r", files=[], verify="true")
+    text = bridge.stage_block_reason(state)
+    assert text is not None
+    assert "review/plan/report" in text
+
+
+def test_repair_idempotent_und_briefing_neu(tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo="",
+        files=[str(repo / "a.py")], verify="pytest -q",
+    )
+    folder = bridge.stage_task_dir("plan1", "t1")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "BRIEFING.md").write_text("ALT\n", encoding="utf-8")
+    bridge.save_stage_state(legacy)
+
+    first = bridge.ensure_stage_state("plan1", _task(files=[str(repo / "a.py")], repo=""))
+    assert first is not None and first["repo"] == str(repo)
+    text = (folder / "BRIEFING.md").read_text(encoding="utf-8")
+    assert text != "ALT\n" and str(repo) in text
+
+    path = bridge.stage_state_path("plan1", "t1")
+    before = path.read_text(encoding="utf-8")
+    second = bridge.ensure_stage_state("plan1", _task(files=[str(repo / "a.py")], repo=""))
+    assert path.read_text(encoding="utf-8") == before
+    assert [h for h in second["history"] if h.get("by") == "repair"] == [
+        h for h in first["history"] if h.get("by") == "repair"
+    ]
+
+
+def test_bestehendes_briefing_bleibt_ohne_reparatur(tmp_path):
+    repo = _git_repo(tmp_path)
+    bridge.ensure_stage_state("plan1", _task(), repo=str(repo))
+    briefing = bridge.stage_task_dir("plan1", "t1") / "BRIEFING.md"
+    briefing.write_text("EIGEN\n", encoding="utf-8")
+    bridge.ensure_stage_state("plan1", _task(), repo=str(repo))
+    assert briefing.read_text(encoding="utf-8") == "EIGEN\n"
+
+
+def test_resolve_repo_mehrzeilig_und_subshell_cd(tmp_path):
+    repo = _git_repo(tmp_path)
+    multiline = _task(files=[], verify=f"set -e\ncd {repo}\nexit 0")
+    assert bridge.resolve_repo("", multiline) == str(repo)
+    subshell = _task(files=[], verify=f'test -z "$(cd {repo} && git status --porcelain)"')
+    assert bridge.resolve_repo("", subshell) == str(repo)
+
+
+def test_resolve_repo_task_repo_fallback_wenn_argument_ungueltig(tmp_path):
+    repo = _git_repo(tmp_path)
+    task = _task(files=[], repo=str(repo), verify="")
+    assert bridge.resolve_repo("/gibt/es/nicht", task) == str(repo)
+
+
+def test_ensure_stage_state_nutzt_task_repo(tmp_path):
+    repo = _git_repo(tmp_path)
+    task = _task(files=[], repo=str(repo), verify="pytest -q")
+    state = bridge.ensure_stage_state("plan1", task, repo="")
+    assert state is not None
+    assert state["repo"] == str(repo)
+
+
+def test_ensure_stage_state_repariert_relative_files_mit_repo_argument(tmp_path):
+    repo = _git_repo(tmp_path)
+    legacy = bridge.build_initial_state(
+        "plan1", "t1", grade="M", goal="alt", repo="",
+        files=["a.py"], verify="pytest -q",
+    )
+    bridge.save_stage_state(legacy)
+    state = bridge.ensure_stage_state("plan1", _task(files=["a.py"], repo=""), repo=str(repo))
+    assert state is not None
+    assert state["repo"] == str(repo)
+    assert state["files"] == ["a.py"]
+    briefing = bridge.stage_task_dir("plan1", "t1") / "BRIEFING.md"
+    assert briefing.is_file()
+
+
+def test_ensure_stage_state_unknown_kind_without_verify_is_none(_isolate_stage_data):
     task = {"id": "t1", "name": "irgendwas", "kind": None}
     assert bridge.ensure_stage_state("plan1", task) is None
 
@@ -379,8 +622,10 @@ def test_ensure_stage_state_requires_task_id():
         bridge.ensure_stage_state("plan1", {"kind": "fix"})
 
 
-def test_ensure_stage_state_uses_task_id_alias():
-    state = bridge.ensure_stage_state("plan1", {"task_id": "alias1", "kind": "fix"})
+def test_ensure_stage_state_uses_task_id_alias(tmp_path):
+    state = bridge.ensure_stage_state(
+        "plan1", {"task_id": "alias1", "kind": "fix"}, repo=str(tmp_path)
+    )
     assert state is not None
     assert state["task_id"] == "alias1"
 

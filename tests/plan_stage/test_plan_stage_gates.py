@@ -54,6 +54,28 @@ def test_implement_gate_passes_declared(repo):
     assert "a.py" in evidence["changed"]
 
 
+def test_implement_gate_accepts_absolute_declared_files(repo):
+    state = _mk(repo=repo, files=[str(repo / "a.py")])
+    (repo / "a.py").write_text("print('neu')\n")
+    status, reason, evidence = gates.check_gate(state, "implement")
+    assert status == "pass", reason
+    assert evidence["changed"] == ["a.py"]
+
+
+def test_normalize_files_keeps_outside_absolute_and_relativizes_inside(repo):
+    outside = "/tmp/ausserhalb/repo.txt"
+    assert gates.normalize_files([str(repo / "a.py"), "a.py", "./b.py", outside], str(repo)) == [
+        "a.py", "b.py", outside,
+    ]
+    assert gates.normalize_files(["a.py"], "") == ["a.py"]
+
+
+def test_tree_fingerprint_normalisiert_absolute_files(repo):
+    abs_fp = gates.tree_fingerprint(str(repo), [str(repo / "a.py")], [], None)
+    rel_fp = gates.tree_fingerprint(str(repo), ["a.py"], [], None)
+    assert abs_fp == rel_fp
+
+
 def test_implement_gate_globs(repo):
     state = _mk(repo=repo, globs=["*.py"])
     (repo / "a.py").write_text("print('x')\n")

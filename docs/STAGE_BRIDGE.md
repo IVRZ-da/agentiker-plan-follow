@@ -19,7 +19,7 @@ Implementierung: `plan_stage_bridge.py`, Tests: `tests/test_plan_stage_bridge.py
 | Frage | Entscheidung |
 |---|---|
 | Wann ist Stage an? | Default an fuer Code-Tasks; Opt-out per Konvention und per Flag |
-| Opt-out per Konvention | `kind` in `docs`, `documentation`, `research`, `analysis`, `spec`, `ops` -> nie Stage |
+| Opt-out per Konvention | `kind` in `docs`, `documentation`, `research`, `analysis`, `spec`, `ops`, `review`, `plan`, `report` -> nie Stage |
 | Opt-out per Flag | `task["stage"] is False` -> nie Stage (bool, kein String) |
 | Grade S | Auto-Advance erlaubt: gruenes Gate fuehrt automatisch auf die naechste Stufe (`implement` -> `verify` -> `done`) |
 | Grade M/L | Stufenwechsel bleibt manuell (`stage op=advance`), Review-Gate gilt |
@@ -46,7 +46,8 @@ Implementierung: `plan_stage_bridge.py`, Tests: `tests/test_plan_stage_bridge.py
 Der plan_follow-Task bleibt Quelle der Deklaration (name, files, globs, verify,
 kind, review_profile). Der Stage-State ist Quelle des Fortschritts (stage,
 gates, stale, status). Kein Feld wird doppelt gepflegt: `ensure_stage_state`
-legt nur an (idempotent), `save_stage_state` valdiert vor dem Schreiben.
+ist idempotent (legt an, repariert aktive Legacy-States ohne repo-abhaengiges
+gruenes Gate, schreibt BRIEFING.md), `save_stage_state` validiert vor dem Schreiben.
 
 ## Grade-Mapping (`grade_for_task`)
 
@@ -76,7 +77,8 @@ verify-Gate haengenbleiben. Ein Task mit `verify` und ohne kind ist Code-Arbeit.
 `CODE_KINDS`: feature, fix, bugfix, refactor, refactoring, code, implementation,
 test, testing, release, deploy, infrastructure.
 
-`OFF_KINDS`: docs, documentation, research, analysis, spec, ops.
+`OFF_KINDS`: docs, documentation, research, analysis, spec, ops (seit 0.6.1 zusaetzlich
+review, plan, report).
 
 ## API (plan_stage_bridge)
 
@@ -88,7 +90,9 @@ test, testing, release, deploy, infrastructure.
 | `stage_state_path(plan_id, task_id) / stage_task_dir(...)` | Pfad, validiert IDs (kein `/`, `\\`, `..`) |
 | `read_stage_state(plan_id, task_id) -> dict|None` | Lesen; wirft bei kaputter Datei |
 | `build_initial_state(...)` | State-Dict Version 1 (wie `stage create_state`), validiert |
-| `ensure_stage_state(plan_id, task, repo="")` | idempotent; `None` wenn kein Code-Task; setzt `base_head` per `git rev-parse HEAD` |
+| `ensure_stage_state(plan_id, task, repo="")` | idempotent; `None` wenn kein Code-Task oder kein Repo aufloesbar (repo-Argument, task.repo, git-Toplevel der files, `cd` in verify); setzt `base_head` per `git rev-parse HEAD`; schreibt `BRIEFING.md`; repariert aktive Legacy-States ohne repo-abhaengiges gruenes Gate |
+| `resolve_repo(repo, task) -> str` | Repo-Aufloesung in der Reihenfolge Argument > task.repo > git-Toplevel der files > `cd` in verify; explizite Pfade expandiert/absolutiert und nur als existierendes Verzeichnis; `""` wenn nicht aufloesbar |
+| `normalize_files(repo, files) -> list[str]` | absolute Pfade innerhalb des Repos -> repo-relativ (delegiert an `plan_stage.gates.normalize_files`) |
 | `save_stage_state(state) -> Path` | atomarer Write unter Lock |
 | `stage_summary(state)` | `task_id, plan_id, grade, stage, index, total, status, stale, gate, done` |
 | `next_step(state)` | `gate` / `advance` / `done` / `aborted` |
