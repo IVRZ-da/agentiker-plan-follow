@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.13] — 2026-12-21
+
+### Doku-Gewicht
+
+- `skills/SKILL.md`: 56,5 KB -> 18,2 KB. Drei grosse Bloecke nach
+  `skills/references/` ausgelagert (lazy via skill_view):
+  `ops-infra-plaene-ohne-code.md` (29,9 KB), `review-workflow.md` (5,8 KB),
+  `peer-review.md` (4,5 KB); im Skill bleibt je ein Kurzabschnitt mit Verweis.
+- Bug-Hunt-Reports: 8 alte Berichte (2026-11-22 x5, 2026-12-02 x2,
+  2026-12-13-bestand) nach `docs/archive/` verschoben, `docs/archive/README.md`
+  als Index; der neueste Report (2026-12-13-report) bleibt in `references/`.
+  Interne Links und die vier CHANGELOG-Verweise zeigen auf die neuen Pfade.
+- `plan_roadmap`-Schema: 1584 Zeichen (Budget 2500, unveraendert).
+- Tests: `tests/test_docs_weight.py` (9 Tests: Skill-Budget <= 20 KB,
+  Verweise/Links, Archiv-Vollstaendigkeit, README-Index, keine toten
+  Doku-Links, Schema-Budget).
+
 ## [0.6.12] — 2026-12-21
 
 ### Bridge-Slim: duenner Adapter statt 955 Zeilen
@@ -1050,7 +1067,7 @@ unverändert grün — er beschreibt jetzt das korrekte Verhalten.
 ### Bug-Hunt Runde 13: 30 Befunde, alle im Frischprozess reproduziert
 
 Vollständiger Hunt über alle 14 k LOC (Baseline 1805 Tests grün, 96 % Coverage).
-Referenz mit Repro-Pfaden: `references/bughunt-2026-12-02.md`. Ein Subagenten-Befund
+Referenz mit Repro-Pfaden: `docs/archive/bughunt-2026-12-02.md`. Ein Subagenten-Befund
 wurde widerlegt (`STATE.active_plan_sig` ist session-scoped) und als False Positive
 geführt.
 
@@ -1318,7 +1335,7 @@ Substring-Treffer), mit der neuen null.
 ### 🐛 Bug-Hunt-Welle 3: Härtung
 
 Dritte und letzte Welle aus dem Bug-Hunt 2026-11-22
-(`references/bughunt-2026-11-22.md`). Welle 1 (0.5.41) schloss die P0 und die
+(`docs/archive/bughunt-2026-11-22.md`). Welle 1 (0.5.41) schloss die P0 und die
 P1-Kernbefunde, Welle 2 (0.5.42) die restlichen P1/P2-Gates. Hier folgen die
 P2-Protokoll- und Persistenzbefunde sowie die P3.
 
@@ -1420,7 +1437,7 @@ P2-Protokoll- und Persistenzbefunde sowie die P3.
 
 ### 🐛 Bug-Hunt-Welle 2: Gates ehrlich machen
 
-Zweite Welle aus dem Bug-Hunt 2026-11-22 (`references/bughunt-2026-11-22.md`).
+Zweite Welle aus dem Bug-Hunt 2026-11-22 (`docs/archive/bughunt-2026-11-22.md`).
 Welle 1 (0.5.41) schloss die P0 und die P1-Kernbefunde; hier folgen die
 P1-Restposten und die Gates, die grün meldeten, ohne zu prüfen.
 
@@ -1515,7 +1532,7 @@ P1-Restposten und die Gates, die grün meldeten, ohne zu prüfen.
 ### 🐛 Bug-Hunt-Welle 1: Gates, Hooks, Persistenz
 
 Ergebnis eines vollständigen Bug-Hunts (46 Befunde: 3 P0, 11 P1, 20 P2, 12 P3,
-`references/bughunt-2026-11-22.md`). Beigelegt sind die drei P0 und die
+`docs/archive/bughunt-2026-11-22.md`). Beigelegt sind die drei P0 und die
 P1-Kernbefunde; Wellen 2/3 folgen.
 
 **Gates**

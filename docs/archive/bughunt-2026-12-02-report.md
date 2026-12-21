@@ -18,7 +18,7 @@ Alle Fixes sind in **0.5.49**, Commit `5108c7a`, Tag `v0.5.49` (git.agentiker.de
 57 Regressionstests in `tests/test_bughunt_r13_welle1..5.py`, Gesamt 1862 Tests grün,
 Coverage 95,98 % (Hook-Gate 90,55 %), Pre-Commit 13/13.
 
-- Repro-Pfade und Root-Cause je Befund: `references/bughunt-2026-12-02.md`
+- Repro-Pfade und Root-Cause je Befund: `bughunt-2026-12-02.md`
 - Fix-Details je Befund: `CHANGELOG.md` unter `[0.5.49]`
 - Repro-Skripte: `/home/jo/.hermes/cache/scratch/repro_*.py`
 
