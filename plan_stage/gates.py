@@ -375,15 +375,17 @@ def tree_fingerprint(
     candidates: set[str] = set()
     if repo_dir is not None and repo_dir.is_dir():
         candidates.update(filter_skipped(changed_paths(str(repo_dir), base_head), str(repo_dir)))
-        for glob in globs:
-            for path in repo_dir.rglob("*"):
-                if not path.is_file():
-                    continue
-                rel = path.relative_to(repo_dir).as_posix()
-                if any(part in tree_skip for part in Path(rel).parts[:-1]):
-                    continue
-                if fnmatch.fnmatch(rel, glob):
-                    candidates.add(rel)
+        patterns = [str(glob) for glob in (globs or []) if str(glob)]
+        if patterns:
+            # os.walk mit Skip-Dir-Pruning: .git/node_modules/venvs werden nie
+            # betreten (rglob traversierte sie und filterte erst danach).
+            for root, dirs, names in os.walk(repo_dir):
+                dirs[:] = sorted(d for d in dirs if d not in tree_skip)
+                rel_root = Path(root).relative_to(repo_dir)
+                for name in names:
+                    rel = (rel_root / name).as_posix() if str(rel_root) != "." else name
+                    if any(fnmatch.fnmatch(rel, pattern) for pattern in patterns):
+                        candidates.add(rel)
         for rel in files:
             if (repo_dir / rel).exists():
                 candidates.add(rel)
@@ -855,21 +857,25 @@ def check_gate(state: dict, stage: str) -> tuple[str, str, dict]:
     raise StageError(f"Unbekannte Stufe {stage!r}")
 
 
-def run_gate(state: dict) -> dict:
+def run_gate(state: dict, fingerprint: str | None = None) -> dict:
     """Fuehrt das Gate der aktuellen Stufe aus, schreibt gates[stage] + gate_fingerprint."""
     stage = state["stage"]
+    started = time.monotonic()
     status, reason, evidence = check_gate(state, stage)
-    entry = {"status": status, "reason": reason, "evidence": evidence, "at": now_iso()}
+    entry = {
+        "status": status, "reason": reason, "evidence": evidence, "at": now_iso(),
+        "duration_s": round(time.monotonic() - started, 3),
+    }
     state.setdefault("gates", {})[stage] = entry
     if status == "pass":
-        fingerprint = tree_fingerprint(
+        cached = fingerprint if fingerprint is not None else tree_fingerprint(
             state.get("repo") or "",
             state.get("files") or [],
             state.get("globs") or [],
             state.get("base_head"),
         )
-        state["gate_fingerprint"] = fingerprint
-        entry["fingerprint"] = fingerprint
+        state["gate_fingerprint"] = cached
+        entry["fingerprint"] = cached
         state["stale"] = False
         state["stale_reason"] = None
     return entry

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.5] — 2026-12-21
+
+### Betrieb: Gate-Telemetrie, tree_fingerprint-Performance, back-Override, Bridge-Konsolidierung
+
+- Telemetrie: `plan_stage/state.py:record_gate_telemetry` aggregiert je Stufe
+  `runs/pass/fail/duration_s/last_duration_s/duration_max_s/fail_reasons` in
+  `state.telemetry.gates` (Fail-Gruppen ueber `classify_fail_reason`, z. B. `timeout`,
+  `verify_failed`, `scope`, `review_findings`, `review_verdict`). `status op=status`
+  summiert zusaetzlich `gate_runs`, `gate_duration_s`, `gate_duration_avg_s`,
+  `gate_duration_max_s` und `fail_reasons` ueber die gefilterten States. Legacy-States
+  ohne `telemetry` bleiben gueltig; `stage op=gate` (nicht-idempotenter Lauf) und der
+  Review-Hook `subagent_stop` schreiben Telemetrie; `run_gate` setzt `duration_s` im
+  Gate-Eintrag (auch in der `op=gate`-Antwort).
+- `tree_fingerprint`: Glob-Suche via `os.walk` mit Skip-Dir-Pruning (`.git`,
+  `node_modules`, `.venv`, `venv`, Caches werden nie betreten); Datei-Digests
+  werden immer frisch gelesen (kein stat-only Cache — Linux-Timestamps haben
+  coarse Aufloesung, Same-Size-Rewrites wuerden sonst uebersehen);
+  `op=gate` berechnet den Fingerprint 2x statt 4x (`pre_fp` wird fuer das Gate
+  erwartet, unter dem Lock einmal gegengeprueft).
+- `stage op=back`: Default-Limit 2 bleibt; ein nicht-leeres `force_reason` erlaubt
+  dem Lead weitere Backs und protokolliert sie zusaetzlich als History `by=force`
+  (plus normalem `back`-Eintrag); Rueckgabe und History nennen `forced`.
+- Bridge-Konsolidierung: `plan_stage_bridge.py` uebernimmt `GRADE_STAGES/GRADES/
+  STATUSES/STATE_VERSION`, Pfadaufloesung (`plan_stage.paths`), `_locked/_tmp_suffix`
+  und die State-Initialisierung (`create_state`) aus `plan_stage`; `build_initial_state`
+  uebersetzt `StageError` an der Brueckengrenze. API/Exceptions bleiben unveraendert.
+- Doku (`docs/STAGE_BRIDGE.md`, `references/plan_stage.md`) und README nachgezogen.
+- Tests: `tests/plan_stage/test_plan_stage_betrieb.py` (11 Tests).
+
 ## [0.6.4] — 2026-12-21
 
 ### Gates ehrlicher: Review-Findings ≥ high, Release-VERSION/Build, Verify-Dedupe cached-first

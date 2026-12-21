@@ -77,6 +77,96 @@ def add_history(
 
 
 COUNTER_KEYS = ("gates_pass", "gates_fail", "review_changes")
+BACK_LIMIT = 2
+
+
+def _safe_reason_bucket(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def classify_fail_reason(reason: Any, evidence: Any = None) -> str:
+    """Groben Fail-Grund fuer Telemetrie ableiten (stabile kleine Gruppen)."""
+    text = str(reason or "").strip().lower()
+    if not text:
+        return "unknown"
+    if isinstance(evidence, dict) and evidence.get("high_count"):
+        if "review" in text or "finding" in text or "verdict" in text:
+            return "review_findings"
+    if "timeout" in text:
+        return "timeout"
+    if "nicht startbar" in text:
+        return "start_failed"
+    if "kein verify-command" in text:
+        return "verify_missing"
+    if "verify" in text and ("exit" in text or "fehlgeschlagen" in text):
+        return "verify_failed"
+    if "version" in text:
+        return "version"
+    if "build" in text:
+        return "build"
+    if "nicht deklariert" in text or "ausserhalb" in text or "deklaration" in text:
+        return "scope"
+    if "repo" in text:
+        return "repo"
+    if "fehlt" in text or "nicht gefunden" in text or "existiert" in text:
+        return "missing_file"
+    if "finding" in text:
+        return "review_findings"
+    if "verdict" in text or "review" in text:
+        return "review_verdict"
+    if "stale" in text or "geaendert" in text:
+        return "stale"
+    return "other"
+
+
+def record_gate_telemetry(
+    state: dict,
+    stage: str,
+    status: str,
+    reason: Any = "",
+    duration_s: Any = None,
+    evidence: Any = None,
+) -> dict:
+    """Aggregiert Gate-Lauf (Dauer + Fail-Gruppe) in state['telemetry']['gates'][stage]."""
+    telemetry = state.get("telemetry")
+    if not isinstance(telemetry, dict):
+        telemetry = {}
+        state["telemetry"] = telemetry
+    gates = telemetry.get("gates")
+    if not isinstance(gates, dict):
+        gates = {}
+        telemetry["gates"] = gates
+    bucket = gates.get(stage)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        gates[stage] = bucket
+    bucket["runs"] = _safe_counter(bucket.get("runs")) + 1
+    if status in ("pass", "fail"):
+        bucket[status] = _safe_counter(bucket.get(status)) + 1
+    duration = 0.0
+    if (
+        isinstance(duration_s, (int, float))
+        and not isinstance(duration_s, bool)
+        and duration_s >= 0
+    ):
+        duration = float(duration_s)
+    total = bucket.get("duration_s")
+    total = float(total) if isinstance(total, (int, float)) and not isinstance(total, bool) else 0.0
+    bucket["duration_s"] = round(max(total, 0.0) + duration, 3)
+    bucket["last_duration_s"] = round(duration, 3)
+    previous_max = bucket.get("duration_max_s")
+    previous_max = float(previous_max) if isinstance(previous_max, (int, float)) and not isinstance(previous_max, bool) else 0.0
+    bucket["duration_max_s"] = round(max(previous_max, duration), 3)
+    if status == "fail":
+        reasons = bucket.get("fail_reasons")
+        if not isinstance(reasons, dict):
+            reasons = {}
+            bucket["fail_reasons"] = reasons
+        group = classify_fail_reason(reason, evidence)
+        reasons[group] = _safe_reason_bucket(reasons.get(group)) + 1
+    return bucket
 
 
 def _safe_counter(value: Any) -> int:
@@ -201,6 +291,17 @@ def validate_state(state: Any) -> None:
             value = counters[key]
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise StageError(f"State ungueltig: Counter {key!r} ist keine nichtnegative Zahl")
+    telemetry = state.get("telemetry")
+    if telemetry is not None:
+        if not isinstance(telemetry, dict):
+            raise StageError("State ungueltig: telemetry ist kein Objekt")
+        tgates = telemetry.get("gates")
+        if tgates is not None:
+            if not isinstance(tgates, dict):
+                raise StageError("State ungueltig: telemetry.gates ist kein Objekt")
+            for name, bucket in tgates.items():
+                if not isinstance(bucket, dict):
+                    raise StageError(f"State ungueltig: telemetry.gates.{name} ist kein Objekt")
     if list(state["stages"]) != stages_for(state["grade"]):
         raise StageError("State ungueltig: stages passt nicht zur grade")
     if state["stage"] not in state["stages"] and state["status"] == "active":
@@ -543,7 +644,10 @@ def status_metrics(states: list[dict]) -> dict:
         "tasks": len(states), "pending": 0, "active": 0, "done": 0, "aborted": 0,
         "backs": 0, "forced": 0, "stale": 0,
         "gates_pass": 0, "gates_fail": 0, "review_changes": 0,
+        "gate_runs": 0, "gate_duration_s": 0.0, "gate_duration_max_s": 0.0,
+        "gate_duration_avg_s": 0.0, "fail_reasons": {},
     }
+    total_duration = 0.0
     for state in states:
         status = state.get("status")
         if status in ("pending", "active", "done", "aborted"):
@@ -572,6 +676,48 @@ def status_metrics(states: list[dict]) -> dict:
         for item in state.get("history") or []:
             if isinstance(item, dict) and item.get("by") == "force":
                 metrics["forced"] += 1
+        telemetry = state.get("telemetry")
+        tgates = telemetry.get("gates") if isinstance(telemetry, dict) else None
+        if isinstance(tgates, dict):
+            for bucket in tgates.values():
+                if not isinstance(bucket, dict):
+                    continue
+                runs = _safe_counter(bucket.get("runs"))
+                duration = bucket.get("duration_s")
+                duration = (
+                    float(duration)
+                    if isinstance(duration, (int, float))
+                    and not isinstance(duration, bool)
+                    and duration >= 0
+                    else 0.0
+                )
+                duration_max = bucket.get("duration_max_s")
+                duration_max = (
+                    float(duration_max)
+                    if isinstance(duration_max, (int, float))
+                    and not isinstance(duration_max, bool)
+                    and duration_max >= 0
+                    else 0.0
+                )
+                metrics["gate_runs"] += runs
+                total_duration += duration
+                metrics["gate_duration_max_s"] = max(
+                    metrics["gate_duration_max_s"], duration_max
+                )
+                reasons = bucket.get("fail_reasons")
+                if isinstance(reasons, dict):
+                    for key, value in reasons.items():
+                        count = _safe_reason_bucket(value)
+                        if count:
+                            previous = metrics["fail_reasons"].get(str(key), 0)
+                            metrics["fail_reasons"][str(key)] = previous + count
+    metrics["gate_duration_s"] = round(total_duration, 3)
+    metrics["gate_duration_max_s"] = round(metrics["gate_duration_max_s"], 3)
+    metrics["gate_duration_avg_s"] = (
+        round(total_duration / metrics["gate_runs"], 3)
+        if metrics["gate_runs"]
+        else 0.0
+    )
     return metrics
 
 

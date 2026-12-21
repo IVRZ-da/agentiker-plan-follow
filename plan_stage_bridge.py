@@ -23,32 +23,23 @@ Beide werden nicht in einer Datei gefuehrt, teilen aber das Schema (version=1).
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
 import re
 import subprocess
-import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .plan_stage.paths import MANUAL_SCOPE
+from .plan_stage.paths import data_dir as _paths_data_dir
+from .plan_stage.paths import state_path as _paths_state_path
+from .plan_stage.state import GRADE_STAGES, GRADES, STATE_VERSION, STATUSES, _locked, _tmp_suffix
+from .plan_stage.state import StageError as _StageError
+from .plan_stage.state import create_state as _create_state
+
 logger = logging.getLogger("plan_follow.stage_bridge")
-
-MANUAL_SCOPE = "manual"
-STATE_VERSION = 1
-
-GRADE_STAGES: dict[str, tuple[str, ...]] = {
-    "S": ("implement", "verify"),
-    "M": ("understand", "implement", "verify", "review"),
-    "L": ("understand", "design", "implement", "verify", "review", "release"),
-}
-GRADES = tuple(GRADE_STAGES)
-STATUSES = ("pending", "active", "done", "aborted")
 
 # kind-Werte, die Code-Arbeit sind -> Stage automatisch an (auch ohne verify).
 CODE_KINDS: frozenset[str] = frozenset({
@@ -86,13 +77,8 @@ def _now_iso() -> str:
 # ─── Pfade ────────────────────────────────────────────────────────────────────
 
 def stage_data_dir() -> Path:
-    """Datenwurzel des Stage-States (zur Laufzeit aufgeloest, testbar per Env)."""
-    raw = os.environ.get("STAGE_GATE_DATA_DIR")
-    if raw:
-        return Path(raw).expanduser()
-    hermes_home = os.environ.get("HERMES_HOME")
-    base = Path(hermes_home).expanduser() if hermes_home else Path.home() / ".hermes"
-    return base / "plugin-data" / "agentiker-stage"
+    """Datenwurzel des Stage-States (eine Aufloesung mit plan_stage/state, env-testbar)."""
+    return _paths_data_dir()
 
 
 def validate_ids(plan_id: str | None = None, task_id: str | None = None) -> None:
@@ -109,8 +95,7 @@ def stage_state_path(plan_id: str | None, task_id: str) -> Path:
     validate_ids(plan_id, task_id)
     if not str(task_id or "").strip():
         raise StageBridgeError("task_id fehlt")
-    scope = plan_id or MANUAL_SCOPE
-    return stage_data_dir() / scope / str(task_id) / "state.json"
+    return _paths_state_path(plan_id, str(task_id))
 
 
 def stage_task_dir(plan_id: str | None, task_id: str) -> Path:
@@ -217,31 +202,21 @@ def build_initial_state(
     if status not in STATUSES:
         raise StageBridgeError(f"Unbekannter Status {status!r} (erlaubt: {', '.join(STATUSES)})")
     validate_ids(plan_id, task_id)
-    stages = list(GRADE_STAGES[grade])
-    ts = _now_iso()
-    state: dict[str, Any] = {
-        "version": STATE_VERSION,
-        "task_id": task_id,
-        "plan_id": plan_id or None,
-        "grade": grade,
-        "stages": stages,
-        "stage": stages[0],
-        "status": status,
-        "goal": goal or "",
-        "files": _str_list(files),
-        "globs": _str_list(globs),
-        "verify": verify or "",
-        "repo": repo or "",
-        "base_head": base_head,
-        "gates": {},
-        "gate_fingerprint": None,
-        "stale": False,
-        "stale_reason": None,
-        "reviews": [],
-        "history": [{"at": ts, "by": "start", "from": None, "to": stages[0], "reason": None}],
-        "created_at": ts,
-        "updated_at": ts,
-    }
+    try:
+        state = _create_state(
+            task_id,
+            plan_id=plan_id,
+            grade=grade,
+            goal=goal or "",
+            files=_str_list(files),
+            globs=_str_list(globs),
+            verify=verify or "",
+            repo=repo or "",
+        )
+    except _StageError as exc:
+        raise StageBridgeError(str(exc)) from exc
+    state["status"] = status
+    state["base_head"] = base_head
     validate_state(state)
     return state
 
@@ -266,21 +241,6 @@ def read_stage_state(plan_id: str | None, task_id: str) -> dict[str, Any] | None
     Kaputte Dateien und Fremdformate werfen StageBridgeError (nie still None).
     """
     return _read_state_file(stage_state_path(plan_id, task_id))
-
-
-@contextmanager
-def _locked(path: Path) -> Iterator[None]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with (path.parent / ".lock").open("w", encoding="utf-8") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-
-
-def _tmp_suffix() -> str:
-    return f"{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}"
 
 
 def _write_unlocked(state: dict[str, Any], path: Path) -> Path:

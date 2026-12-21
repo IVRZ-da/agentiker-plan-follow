@@ -110,12 +110,21 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
   verify-Gate-Eintrag (`cached_verify_pass`) VOR dem Gate-Lauf und startet den verify-Command
   nicht erneut; ohne Cache faehrt bei State auf Stufe `verify` das Gate selbst (ein Lauf).
 - **Review-Dedupe**: Stage-Review-Gate akzeptiert `review_result=pass` aus plan_follow.
+- **Telemetrie**: `state.telemetry.gates.<stage>` fuehrt `runs/pass/fail/duration_s/
+  last_duration_s/duration_max_s/fail_reasons` (Gruppen via `classify_fail_reason`);
+  `status_metrics` liefert zusaetzlich `gate_runs`, `gate_duration_s`,
+  `gate_duration_avg_s`, `gate_duration_max_s`, `fail_reasons`. `run_gate` traegt
+  `duration_s` pro Eintrag; `op=gate`/Review-Hook speisen die Telemetrie (idempotente
+  Review-Wiederholungen zaehlen nicht doppelt).
+- **Bridge**: `plan_stage_bridge` nutzt Konstanten/Pfade/Lock/`create_state` aus
+  `plan_stage.state/paths`; `build_initial_state` wirft weiter `StageBridgeError`.
 
 ## Fallen
 
 - `implement` prueft den ganzen Working Tree; fremde Aenderungen committen oder `worktree=true`.
 - `advance` verweigert bei rotem Gate oder `stale`; `force_reason="..."` erzwingt mit History-Eintrag.
-- `back` leert die Gates ab Zielstufe; `verify` muss danach neu laufen.
+- `back` leert die Gates ab Zielstufe; `verify` muss danach neu laufen. Default-Limit 2;
+  `force_reason="..."` (Lead-Override) erlaubt weitere Backs mit History `by=force`.
 - CHANGELOG vor `verify` aendern, sonst ist die Evidence im `release`-Gate veraltet.
 - IDs (`task_id`, `plan_id`) duerfen keine Pfadtrenner enthalten.
 - Strictness: `<repo>/.stage.json` `strictness: off|warn|enforce` (Default warn).

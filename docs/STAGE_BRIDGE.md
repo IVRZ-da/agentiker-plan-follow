@@ -1,18 +1,20 @@
-# STAGE_BRIDGE — Stage-Gate in plan_follow integrieren (Phase 1)
+# STAGE_BRIDGE — Stage-Gate in plan_follow integriert
 
 Entscheidung (2026-12-20, Johannes): Stage-Gate soll bei **jeder** Code-Arbeit
 laufen, ohne dass der Agent es startet. Der Trigger sitzt dort, wo jeder Task
 ohnehin vorbeikommt: `plan_create` / `plan_complete` in `agentiker-plan-follow`.
 Zwei getrennte Plugins koennen das nicht verlaesslich (kein Cross-Plugin-Import
-im Gateway), deshalb wird `agentiker-stage` als Modul `plan_stage/` nach
-plan_follow gezogen.
+im Gateway), deshalb wurde `agentiker-stage` als Modul `plan_stage/` nach
+plan_follow gezogen (Phase 2, 0.6.0).
 
-Phase 1 (dieser Vertrag, v0.5.67): **Bruecke** — plan_follow legt den
-Stage-State selbst an und blockiert den Abschluss, agentiker-stage bleibt
-Runner. Phase 2: Code-Umzug nach `plan_stage/`, ein Verify-/Review-Pfad,
-Release 0.6.0, agentiker-stage deaktiviert.
+Status: Phase 1 (Bruecke, 0.5.67) und Phase 2 (Code-Umzug nach `plan_stage/`,
+Tool `stage` + Hooks in plan_follow) sind geliefert. `plan_stage_bridge.py`
+bleibt als Kompatibilitaetsschicht fuer `plan_create`/`plan_update`/`plan_complete`
+und teilt sich seit 0.6.5 Konstanten, Pfadaufloesung, Lock und
+State-Initialisierung mit `plan_stage/` (eine Quelle: `plan_stage.state/paths`).
 
-Implementierung: `plan_stage_bridge.py`, Tests: `tests/test_plan_stage_bridge.py`.
+Implementierung: `plan_stage_bridge.py` (Bruecke), `plan_stage/` (Stage-Runner),
+Tests: `tests/test_plan_stage_bridge.py`, `tests/plan_stage/`.
 
 ## Entscheidungen (gelten fuer Phase 1 und Phase 2)
 
@@ -171,24 +173,42 @@ Gate), bis die letzte Stufe erreicht und das Gate gruen ist
 Banner-Format: `[STAGE <i>/<n> <stage>] gate: <gate>[ STALE] | task: <id> |
 naechster: stage op=<op> task_id=<id>`.
 
-## Offene Punkte fuer Phase 1 (p1b-p1g)
+## Betrieb (ab 0.6.5)
 
-- p1b: `plan_create_tool`/`plan_update_tool` rufen `ensure_stage_state(plan_id,
-  task, repo=plan["repo"])` nach dem Speichern; Fehler nur als Warnung im
-  Ergebnis (Plan wird trotzdem angelegt).
-- p1c: `plan_complete_tool` liest den State via `read_stage_state` und blockt
-  mit `stage_block_reason`. `StageBridgeError` beim Lesen blockiert ebenfalls
-  (Fehler nicht still).
-- p1d: `plan_hooks` haengt `stage_banner_line` an den Task-Header, wenn ein
-  State existiert.
-- p1e: `stage/hooks.py:on_pre_llm_call` liefert `None`, wenn
-  `state["plan_id"]` gesetzt ist (Banner kommt aus plan_follow).
-- p1f: `stage/tool.py` auto-advance nur bei `grade == "S"`.
-- p1g: Releases 0.5.67 (plan_follow) + 0.4.18 (stage), Deploy, Live-Smoke.
+- **Telemetrie**: `state["telemetry"]["gates"][<stage>]` sammelt
+  `runs/pass/fail/duration_s/last_duration_s/duration_max_s/fail_reasons`.
+  `run_gate` misst `duration_s`; `stage op=gate` (nicht-idempotent) und der
+  Review-Hook `subagent_stop` rufen `record_gate_telemetry`. Fail-Gruppen:
+  `timeout`, `start_failed`, `verify_missing`, `verify_failed`, `review_findings`,
+  `review_verdict`, `version`, `build`, `scope`, `repo`, `missing_file`, `stale`,
+  `other` (`classify_fail_reason`; `review_findings` bei `evidence.high_count`).
+  `stage op=status` aggregiert zusaetzlich `gate_runs`, `gate_duration_s`,
+  `gate_duration_avg_s`, `gate_duration_max_s`, `fail_reasons`.
+- **Fingerprint**: `tree_fingerprint` laeuft `os.walk` mit Skip-Dir-Pruning
+  (`tree_skip`: `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, Caches);
+  Datei-Digests werden immer frisch aus dem Inhalt gelesen (kein stat-only Cache:
+  mtime/ctime haben coarse Aufloesung und wuerden Same-Size-Rewrites uebersehen).
+  `stage op=gate` nutzt `pre_fp` fuer `run_gate` und prueft unter dem
+  State-Lock einmal (2 Scans statt 4).
+- **back-Limit**: Default bleibt 2 pro Task. `stage op=back` mit nicht-leerem
+  `force_reason` erlaubt dem Lead weitere Backs (History `by=force`, Antwort
+  `forced: true`); ohne `force_reason` bleibt es beim Fehler „back-Limit erreicht“.
+- **Bridge**: `plan_stage_bridge` importiert `GRADE_STAGES/GRADES/STATUSES/
+  STATE_VERSION`, `paths.data_dir/state_path`, `state._locked/_tmp_suffix` und
+  `state.create_state`; `build_initial_state` setzt danach `status`/`base_head`
+  und uebersetzt `StageError` in `StageBridgeError`.
 
-## Verifikation (p1a)
+## Phase-1-Punkte (erledigt)
+
+p1b-p1g sind mit 0.5.67/0.6.0 umgesetzt: Auto-Init in plan_create/plan_update,
+Blockade in plan_complete, Stage-Zeile im Banner, kein Doppelbanner fuer
+plan-gebundene States, Auto-Advance nur bei Grade S, Release 0.5.67 + Deploy.
+Historische Einzelheiten: CHANGELOG 0.5.67/0.6.0.
+
+## Verifikation
 
 ```
 cd /home/jo/dev/plugins/plan_follow
-env -u PYTHONPATH /home/jo/.hermes/hermes-agent/venv/bin/python3 -m pytest tests/test_plan_stage_bridge.py -q --no-cov
+env -u PYTHONPATH /home/jo/.hermes/hermes-agent/venv/bin/python3 -m pytest \
+  tests/plan_stage tests/test_plan_stage_bridge.py -q --no-cov
 ```

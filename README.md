@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.4-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2470%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.5-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2481%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.4
+**Version:** 0.6.5
 
-**Tests:** 2470 tests
+**Tests:** 2481 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.5] — 2026-12-21
+
+### Betrieb: Gate-Telemetrie, tree_fingerprint-Performance, back-Override, Bridge-Konsolidierung
+
+
 ## [0.6.4] — 2026-12-21
 
 ### Gates ehrlicher: Review-Findings ≥ high, Release-VERSION/Build, Verify-Dedupe cached-first
@@ -202,27 +207,6 @@ Supply the tasks either as template=<name>... |
 
 ### Sync plan_update→State + `stage op=update` (monoton)
 
-
-## [0.6.2] — 2026-12-21
-
-### Task-Lebenszyklus: pending/aktiv, base_head beim Task-Start, Session-Bindung
-
-- Status `pending` in `plan_stage/state.py` + Bridge: Code-Task-States starten `pending`, solange der
-  Task nicht laeuft; `active` sind nur `current_task` und `status=in_progress` (parallele Gruppen).
-  `ensure_stage_state` leitet das aus dem Plan ab (ohne lesbaren Plan bleibt es `active`).
-- `activate_plan(plan_id, repo="")`: aktiviert laufende Tasks (`pending -> active`), setzt
-  `base_head` auf das aktuelle HEAD (Task-Start; Legacy-`base_head`/Fingerprints werden
-  nachgezogen), demotiert unberuehrte Geschwister auf `pending` (History `by=lifecycle`); idempotent.
-- `plan_create`/`plan_update`/`plan_select`/`plan_complete` aktivieren und binden die Session
-  (`sessions.json` + `state.session_id`) an den aktuellen Task; nach `plan_complete` wird der
-  Folge-Task erst nach `auto_commit` aktiviert und gebunden. `activate`-Marker verhindert, dass
-  WIP-Commits den `base_head`-Baseline verschieben (Legacy-Refresh genau einmal); `active.json`
-  wird synchronisiert, beim Demoten `session_id` geleert; `plan_update` auf einen fremden Plan
-  (explizites `plan_id`) biegt weder Session-Bindung noch `active.json` um (Entscheidung vor
-  `update_task`, weil `_save_plan` den STATE auf den geschriebenen Plan schaltet).
-- `stage`-Tool: Status-Filter kennt `pending`; Gate/Advance auf pending scheitert; `pending`
-  blockiert `plan_complete` mit eigenem Text; `status_metrics` zaehlt `pending`.
-- Doku nachgezogen (docs/STAGE_BRIDGE.md, references/plan_stage.md); Tests: Stage-Teilmenge 338 passed.
 
 <!-- END README_AUTO -->
 

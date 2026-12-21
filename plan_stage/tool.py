@@ -26,6 +26,7 @@ from .gates import (
 )
 from .paths import data_dir, plans_dir, state_path, task_dir
 from .state import (
+    BACK_LIMIT,
     StageError,
     add_history,
     apply_update,
@@ -36,6 +37,7 @@ from .state import (
     load_active,
     load_state,
     now_iso,
+    record_gate_telemetry,
     save_state,
     status_metrics,
     update_state,
@@ -315,16 +317,9 @@ def _op_gate(args: dict) -> dict:
         state.get("base_head"),
     )
     # Gate (inkl. verify-Subprozess) ausserhalb des State-Locks laufen lassen.
-    entry = run_gate(state)
-    post_fp = tree_fingerprint(
-        state.get("repo") or "", state.get("files") or [], state.get("globs") or [],
-        state.get("base_head"),
-    )
-    if entry["status"] == "pass" and pre_fp != post_fp:
-        entry = {
-            "status": "fail", "reason": "Dateien waehrend des Gates geaendert — Gate erneut",
-            "evidence": entry.get("evidence") or {}, "at": now_iso(),
-        }
+    # pre_fp dient als erwarteter Fingerprint; unter dem Lock wird einmal
+    # gegengeprueft (statt vierfacher Baum-/Git-Scans).
+    entry = run_gate(state, fingerprint=pre_fp)
 
     def persist(fresh: dict) -> dict:
         if fresh["status"] != "active":
@@ -341,6 +336,7 @@ def _op_gate(args: dict) -> dict:
                 final_entry = {
                     "status": "fail", "reason": "Dateien seit dem Gate geaendert — Gate erneut",
                     "evidence": entry.get("evidence") or {}, "at": now_iso(),
+                    "duration_s": entry.get("duration_s", 0.0),
                 }
             else:
                 fresh["gate_fingerprint"] = entry.get("fingerprint")
@@ -364,6 +360,11 @@ def _op_gate(args: dict) -> dict:
             )
         if not review_idempotent:
             bump_counter(fresh, "gates_pass" if final_entry["status"] == "pass" else "gates_fail")
+            record_gate_telemetry(
+                fresh, stage, final_entry["status"], final_entry.get("reason") or "",
+                final_entry.get("duration_s", entry.get("duration_s")),
+                final_entry.get("evidence") or {},
+            )
             if stage == "review":
                 fresh["review"] = {
                     "verdict": review_kind or "unknown", "verdict_token": review_token,
@@ -414,6 +415,7 @@ def _op_gate(args: dict) -> dict:
     return {
         "ok": True, "op": "gate", "task_id": result["task_id"], "stage": result["stage"],
         "status": entry["status"], "reason": entry["reason"], "evidence": entry["evidence"],
+        "duration_s": entry.get("duration_s"),
         "auto_advanced": result["auto_advanced"], "task_status": result["task_status"],
         "next": next_hint,
     }
@@ -453,11 +455,12 @@ def _op_advance(args: dict) -> dict:
 
 
 def _op_back(args: dict) -> dict:
-    """Stufe um eins zurueck (Review-Finding, rotes Gate) — max 2x pro Task."""
+    """Stufe um eins zurueck (Review-Finding, rotes Gate) — Default max 2x, Lead-Override force_reason."""
     reason = str(args.get("reason") or "").strip()
     if not reason:
         raise StageError("reason fehlt fuer back")
     target_arg = str(args.get("target") or "").strip()
+    force_reason = str(args.get("force_reason") or "").strip()
 
     def mutate(state: dict) -> dict:
         if state["status"] != "active":
@@ -478,8 +481,14 @@ def _op_back(args: dict) -> dict:
             # Default: Review-Findings fuehren zurueck in die Implementierung (verify wird neu durchlaufen)
             target_idx = stages.index("implement") if current == "review" and "implement" in stages else idx - 1
         backs = int(state.get("backs") or 0)
-        if backs >= 2:
-            raise StageError("back-Limit erreicht (max 2 pro Task) — Lead entscheidet")
+        forced = False
+        if backs >= BACK_LIMIT:
+            if not force_reason:
+                raise StageError(
+                    f"back-Limit erreicht (max {BACK_LIMIT} pro Task) — Lead entscheidet "
+                    "mit force_reason"
+                )
+            forced = True
         prev = stages[target_idx]
         state["stage"] = prev
         state["backs"] = backs + 1
@@ -501,7 +510,9 @@ def _op_back(args: dict) -> dict:
         state["stale"] = False
         state["stale_reason"] = None
         add_history(state, "back", current, prev, reason)
-        return {"task_id": state["task_id"], "stage": prev, "backs": backs + 1}
+        if forced:
+            add_history(state, "force", current, prev, f"back-Limit {BACK_LIMIT}: {force_reason}")
+        return {"task_id": state["task_id"], "stage": prev, "backs": backs + 1, "forced": forced}
 
     result = update_state(*_resolve_task(args), mutate=mutate)
     state = load_state(*_resolve_task(args))
@@ -509,8 +520,9 @@ def _op_back(args: dict) -> dict:
     hint = _next_hint(state)
     return {
         "ok": True, "op": "back", "task_id": result["task_id"],
-        "stage": result["stage"], "backs": result["backs"], "reason": reason,
-        "deliverable": hint["deliverable"], "next": hint["next"], "next_op": hint["next_op"],
+        "stage": result["stage"], "backs": result["backs"], "forced": result["forced"],
+        "reason": reason, "deliverable": hint["deliverable"], "next": hint["next"],
+        "next_op": hint["next_op"],
     }
 
 

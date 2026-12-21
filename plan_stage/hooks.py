@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from .state import (
     bump_counter,
     load_active,
     now_iso,
+    record_gate_telemetry,
     update_state,
 )
 
@@ -268,9 +270,11 @@ def on_subagent_stop(**kwargs: Any) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             review_text = "\n".join(lines) + "\n"
             path.write_text(review_text, encoding="utf-8")
+            started = time.monotonic()
             status, reason, evidence = check_gate(fresh, "review")
+            duration_s = round(time.monotonic() - started, 3)
             entry = {"status": status, "reason": reason, "evidence": evidence, "at": now_iso(),
-                     "by": "subagent_stop"}
+                     "by": "subagent_stop", "duration_s": duration_s}
             if status == "pass":
                 fingerprint = tree_fingerprint(
                     fresh.get("repo") or "",
@@ -281,6 +285,7 @@ def on_subagent_stop(**kwargs: Any) -> None:
                 entry["fingerprint"] = fingerprint
                 fresh["gate_fingerprint"] = fingerprint
             bump_counter(fresh, "gates_pass" if status == "pass" else "gates_fail")
+            record_gate_telemetry(fresh, "review", status, reason, duration_s, evidence)
             if token == "changes":
                 bump_counter(fresh, "review_changes")
             fresh.setdefault("gates", {})["review"] = entry
