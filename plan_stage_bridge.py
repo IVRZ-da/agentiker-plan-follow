@@ -38,6 +38,7 @@ from .plan_stage.paths import state_path as _paths_state_path
 from .plan_stage.state import GRADE_STAGES, GRADES, STATE_VERSION, STATUSES, _locked, _tmp_suffix
 from .plan_stage.state import StageError as _StageError
 from .plan_stage.state import create_state as _create_state
+from .plan_stage.state import migrate_state as _migrate_state
 
 logger = logging.getLogger("plan_follow.stage_bridge")
 
@@ -148,6 +149,9 @@ def validate_state(state: Any) -> None:
     missing = [key for key in required if key not in state]
     if missing:
         raise StageBridgeError(f"State ungueltig: Feld(er) fehlen: {', '.join(missing)}")
+    version = state.get("version", 1)
+    if isinstance(version, bool) or not isinstance(version, int) or version != STATE_VERSION:
+        raise StageBridgeError(f"State ungueltig: version {version!r} (erwartet {STATE_VERSION})")
     if not str(state.get("task_id") or "").strip():
         raise StageBridgeError("State ungueltig: task_id fehlt")
     validate_ids(state.get("plan_id") or None, str(state.get("task_id") or ""))
@@ -232,6 +236,10 @@ def _read_state_file(path: Path) -> dict[str, Any] | None:
         raise StageBridgeError(f"Stage-State nicht lesbar ({path}): {exc}") from exc
     if not isinstance(data, dict):
         raise StageBridgeError(f"Stage-State ungueltig ({path}): kein JSON-Objekt")
+    try:
+        data = _migrate_state(data)
+    except _StageError as exc:
+        raise StageBridgeError(f"Stage-State ungueltig ({path}): {exc}") from exc
     return data
 
 

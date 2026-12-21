@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.6.10] — 2026-12-21
+
+### Stage-State-Version + Migration
+
+- `plan_stage/state.py`: `STATE_VERSION` bleibt 1 (kein Schemawechsel). Neu
+  `state_version()` (fehlendes `version` gilt als 1), `migrate_state()` mit
+  `MIGRATIONS`-Registry (`{0: _migrate_v0_to_v1}` — synthetische v0->v1-Migration)
+  und der Regel: zu neue/unbekannte Version oder fehlender Schritt = `StageError`,
+  eine Migration muss die Version erhoehen.
+- `validate_state()` prueft `version` (fehlend = 1, unbekannt/hoeher = StageError).
+- `load_state()` migriert vor der Validierung; aendert die Migration die Version,
+  wird die Altdatei als `state.json.bak.v<N>` gesichert und der migrierte Stand
+  atomar zurueckgeschrieben (Lock).
+- Tests: `tests/plan_stage/test_state_migration.py` (17 Tests: Version-Checks,
+  v0-Fixture, fehlender/zu neuer/unveraenderlicher Schritt, Altdatei-Migration
+  mit Backup und Idempotenz).
+- Nachgezogen (Review p5 R1): `_locked` ist pro Thread reentrant (flock ist es
+  nicht — `update_state` auf einem v0-State blockierte auf dem eigenen Lock);
+  die Migration liest unter dem Lock frisch (kein Lost Update), ein Backup-Fehler
+  verhindert den Write, ein read-only-Verzeichnis hinterlaesst den In-Memory-Stand;
+  `validate_state` verlangt exakt `STATE_VERSION`, `migrate_state` lehnt Spruenge
+  ueber `STATE_VERSION` ab, `list_states` migriert vor der Pruefung.
+
+- Nachgezogen (Review p5 R2): `_persist_migrated` liefert `(state, gesichert)`;
+  `update_state` bricht mit StageError ab, wenn die Migration nicht gesichert werden
+  konnte (kein Write ohne Backup); der unter dem Lock frisch gelesene Stand gewinnt
+  auch bei noch-alter Version (kein Lost Update); `active_states`/`list_states`
+  migrieren vor der Pruefung; Reentranz-Key des Locks ist die `.lock`-Datei
+  (Geschwisterpfade); die Bridge prueft die Version und migriert beim Lesen; 22 Tests.
+
 ## [0.6.9] — 2026-12-21
 
 ### Ein Mutationspfad fuer Task-Zustand

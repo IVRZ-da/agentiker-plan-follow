@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 import threading
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .paths import active_pointer, data_dir, state_path
+
+logger = logging.getLogger(__name__)
 
 STATE_VERSION = 1
 
@@ -27,6 +30,58 @@ STATUSES = ("pending", "active", "done", "aborted")
 
 class StageError(Exception):
     """Fachlicher Fehler (ungueltiger Zustand, fehlende Datei, rotes Gate ...)."""
+
+
+# ─── State-Versionen + Migrationen (0.6.10) ───────────────────────────────────
+# Fehlendes 'version' gilt als 1 (alle Staende vor der Einfuehrung des Feldes).
+# Eine Migration ist eine reine Funktion dict -> dict, die die version erhoeht.
+
+MigrationFn = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+def _migrate_v0_to_v1(state: dict[str, Any]) -> dict[str, Any]:
+    """Synthetisch: v0 = vor der Versionierung; v1 stellt nur das Feld ein."""
+    state["version"] = 1
+    return state
+
+
+MIGRATIONS: dict[int, MigrationFn] = {0: _migrate_v0_to_v1}
+
+
+def state_version(state: Any) -> int:
+    """Version eines States: fehlend = 1 (vor der Versionierung angelegt)."""
+    if not isinstance(state, dict):
+        raise StageError("State ist kein JSON-Objekt")
+    value = state.get("version", 1)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StageError(f"State ungueltig: version {value!r} ist keine Zahl")
+    return value
+
+
+def migrate_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Hebt einen State schrittweise auf ``STATE_VERSION`` (in place, retourniert ihn).
+
+    Unbekannte/zu neue Versionen und fehlende Migrationsschritte sind StageError.
+    """
+    version = state_version(state)
+    if version > STATE_VERSION:
+        raise StageError(
+            f"State version {version} ist neuer als unterstuetzt ({STATE_VERSION})"
+        )
+    while version < STATE_VERSION:
+        fn = MIGRATIONS.get(version)
+        if fn is None:
+            raise StageError(f"keine State-Migration fuer version {version} -> {version + 1}")
+        state = fn(state)
+        new_version = state_version(state)
+        if new_version <= version:
+            raise StageError(f"Migration von version {version} erhoehte die version nicht")
+        if new_version > STATE_VERSION:
+            raise StageError(
+                f"Migration von version {version} sprang auf {new_version} (max {STATE_VERSION})"
+            )
+        version = new_version
+    return state
 
 
 def now_iso() -> str:
@@ -274,6 +329,11 @@ def validate_state(state: Any) -> None:
     missing = [key for key in required if key not in state]
     if missing:
         raise StageError(f"State ungueltig: Feld(er) fehlen: {', '.join(missing)}")
+    version = state_version(state)
+    if version != STATE_VERSION:
+        raise StageError(
+            f"State ungueltig: version {version} (erwartet {STATE_VERSION})"
+        )
     validate_ids(state.get("plan_id") or None, state.get("task_id"))
     if state["grade"] not in GRADE_STAGES:
         raise StageError(f"State ungueltig: grade {state['grade']!r}")
@@ -318,12 +378,29 @@ def validate_state(state: Any) -> None:
 
 @contextmanager
 def _locked(path: Path):
+    """Exklusiver Task-Lock.
+
+    flock haengt an der open-file-description und ist im selben Prozess NICHT
+    reentrant: ein verschachtelter _locked-Aufruf (update_state -> load_state ->
+    Migrations-Write) wuerde sich selbst blockieren (Review p5, high). Darum haelt
+    der aeussere Aufruf den Lock, innere Aufrufe im selben Thread sind no-op.
+    """
+    held = getattr(_LOCK_STATE, "paths", None)
+    if held is None:
+        held = set()
+        _LOCK_STATE.paths = held
+    key = str(path.parent / ".lock")
+    if key in held:
+        yield
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     with (path.parent / ".lock").open("w", encoding="utf-8") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        held.add(key)
         try:
             yield
         finally:
+            held.discard(key)
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
@@ -331,11 +408,15 @@ def _tmp_suffix() -> str:
     return f"{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}"
 
 
-def _write_unlocked(state: dict) -> Path:
+_LOCK_STATE = threading.local()
+
+
+def _write_unlocked(state: dict, path: Path | None = None) -> Path:
     """Atomarer Write im bereits gehaltenen Task-Lock."""
     normalize_history(state)
     state["updated_at"] = now_iso()
-    path = state_path(state.get("plan_id"), state["task_id"])
+    if path is None:
+        path = state_path(state.get("plan_id"), state["task_id"])
     tmp = path.with_name(f"{path.name}.tmp.{_tmp_suffix()}")
     tmp.write_text(
         json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -362,7 +443,12 @@ def update_state(plan_id: str | None, task_id: str, mutate):
     validate_ids(plan_id, task_id)
     path = state_path(plan_id, task_id)
     with _locked(path):
-        state = load_state(plan_id, task_id)
+        state, gesichert = _load_state_internal(plan_id, task_id)
+        if not gesichert:
+            raise StageError(
+                "State-Migration konnte nicht gesichert werden (Backup-/Schreibfehler) "
+                "— Update abgebrochen, Altdatei unveraendert"
+            )
         result = mutate(state)
         if result is False:          # Sentinel: nichts zu aendern, kein Write
             return result
@@ -480,18 +566,76 @@ def apply_update(
 
 
 def load_state(plan_id: str | None, task_id: str) -> dict:
+    state, _ = _load_state_internal(plan_id, task_id)
+    return state
+
+
+def _load_state_internal(plan_id: str | None, task_id: str) -> tuple[dict, bool]:
+    """Load mit Migration; Rueckgabe (state, gesichert).
+
+    ``gesichert`` ist False nur, wenn eine Migration noetig war, aber nicht
+    persistiert werden konnte (Backup-/Schreibfehler). Ein RMW-Pfad (update_state)
+    darf dann nicht schreiben — sonst wuerde die Altdatei ohne Backup ersetzt.
+    """
     validate_ids(plan_id, task_id)
     path = state_path(plan_id, task_id)
     if not path.exists():
         scope = f" (plan {plan_id})" if plan_id else ""
         raise StageError(f"Kein Stage-State fuer {task_id!r}{scope} — erst stage(op=start)")
     try:
-        state = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+        state = json.loads(raw)
     except (OSError, json.JSONDecodeError) as exc:
         raise StageError(f"State nicht lesbar ({path}): {exc}") from exc
+    version_before = state_version(state)
+    state = migrate_state(state)
+    gesichert = True
+    if version_before != STATE_VERSION:
+        state, gesichert = _persist_migrated(path, raw, state, version_before)
     validate_state(state)
     normalize_history(state)
-    return state
+    return state, gesichert
+
+
+def _persist_migrated(path: Path, raw: str, state: dict, version_before: int) -> tuple[dict, bool]:
+    """Migrierten State mit Backup ``.bak.v<N>`` persistieren.
+
+    Unter dem Lock wird die Datei frisch gelesen und — auch wenn sie noch auf der
+    Altversion steht — deren Inhalt migriert und geschrieben (kein Lost Update).
+    Hat ein paralleler Aufruf schon migriert, gilt dessen Stand. Schlaegt das
+    Backup fehl, wird NICHT geschrieben: Rueckgabe ``(state, False)``. Ist das
+    Verzeichnis read-only, bleibt es beim In-Memory-Stand ``(state, False)`` —
+    load_state ist auch ein reiner Lesepfad.
+    """
+    backup = path.with_name(f"{path.name}.bak.v{version_before}")
+    try:
+        with _locked(path):
+            try:
+                aktuell_raw = path.read_text(encoding="utf-8")
+            except OSError:
+                aktuell_raw = raw
+            try:
+                aktuell = json.loads(aktuell_raw)
+            except json.JSONDecodeError:
+                aktuell = None
+            if isinstance(aktuell, dict) and state_version(aktuell) >= STATE_VERSION:
+                validate_state(aktuell)
+                return aktuell, True
+            if isinstance(aktuell, dict):
+                state = migrate_state(aktuell)
+                validate_state(state)
+            try:
+                backup.write_text(aktuell_raw, encoding="utf-8")
+            except OSError as exc:
+                logger.warning(
+                    "state-migration: Backup %s fehlgeschlagen: %s — nichts geschrieben", backup, exc
+                )
+                return state, False
+            _write_unlocked(state, path)
+            return state, True
+    except OSError as exc:
+        logger.warning("state-migration: %s nicht schreibbar: %s — In-Memory-Stand", path, exc)
+        return state, False
 
 
 def list_states(limit: int | None = 50) -> list[dict]:
@@ -509,6 +653,7 @@ def list_states(limit: int | None = 50) -> list[dict]:
     for path in paths:
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
+            state = migrate_state(state)
             validate_state(state)
         except (OSError, json.JSONDecodeError, StageError):
             continue  # kaputter State darf status nicht kippen
@@ -630,6 +775,7 @@ def active_states() -> list[dict]:
     for path in base.glob("*/*/state.json"):
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
+            state = migrate_state(state)
             validate_state(state)
         except (OSError, json.JSONDecodeError, StageError):
             continue
