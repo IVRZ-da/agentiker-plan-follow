@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.6.4] — 2026-12-21
+
+### Gates ehrlicher: Review-Findings ≥ high, Release-VERSION/Build, Verify-Dedupe cached-first
+
+- `gates._review_gate` / `_plan_review_gate`: Findings mit Schwere `high|critical|blocker|error|important`
+  (`[high]` in REVIEW.md, `"severity": "high"`, `severity: error` in Issues) machen das Review-Gate rot,
+  auch wenn Verdict/Status `pass`/`passed` ist (Evidence `high_count`, `high_findings`).
+- `_release_gate`: `.stage.json` `release.require_files` (Default `["CHANGELOG.md"]`) muessen geaendert
+  sein; existiert `VERSION` im Repo, ist ein Versionsbump Pflicht; optionales `release.build_command`
+  laeuft mit Timeout (`build_timeout_s`, Default `STAGE_GATE_VERIFY_TIMEOUT`) und Log `BUILD.log`
+  (Evidence exit/duration/stdout_tail; exit != 0/Timeout = fail).
+- Verify-Dedupe cached-first: `tools/task.py:_stage_verify_for_complete` prueft `cached_verify_pass(state)`
+  VOR dem Gate-Lauf — frischer gruener verify-Eintrag wird ohne erneuten verify-Command genutzt; ein
+  aktiver Grade-S-State auf `verify` zieht beim Cache-Treffer den Auto-Advance nach (Task wird done).
+- understand/design: unter `strictness=enforce` Inhaltspflicht (NOTES.md nennt mind. einen deklarierten
+  Pfad; DESIGN.md nennt Pfad/glob/verify); `warn` bleibt Existenz/Inhalt-Pruefung.
+- `changed_paths` nutzt `git status --porcelain -uall` (untracked Dateien einzeln).
+- Review-High-Erkennung kontextgenau: Finding-Zeilen brauchen Pfad/Ort (Pfad mit `/` oder
+  Dateiendung `name.ext` oder `datei:zeile`; Dezimalzahlen/Versionsangaben wie `0.5%`/`v0.6.4`
+  zaehlen nicht) — Formen: Pfad+Severity (`- a.py:1 [high]`), severity-first nur mit
+  explizitem Marker + Pfad (`- [high] a.py:1`, `- **high**: a.py:1`, `- [high]: a.py:1`, `- **[high]** a.py:1`) oder
+  Severity direkt vor Pfad (`- high a.py:1`), Tabellenzeile mit Pfad + Severity-Zelle,
+  `Finding high:` / `Finding: [high]` / `Befund: [high]`; Legende/Format/Summary/Prosa ohne
+  Pfad, Abkuerzungen (`z.B.`, `d.h.`, `e.g.`, `i.e.`), Dezimalzahlen/Versionen (`0.5%`,
+  `v0.6.4`) und Kuerzel-/Zahlenketten mit Slash (`S/M/L`, `CI/CD`, `n/a`, `2026/12/21`,
+  `0.5%/v0.6.4/0.0%`) sowie normale Prosa-Bullets mit Severity-Wort (`- Important: ... a.py`)
+  zaehlen nicht; Prosa nur `Finding high:` (Doppelpunkt direkt nach Severity) oder
+  `Finding: [high]`/`Befund: [high]`; JSON-Findings werden strukturiert gelesen.
+  Release vergleicht Pflichtpfade exakt (kein Suffix-Match), fehlende/geloeschte Dateien sind
+  kein "geaendert"; Inhaltspflicht matcht Tokens mit Pfad-/Wortgrenzen (`a.py` != `data.py`,
+  Satzendpunkt `a.py.` erlaubt, `.bak` nicht); `build_timeout_s` ignoriert bool.
+
 ## [0.6.3] — 2026-12-21
 
 ### Sync plan_update→State + `stage op=update` (monoton)

@@ -171,6 +171,33 @@ def test_aktiver_verify_state_rot_blockiert_mit_verify_fehler(temp_plans, stage_
     assert state["gates"]["verify"]["status"] == "fail"
 
 
+def test_aktiver_verify_state_mit_frischem_gate_nutzt_cache_und_advance(
+    temp_plans, stage_dir, monkeypatch, tmp_path
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.py").write_text("print('a')\n", encoding="utf-8")
+    _create("p-cached", [CODE_TASK])
+    fp = tree_fingerprint(str(repo), ["a.py"], [], None)
+    _set_state(
+        "p-cached", "T1", grade="S", stages=["implement", "verify"], stage="verify",
+        status="active", repo=str(repo), files=["a.py"], base_head=None,
+        verify="echo run >> runs.txt",
+        gates={"verify": {"status": "pass", "fingerprint": fp,
+                          "evidence": {"exit": 0, "stdout_tail": "cached ok"}}},
+    )
+    monkeypatch.setattr(plan_core, "auto_verify_task", _boom)
+
+    out = _complete("T1", auto_verify=True)
+    assert out.get("status") == "completed", out
+    result = out["auto_verify"]
+    assert result["status"] == "passed" and result["source"] == "stage_gate"
+    assert result["deduped"] is True and result["exit_code"] == 0
+    assert not (repo / "runs.txt").exists()
+    state = bridge.read_stage_state("p-cached", "T1")
+    assert state["status"] == "done"
+
+
 def test_aktiver_implement_state_blockiert_weiterhin(temp_plans, stage_dir, monkeypatch):
     _create("p-impl", [CODE_TASK])
     _set_state("p-impl", "T1", stage="implement", status="active")

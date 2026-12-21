@@ -27,6 +27,141 @@ _VERDICT_LINE_RE = re.compile(
 _PASS_TOKENS = frozenset({"pass", "ok", "approved"})
 
 
+_HIGH_SEVERITIES = frozenset({"critical", "blocker", "high", "error", "important"})
+_HIGH_WORD = r"(?:critical|blocker|high|error|important)"
+
+
+def _is_slash_path(tok: str) -> bool:
+    """/-Token nur als Pfad, wenn es kein Zahlen-/Version-/Kuerzelverbund ist."""
+    if "/" not in tok or "%" in tok:
+        return False
+    segs = [seg for seg in tok.split("/") if seg]
+    if len(segs) < 2:
+        return False
+    if all(re.fullmatch(r"\d+", seg) for seg in segs):
+        return False  # Datum 2026/12/21
+    if all(re.fullmatch(r"v?\d+(?:\.\d+)+", seg) for seg in segs):
+        return False  # 0.5/v0.6.4
+    if all(len(seg) == 1 for seg in segs):
+        return False  # S/M/L, n/a
+    if all(re.fullmatch(r"[A-Z]{1,2}", seg) for seg in segs):
+        return False  # CI/CD
+    return True
+
+
+def _is_pathish_token(token: str) -> bool:
+    """Pfad/Ort: Slash-Pfad, Dateiendung (Buchstabe nach Punkt) oder :zeile/:?.
+
+    Abkuerzungen (z.B., d.h., e.g., i.e.), Dezimalzahlen (0.5%), Versionen (v0.6.4)
+    und Kuerzel-/Zahlenketten mit Slash (S/M/L, CI/CD, n/a, 2026/12/21) sind keine Pfade.
+    """
+    tok = token.strip("|,;()[]{}\"'`<>")
+    if not tok:
+        return False
+    if "/" in tok:
+        return _is_slash_path(tok)
+    if re.search(r":(?:\d+|\?)$", tok):
+        return True
+    if re.fullmatch(r"[A-Za-z]\.[A-Za-z](?:\.[A-Za-z])*\.?", tok):
+        return False
+    core = tok.rstrip(".")
+    return bool(re.search(r"\w\.[A-Za-z_][A-Za-z0-9_]{0,9}$", core))
+
+
+def _has_pathish(text: str) -> bool:
+    return any(_is_pathish_token(raw) for raw in text.split())
+
+
+_HIGH_SEV_MARK_RE = re.compile(
+    rf"(?:\[\s*{_HIGH_WORD}\s*\]|\bseverity\s*[:=]\s*\[?{_HIGH_WORD}\b)",
+    re.IGNORECASE,
+)
+_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+_EXPLICIT_HIGH_FIRST_RE = re.compile(
+    rf"^(?:(?:\*\*|__)?\[\s*{_HIGH_WORD}\s*\](?:\*\*|__)?|(?:\*\*|__){_HIGH_WORD}(?:\*\*|__))"
+    rf"(?:\s*[:\-–—]\s*|\s+)",
+    re.IGNORECASE,
+)
+_BARE_HIGH_FIRST_RE = re.compile(rf"^{_HIGH_WORD}\s+(\S+)", re.IGNORECASE)
+_TABLE_HIGH_RE = re.compile(rf"\|\s*(?:\*\*)?{_HIGH_WORD}(?:\*\*)?\s*\|", re.IGNORECASE)
+_PROSE_HIGH_FINDING_RE = re.compile(
+    rf"^\s*(?:[-*+]\s+)?(?:finding|befund)(?:"
+    rf"\s*[:#-]?\s*(?:severity\s*[:=]\s*)?\[\s*{_HIGH_WORD}\s*\]"
+    rf"|\s*(?:severity\s*[:=]\s*)?(?:\*\*|__)?{_HIGH_WORD}(?:\*\*|__)?\s*:"
+    rf")",
+    re.IGNORECASE,
+)
+
+
+def _line_is_high_finding(line: str) -> bool:
+    s = line.strip()
+    if not s:
+        return False
+    bullet = _BULLET_RE.match(s)
+    if bullet:
+        body = bullet.group(1).strip()
+        # Pfad-first: erster Token Pfad/Ort, im Rest Severity-Marker/severity-Feld.
+        first, _, rest = body.partition(" ")
+        if first and _is_pathish_token(first) and _HIGH_SEV_MARK_RE.search(rest):
+            return True
+        if _EXPLICIT_HIGH_FIRST_RE.match(body):
+            # expliziter Marker ([high]/**high**) zaehlt nur mit Pfad/Ort in der Zeile
+            return _has_pathish(body)
+        bare = _BARE_HIGH_FIRST_RE.match(body)
+        if bare and _is_pathish_token(bare.group(1)):
+            # nacktes Severity-Wort zaehlt nur direkt vor Pfad/Ort ("- high a.py:1 ...")
+            return True
+    # Tabellenzeile mit Pfad und Severity-Zelle ("| 1 | tools/auto.py:247 | high | ... |").
+    if s.startswith("|") and _TABLE_HIGH_RE.search(s) and _has_pathish(s):
+        return True
+    # Prosa-Finding ("Finding high: ...", "Befund: [high] ...").
+    if _PROSE_HIGH_FINDING_RE.search(s):
+        return True
+    return False
+
+
+def _collect_high_from_json(obj: object, out: list[str]) -> None:
+    if isinstance(obj, dict):
+        severity = str(obj.get("severity") or "").strip().lower()
+        if severity in _HIGH_SEVERITIES:
+            label = obj.get("text") or obj.get("message") or obj.get("check") or "finding"
+            out.append(str(label)[:200])
+        for value in obj.values():
+            _collect_high_from_json(value, out)
+    elif isinstance(obj, list):
+        for item in obj:
+            _collect_high_from_json(item, out)
+
+
+def _json_high_findings(text: str) -> list[str]:
+    decoder = json.JSONDecoder()
+    out: list[str] = []
+    idx = 0
+    while True:
+        start = text.find("{", idx)
+        if start == -1:
+            break
+        try:
+            data, end = decoder.raw_decode(text, start)
+        except ValueError:
+            idx = start + 1
+            continue
+        _collect_high_from_json(data, out)
+        idx = end
+    return out
+
+
+def high_findings(text: str) -> list[str]:
+    """Findings mit Schwere >= high: Finding-Zeilen (Bullet+Ort) und JSON-Findings."""
+    out = [
+        line.strip()[:200]
+        for line in text.splitlines()
+        if _line_is_high_finding(line)
+    ]
+    out.extend(_json_high_findings(text))
+    return out
+
+
 def parse_verdict(text: str) -> tuple[str | None, str | None]:
     """(kind, token) aus REVIEW.md — kind ist 'pass', 'changes' oder None."""
     for line in text.splitlines():
@@ -43,7 +178,15 @@ def parse_verdict(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-_CONFIG_DEFAULTS = {"strictness": "warn", "grade": "", "verify": "", "skip_paths": []}
+_RELEASE_DEFAULTS = {
+    "require_files": ["CHANGELOG.md"],
+    "build_command": "",
+    "build_timeout_s": 0,
+}
+_CONFIG_DEFAULTS = {
+    "strictness": "warn", "grade": "", "verify": "", "skip_paths": [],
+    "release": _RELEASE_DEFAULTS,
+}
 DEFAULT_SKIP_PATHS = (
     "__pycache__/**",
     "**/__pycache__/**",
@@ -64,6 +207,10 @@ def load_config(repo: str | None) -> dict:
     """
     defaults = dict(_CONFIG_DEFAULTS)
     defaults["skip_paths"] = list(DEFAULT_SKIP_PATHS)
+    defaults["release"] = {
+        **_RELEASE_DEFAULTS,
+        "require_files": list(_RELEASE_DEFAULTS["require_files"]),
+    }
     if not repo or not Path(repo).is_dir():
         return defaults
     path = Path(repo) / ".stage.json"
@@ -78,6 +225,24 @@ def load_config(repo: str | None) -> dict:
     cfg.update({k: v for k, v in data.items() if k in _CONFIG_DEFAULTS})
     if cfg["strictness"] not in ("off", "warn", "enforce"):
         cfg["strictness"] = "warn"
+    release = dict(defaults["release"])
+    raw_release = data.get("release")
+    if isinstance(raw_release, dict):
+        if isinstance(raw_release.get("require_files"), list):
+            release["require_files"] = [
+                str(item).strip() for item in raw_release["require_files"]
+                if str(item).strip()
+            ]
+        if isinstance(raw_release.get("build_command"), str):
+            release["build_command"] = raw_release["build_command"].strip()
+        raw_timeout = raw_release.get("build_timeout_s")
+        if (
+            isinstance(raw_timeout, (int, float))
+            and not isinstance(raw_timeout, bool)
+            and raw_timeout > 0
+        ):
+            release["build_timeout_s"] = float(raw_timeout)
+    cfg["release"] = release
     extra = cfg["skip_paths"] if isinstance(cfg["skip_paths"], list) else []
     merged: list[str] = []
     for pattern in [*DEFAULT_SKIP_PATHS, *extra]:
@@ -131,7 +296,9 @@ def changed_paths(repo: str | None, base_head: str | None = None) -> list[str]:
     """Geaenderte Pfade: Working Tree (status --porcelain) + Commits seit base_head."""
     if not repo or not Path(repo).is_dir():
         return []
-    rc, out = _git(repo, ["status", "--porcelain"])
+    # -uall: untracked Dateien einzeln listen (sonst kollabiert git z.B. "docs/"
+    # und Pfadpruefung/require_files sehen die Datei nicht).
+    rc, out = _git(repo, ["status", "--porcelain", "-uall"])
     if rc != 0:
         return []
     paths: list[str] = []
@@ -436,6 +603,24 @@ def _plan_review_gate(state: dict) -> tuple[str, str, dict] | None:
         "scope": stored_scope,
         "timestamp": result.get("timestamp"),
     }
+    raw_issues = result.get("issues")
+    issues = raw_issues if isinstance(raw_issues, list) else []
+    high = [
+        issue for issue in issues
+        if isinstance(issue, dict)
+        and str(issue.get("severity") or "").strip().lower() in _HIGH_SEVERITIES
+    ]
+    if high:
+        evidence["high_count"] = len(high)
+        evidence["high_findings"] = [
+            str(issue.get("message") or issue.get("check") or "")[:160] for issue in high[:5]
+        ]
+    if status == "passed" and scope_ok and high:
+        return (
+            "fail",
+            f"plan_follow review_result=pass, aber {len(high)} Finding(s) >= high",
+            evidence,
+        )
     if status == "passed" and scope_ok:
         return "pass", "plan_follow review_result=pass", evidence
     if status == "passed":
@@ -456,11 +641,73 @@ def _review_gate(state: dict) -> tuple[str, str, dict]:
     if not text.strip():
         return "fail", "REVIEW.md ist leer", {}
     kind, token = parse_verdict(text)
+    high = high_findings(text)
+    evidence: dict = {"bytes": len(text)}
+    if high:
+        evidence["high_count"] = len(high)
+        evidence["high_findings"] = high[:5]
+    if kind == "pass" and high:
+        return (
+            "fail",
+            f"REVIEW verdict {token}, aber {len(high)} Finding(s) >= high",
+            evidence,
+        )
     if kind == "pass":
-        return "pass", f"REVIEW verdict {token}", {"bytes": len(text)}
+        return "pass", f"REVIEW verdict {token}", evidence
     if kind == "changes":
-        return "fail", f"REVIEW verdict {token}", {"bytes": len(text)}
-    return "fail", "REVIEW.md ohne verdict", {"bytes": len(text)}
+        return "fail", f"REVIEW verdict {token}", evidence
+    return "fail", "REVIEW.md ohne verdict", evidence
+
+
+def _release_build(state: dict, cmd: str, timeout: float) -> tuple[bool, str, dict]:
+    """Fuehrt das optionale Release-Build-Kommando aus, Log in BUILD.log."""
+    repo = state.get("repo") or ""
+    log_path = task_dir(state) / "BUILD.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    timed_out = False
+    rc: int | None = None
+    with log_path.open("w", encoding="utf-8", errors="replace") as fh:
+        fh.write(f"$ {cmd}\n")
+        fh.flush()
+        try:
+            proc = subprocess.Popen(
+                ["bash", "-o", "pipefail", "-c", cmd],
+                cwd=repo or None, stdout=fh, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+                start_new_session=True,
+            )
+        except OSError as exc:
+            duration = round(time.monotonic() - started, 3)
+            return False, f"build nicht startbar: {exc}", {
+                "cmd": cmd, "exit": None, "duration_s": duration,
+                "log": str(log_path), "at": now_iso(),
+            }
+        try:
+            rc = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)
+    duration = round(time.monotonic() - started, 3)
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    evidence = {
+        "cmd": cmd, "exit": None if timed_out else rc,
+        "stdout_tail": text[-400:], "duration_s": duration,
+        "log": str(log_path), "at": now_iso(),
+    }
+    if timed_out:
+        return False, f"build timeout ({timeout:g}s)", evidence
+    if rc == 0:
+        return True, "build exit 0", evidence
+    return False, f"build exit {rc}", evidence
 
 
 def _release_gate(state: dict) -> tuple[str, str, dict]:
@@ -478,17 +725,125 @@ def _release_gate(state: dict) -> tuple[str, str, dict]:
         return "fail", "verify-Evidence veraltet (Dateien seit verify geaendert) — verify-Gate neu", {
             "verify_fingerprint": expected, "current": current,
         }
-    changed = changed_paths(repo, state.get("base_head"))
-    if not any(p.endswith("CHANGELOG.md") for p in changed):
-        return "fail", "CHANGELOG.md nicht geaendert", {"changed": changed[:20]}
-    return "pass", "Release-Belege vorhanden (verify frisch, CHANGELOG geaendert)", {"changed": changed[:20]}
+    changed = filter_skipped(changed_paths(repo, state.get("base_head")), repo)
+    repo_path = Path(repo) if repo else None
+
+    def _changed(path: str) -> bool:
+        norm = path
+        while norm.startswith("./"):
+            norm = norm[2:]
+        return norm in changed
+
+    cfg = load_config(repo).get("release") or {}
+    require = [str(item) for item in (cfg.get("require_files") or [])]
+    missing: list[str] = []
+    absent: list[str] = []
+    for req in require:
+        if repo_path is not None and not (repo_path / req).is_file():
+            absent.append(req)
+        elif not _changed(req):
+            missing.append(req)
+    evidence: dict = {"changed": changed[:20], "required": require}
+    if absent:
+        return (
+            "fail",
+            "Release-Datei fehlt oder geloescht: " + ", ".join(absent),
+            {**evidence, "absent": absent},
+        )
+    if missing:
+        return (
+            "fail",
+            "Release-Dateien nicht geaendert: " + ", ".join(missing),
+            {**evidence, "missing": missing},
+        )
+    version_path = (repo_path / "VERSION") if repo_path is not None else None
+    if version_path is not None and "VERSION" in changed and not version_path.is_file():
+        return (
+            "fail",
+            "VERSION geloescht (Release braucht Versionsbump)",
+            {**evidence, "version_deleted": True},
+        )
+    version_exists = bool(version_path is not None and version_path.is_file())
+    if version_exists and not _changed("VERSION"):
+        return (
+            "fail",
+            "VERSION nicht geaendert (Release verlangt Versionsbump)",
+            {**evidence, "version_required": True},
+        )
+    reason_parts = ["verify frisch", *require]
+    if version_exists:
+        reason_parts.append("VERSION")
+    build_cmd = str(cfg.get("build_command") or "").strip()
+    if build_cmd:
+        raw_timeout = cfg.get("build_timeout_s") or 0
+        timeout = _verify_timeout() if not raw_timeout else float(raw_timeout)
+        ok, build_reason, build_ev = _release_build(state, build_cmd, timeout)
+        evidence["build"] = build_ev
+        if not ok:
+            return "fail", build_reason, evidence
+        reason_parts.append("Build exit 0")
+    return (
+        "pass",
+        "Release-Belege vorhanden (" + ", ".join(reason_parts) + ")",
+        evidence,
+    )
+
+
+def _token_in_text(token: str, text: str) -> bool:
+    """Token mit Grenzen matchen: a.py passt nicht in data.py (Review-Fund 0.6.4).
+
+    Satzendpunkt nach dem Token ("... a.py.") bleibt erlaubt; ".bak"-Fortsetzung nicht.
+    """
+    pattern = r"(?<![\w./-])" + re.escape(token) + r"(?![\w/-])(?!\.\w)"
+    return re.search(pattern, text) is not None
+
+
+def _enforce_content_gate(
+    state: dict, filename: str, tokens: list[str], label: str
+) -> tuple[str, str, dict] | None:
+    """Inhaltscheck fuer understand/design nur bei strictness=enforce."""
+    if load_config(state.get("repo")).get("strictness") != "enforce":
+        return None
+    if not tokens:
+        return None
+    try:
+        text = (task_dir(state) / filename).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if any(_token_in_text(token, text) for token in tokens):
+        return None
+    return (
+        "fail",
+        f"{filename} nennt keinen {label}",
+        {"bytes": len(text), "expected_refs": tokens[:10]},
+    )
 
 
 def check_gate(state: dict, stage: str) -> tuple[str, str, dict]:
     if stage == "understand":
-        return _file_gate(state, "NOTES.md")
+        result = _file_gate(state, "NOTES.md")
+        if result[0] != "pass":
+            return result
+        repo = state.get("repo") or ""
+        files = normalize_files(state.get("files") or [], repo)
+        globs = [str(item) for item in (state.get("globs") or [])]
+        extra = _enforce_content_gate(
+            state, "NOTES.md", [*files, *globs], "deklarierten Pfad"
+        )
+        return extra or result
     if stage == "design":
-        return _file_gate(state, "DESIGN.md")
+        result = _file_gate(state, "DESIGN.md")
+        if result[0] != "pass":
+            return result
+        repo = state.get("repo") or ""
+        files = normalize_files(state.get("files") or [], repo)
+        globs = [str(item) for item in (state.get("globs") or [])]
+        verify = str(state.get("verify") or "").strip()
+        tokens = [*files, *globs, *([verify] if verify else [])]
+        extra = _enforce_content_gate(
+            state, "DESIGN.md", tokens, "deklarierten Pfad oder verify"
+        )
+        return extra or result
     if stage == "implement":
         return _implement_gate(state)
     if stage == "verify":

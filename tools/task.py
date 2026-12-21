@@ -1182,6 +1182,45 @@ def _stage_verify_for_complete(plan_id, task_id) -> dict | None:
         return None  # _stage_block_for meldet den kaputten State
     if state is None:
         return None
+    # cached-first (0.6.4): ein frischer gruener verify-Gate-Eintrag wird
+    # wiederverwendet, BEVOR das Gate (und damit der verify-Command) erneut laeuft.
+    entry = cached_verify_pass(state)
+    if entry is not None:
+        # Aktiver Grade-S-State: Cache-Hit muss den Auto-Advance nachziehen
+        # (wie es der Gate-Lauf tun wuerde), sonst blockiert der State weiter.
+        if (
+            state.get("status") == "active"
+            and state.get("stage") == "verify"
+            and str(state.get("grade") or "") == "S"
+        ):
+            from ..plan_stage.state import advance as advance_state
+            from ..plan_stage.state import update_state
+
+            def _advance_cached(fresh: dict):
+                if (
+                    fresh.get("status") != "active"
+                    or fresh.get("stage") != "verify"
+                    or str(fresh.get("grade") or "") != "S"
+                ):
+                    return False
+                if cached_verify_pass(fresh) is None:
+                    return False
+                fresh["stale"] = False
+                fresh["stale_reason"] = None
+                advance_state(fresh)
+                return {"advanced": True}
+
+            try:
+                info = update_state(plan_id, task_id, _advance_cached)
+            except Exception as exc:  # noqa: BLE001 — State-Fehler = Gate nicht bestanden
+                return {
+                    "status": "failed", "exit_code": None, "stdout": "", "stderr": "",
+                    "source": "stage_gate", "deduped": True,
+                    "message": f"Stage-Gate nicht ausfuehrbar: {type(exc).__name__}: {exc}",
+                }
+            if isinstance(info, dict) and info.get("advanced"):
+                return verify_result_from_gate(entry)
+        return verify_result_from_gate(entry)
     if state.get("status") == "active" and state.get("stage") == "verify":
         from ..plan_stage.tool import stage_tool
 
@@ -1207,9 +1246,6 @@ def _stage_verify_for_complete(plan_id, task_id) -> dict | None:
             "reason": gate_out.get("reason"),
             "evidence": gate_out.get("evidence") or {},
         })
-    entry = cached_verify_pass(state)
-    if entry is not None:
-        return verify_result_from_gate(entry)
     return None
 
 

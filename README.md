@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.3-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2462%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.4-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2470%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.3
+**Version:** 0.6.4
 
-**Tests:** 2462 tests
+**Tests:** 2470 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.4] — 2026-12-21
+
+### Gates ehrlicher: Review-Findings ≥ high, Release-VERSION/Build, Verify-Dedupe cached-first
+
+
 ## [0.6.3] — 2026-12-21
 
 ### Sync plan_update→State + `stage op=update` (monoton)
@@ -218,11 +223,6 @@ Supply the tasks either as template=<name>... |
 - `stage`-Tool: Status-Filter kennt `pending`; Gate/Advance auf pending scheitert; `pending`
   blockiert `plan_complete` mit eigenem Text; `status_metrics` zaehlt `pending`.
 - Doku nachgezogen (docs/STAGE_BRIDGE.md, references/plan_stage.md); Tests: Stage-Teilmenge 338 passed.
-
-## [0.6.1] — 2026-12-21
-
-### Auto-Init korrekt: Repo-Aufloesung, Pfad-Normalisierung, Opt-out, BRIEFING
-
 
 <!-- END README_AUTO -->
 

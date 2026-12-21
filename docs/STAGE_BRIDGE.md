@@ -134,6 +134,35 @@ review, plan, report).
   `changed/applied/ignored`). `gate_fingerprint` bleibt unveraendert — erweiterte Deklaration
   macht bestehende Gates via `refresh_stale` stale, bis sie neu laufen.
 
+## Gate-Haertung (ab 0.6.4)
+
+- **Review**: `verdict: pass` genuegt nicht, wenn `REVIEW.md` Findings mit Schwere
+  `high`/`critical`/`blocker`/`error`/`important` nennt (`[high]`, `"severity": "high"`,
+  `severity: error`). Erkannt werden Pfad-first-Findings (`- a.py:1 [high] ...`),
+  severity-first nur mit explizitem Marker + Pfad (`- [high] a.py:1 ...`, `- **high** a.py:1 ...`,
+  `- [high]: a.py:1 ...`, `- **[high]** a.py:1 ...`) oder Severity direkt vor Pfad
+  (`- high a.py:1 ...`), Tabellenzeilen mit Pfad und Severity-Zelle (`| 1 | a.py:1 | high | ... |`)
+  sowie `Finding high: ...` / `Finding: [high] ...` / `Befund: [high] ...`; JSON-Findings werden
+  strukturiert gelesen. Als Pfad zaehlt Slash-Pfad (kein Zahlen-/Versions-/Kuerzelverbund:
+  `S/M/L`, `CI/CD`, `n/a`, `2026/12/21`, `0.5%/v0.6.4/0.0%` nicht), Dateiendung oder `:zeile` —
+  `0.5%`/`v0.6.4` und Abkuerzungen (`z.B.`, `d.h.`, `e.g.`, `i.e.`) nicht. Legenden und
+  Summary-Tabellen ohne Pfad, Prosa-Bullets mit Severity-Wort (`- Important: ... a.py`) und
+  blosse Prosa (`Befund: high confidence`) zaehlen nicht; Prosa nur `Finding high:` oder
+  `Finding: [high]`/`Befund: [high]`. Auch `plan_follow review_result=passed` mit solchen
+  `issues` ist rot.
+- **Release**: `.stage.json` `release.require_files` (Default `["CHANGELOG.md"]`) muessen
+  geaendert sein; existiert `<repo>/VERSION`, muss sie geaendert sein (Versionsbump).
+  Optionales `release.build_command` wird waehrend des release-Gates ausgefuehrt
+  (Log `BUILD.log` im Task-Ordner, Evidence `exit`/`duration_s`/`stdout_tail`; exit != 0
+  oder Timeout = fail). `build_timeout_s` > 0 ueberschreibt den verify-Timeout.
+  Beispiel `.stage.json`:
+  `{"strictness":"enforce","release":{"require_files":["CHANGELOG.md"],"build_command":"npx medusa build"}}`
+- **understand/design**: nur bei `strictness=enforce` zusaetzlich Inhaltspflicht —
+  `NOTES.md` nennt mind. einen deklarierten Pfad/Glob, `DESIGN.md` nennt Pfad/Glob oder
+  `verify`; bei `warn` bleibt es bei existiert/nicht leer.
+- **Git-Status**: `changed_paths` listet untracked Dateien per `status --porcelain -uall`
+  einzeln (keine Verzeichnis-Kollabierung wie `?? docs/`).
+
 Blockade-Regel: `state.status == "active"` blockiert immer (auch bei gruenem
 Gate), bis die letzte Stufe erreicht und das Gate gruen ist
 (`next_step == "advance"` -> `stage op=advance` setzt `done`). `status` in

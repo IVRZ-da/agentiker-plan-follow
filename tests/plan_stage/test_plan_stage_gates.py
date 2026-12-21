@@ -217,6 +217,232 @@ def test_review_gate_verdicts():
     assert gates.check_gate(state, "review")[0] == "pass"
 
 
+def test_review_gate_fails_on_high_finding_even_with_pass():
+    state = _mk("review")
+    folder = task_dir(state)
+    (folder / "REVIEW.md").write_text(
+        "# Review\nVerdict: pass\n- tools/a.py:1 [high] Sicherheitsluecke\n"
+        "- tools/b.py:2 [medium] Stil\n"
+    )
+    status, reason, evidence = gates.check_gate(state, "review")
+    assert status == "fail" and "Finding(s) >= high" in reason
+    assert evidence["high_count"] == 1
+    assert "[high]" in evidence["high_findings"][0]
+
+    (folder / "REVIEW.md").write_text(
+        "# Review\nVerdict: pass\n- tools/b.py:2 [medium] Stil\n"
+    )
+    assert gates.check_gate(state, "review")[0] == "pass"
+
+    (folder / "REVIEW.md").write_text(
+        '{"verdict": "pass", "findings": [{"severity": "high", "text": "x"}]}'
+    )
+    status, reason, evidence = gates.check_gate(state, "review")
+    assert status == "fail" and evidence["high_count"] == 1
+
+    # Weitere Finding-Formate: severity-first, Tabelle, Prosa
+    for line_text in (
+        "- [high] tools/a.py:1 Sicherheitsluecke",
+        "- **high** tools/a.py:2 kaputt",
+        "- high tools/a.py:3 kaputt",
+        "- **[high]** tools/a.py:4 kaputt",
+        "- [high]: tools/a.py:5 kaputt",
+        "- **high**: tools/a.py:6 kaputt",
+        "Befund: [high] tools/a.py:7 kaputt",
+        "Finding: [high] tools/a.py:8 kaputt",
+        "| 1 | tools/auto.py:247 | high | kaputt |",
+        "Finding high: kaputte Pruefung",
+    ):
+        (folder / "REVIEW.md").write_text("# Review\nVerdict: pass\n" + line_text + "\n")
+        status, _, evidence = gates.check_gate(state, "review")
+        assert status == "fail" and evidence["high_count"] == 1, line_text
+
+    # Legende, Tabelle, Prosa und normale Severity-Woerter sind keine Findings
+    (folder / "REVIEW.md").write_text(
+        "# Review\nVerdict: pass\n"
+        "- [high] = Blocker\n"
+        "| high | 0 |\n"
+        "| high | 0 | 0.0% |\n"
+        "- **high** = Blocker\n"
+        "- **high** 0.5% coverage\n"
+        "- **high** z.B. kein Finding\n"
+        "- **high** d.h. kein Pfad\n"
+        "- **high** 0.5%/v0.6.4/0.0%\n"
+        "- **high** = Blocker (S/M/L)\n"
+        "- **high** CI/CD pipeline\n"
+        "- **high** n/a\n"
+        "- **high** 2026/12/21\n"
+        "| high | 0 | z.B. |\n"
+        "| high | 0 | S/M/L |\n"
+        "Befund: high confidence in fix\n"
+        "Befund: high-level overview\n"
+        "Befund high-level overview\n"
+        "Befund high-priority\n"
+        "Finding high-level overview\n"
+        "Finding high-risk change in a.py\n"
+        "Finding: important note about tests\n"
+        "Keine Findings mit [high]\n"
+        "`severity: error` wird behandelt.\n"
+        "- Legende: `severity: high` = Blocker\n"
+        "- Format: [high] = Blocker\n"
+        "- Summary: 0 [high] Findings\n"
+        "- Important: tests cover a.py\n"
+        "- Error handling in a.py works\n"
+        "- High-level summary of a.py\n"
+    )
+    assert gates.check_gate(state, "review")[0] == "pass"
+
+
+def test_release_gate_requires_version_when_file_exists(repo):
+    (repo / "VERSION").write_text("0.1.0\n", encoding="utf-8")
+    git(repo, "add", "VERSION")
+    git(repo, "commit", "-q", "-m", "version baseline")
+    state = _mk("release", repo=repo, files=["CHANGELOG.md", "VERSION"], verify="true")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+    state["gates"]["verify"] = {
+        "status": "pass",
+        "fingerprint": gates.tree_fingerprint(str(repo), state["files"], [], None),
+    }
+    status, reason, _ = gates.check_gate(state, "release")
+    assert status == "fail" and "VERSION nicht geaendert" in reason
+
+    (repo / "VERSION").write_text("0.1.1\n", encoding="utf-8")
+    state["gates"]["verify"]["fingerprint"] = gates.tree_fingerprint(
+        str(repo), state["files"], [], None
+    )
+    status, reason, evidence = gates.check_gate(state, "release")
+    assert status == "pass", reason
+    assert "VERSION" in reason and "required" in evidence
+
+    # Geloeschte VERSION ist kein Versionsbump
+    (repo / "VERSION").unlink()
+    state["gates"]["verify"]["fingerprint"] = gates.tree_fingerprint(
+        str(repo), state["files"], [], None
+    )
+    status, reason, evidence = gates.check_gate(state, "release")
+    assert status == "fail" and "VERSION geloescht" in reason
+    assert evidence["version_deleted"] is True
+
+
+def test_release_gate_exact_paths_kein_suffix_und_bool_timeout(repo):
+    (repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+    (repo / "VERSION").write_text("0.1.0\n", encoding="utf-8")
+    git(repo, "add", "CHANGELOG.md", "VERSION")
+    git(repo, "commit", "-q", "-m", "release baseline")
+    state = _mk("release", repo=repo, files=["CHANGELOG.md", "VERSION"], verify="true")
+
+    # Nur Pfade in Unterordnern geaendert: erfuellt die Root-Deklaration nicht
+    (repo / "sub").mkdir()
+    (repo / "sub" / "CHANGELOG.md").write_text("x\n", encoding="utf-8")
+    (repo / "sub" / "VERSION").write_text("9.9.9\n", encoding="utf-8")
+    state["gates"]["verify"] = {
+        "status": "pass",
+        "fingerprint": gates.tree_fingerprint(str(repo), state["files"], [], None),
+    }
+    status, reason, _ = gates.check_gate(state, "release")
+    assert status == "fail" and "CHANGELOG.md" in reason
+
+    (repo / ".stage.json").write_text(
+        json.dumps({"release": {"build_timeout_s": True}}), encoding="utf-8"
+    )
+    assert gates.load_config(str(repo))["release"]["build_timeout_s"] == 0
+
+
+def test_release_gate_require_files_config(repo):
+    (repo / ".stage.json").write_text(
+        json.dumps({"release": {"require_files": ["CHANGELOG.md", "docs/RELEASE.md"]}}),
+        encoding="utf-8",
+    )
+    state = _mk("release", repo=repo, files=["CHANGELOG.md", "docs/RELEASE.md"], verify="true")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+    state["gates"]["verify"] = {
+        "status": "pass",
+        "fingerprint": gates.tree_fingerprint(str(repo), state["files"], [], None),
+    }
+    status, reason, evidence = gates.check_gate(state, "release")
+    assert status == "fail" and "docs/RELEASE.md" in reason
+    assert evidence["absent"] == ["docs/RELEASE.md"]
+
+    (repo / "docs").mkdir()
+    (repo / "docs" / "RELEASE.md").write_text("Notizen\n", encoding="utf-8")
+    state["gates"]["verify"]["fingerprint"] = gates.tree_fingerprint(
+        str(repo), state["files"], [], None
+    )
+    assert gates.check_gate(state, "release")[0] == "pass"
+
+    # Geloeschte Pflichtdatei ist kein "geaendert"
+    (repo / "docs" / "RELEASE.md").unlink()
+    state["gates"]["verify"]["fingerprint"] = gates.tree_fingerprint(
+        str(repo), state["files"], [], None
+    )
+    status, reason, evidence = gates.check_gate(state, "release")
+    assert status == "fail" and "fehlt oder geloescht" in reason
+    assert evidence["absent"] == ["docs/RELEASE.md"]
+
+
+def test_release_gate_build_command_log_und_exit(repo):
+    state = _mk("release", repo=repo, files=["CHANGELOG.md"], verify="true")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+
+    def _cfg(cmd: str) -> None:
+        (repo / ".stage.json").write_text(
+            json.dumps({"release": {"build_command": cmd}}), encoding="utf-8"
+        )
+        state["gates"]["verify"] = {
+            "status": "pass",
+            "fingerprint": gates.tree_fingerprint(str(repo), state["files"], [], None),
+        }
+
+    _cfg("echo build-ok")
+    status, reason, evidence = gates.check_gate(state, "release")
+    assert status == "pass", reason
+    assert "Build exit 0" in reason
+    assert evidence["build"]["exit"] == 0
+    log = Path(evidence["build"]["log"])
+    assert log.name == "BUILD.log" and "build-ok" in log.read_text(encoding="utf-8")
+
+    _cfg("echo boom; exit 7")
+    status, reason, evidence = gates.check_gate(state, "release")
+    assert status == "fail" and reason == "build exit 7"
+    assert evidence["build"]["exit"] == 7
+    assert "boom" in Path(evidence["build"]["log"]).read_text(encoding="utf-8")
+
+
+def test_enforce_content_checks_fuer_understand_design(repo):
+    (repo / ".stage.json").write_text(json.dumps({"strictness": "enforce"}), encoding="utf-8")
+    state = _mk("understand", repo=repo, files=["a.py"])
+    (task_dir(state) / "NOTES.md").write_text("Fakten ohne Pfad\n", encoding="utf-8")
+    status, reason, _ = gates.check_gate(state, "understand")
+    assert status == "fail" and "NOTES.md nennt keinen deklarierten Pfad" in reason
+    (task_dir(state) / "NOTES.md").write_text("Fakten zu data.py\n", encoding="utf-8")
+    assert gates.check_gate(state, "understand")[0] == "fail"  # a.py nicht in data.py
+    (task_dir(state) / "NOTES.md").write_text("Fakten zu a.py.bak\n", encoding="utf-8")
+    assert gates.check_gate(state, "understand")[0] == "fail"  # .bak-Fortsetzung zaehlt nicht
+    (task_dir(state) / "NOTES.md").write_text("Geaendert: a.py.\n", encoding="utf-8")
+    assert gates.check_gate(state, "understand")[0] == "pass"  # Satzendpunkt erlaubt
+    assert gates._token_in_text("docs/*.md", "Pfad docs/*.md.")
+
+    design = _mk("design", repo=repo, files=["a.py"], verify="pytest -q")
+    (task_dir(design) / "DESIGN.md").write_text("Entwurf ohne Bezug\n", encoding="utf-8")
+    status, reason, _ = gates.check_gate(design, "design")
+    assert status == "fail" and "DESIGN.md nennt keinen" in reason
+    (task_dir(design) / "DESIGN.md").write_text("Verifikation: pytest -q\n", encoding="utf-8")
+    assert gates.check_gate(design, "design")[0] == "pass"
+
+    # Kurze verify-Tokens brauchen Wortgrenzen (true != untrue)
+    short = _mk("design", repo=repo, files=[], verify="true")
+    (task_dir(short) / "DESIGN.md").write_text("Das ist untrue\n", encoding="utf-8")
+    assert gates.check_gate(short, "design")[0] == "fail"
+    (task_dir(short) / "DESIGN.md").write_text("Flag true gesetzt\n", encoding="utf-8")
+    assert gates.check_gate(short, "design")[0] == "pass"
+
+    # Default warn bleibt bei reiner Existenz/Inhalt-Pruefung
+    (repo / ".stage.json").write_text(json.dumps({"strictness": "warn"}), encoding="utf-8")
+    warn = _mk("understand", repo=repo, files=["a.py"])
+    (task_dir(warn) / "NOTES.md").write_text("Fakten ohne Pfad\n", encoding="utf-8")
+    assert gates.check_gate(warn, "understand")[0] == "pass"
+
+
 def test_release_gate_requires_green_verify_and_changelog(repo):
     state = _mk("release", repo=repo, verify="true", files=["CHANGELOG.md"])
     assert gates.check_gate(state, "release")[0] == "fail"         # verify nicht pass

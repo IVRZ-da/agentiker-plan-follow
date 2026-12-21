@@ -81,12 +81,20 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
 
 ## Gates
 
-- `understand`: `NOTES.md` im Task-Ordner; `design`: `DESIGN.md`.
-- `implement`: nur deklarierte `files`/`globs` geaendert (Working Tree + Commits ab `base_head`).
+- `understand`: `NOTES.md` im Task-Ordner; `design`: `DESIGN.md`. Bei `strictness=enforce`
+  zusaetzlich: NOTES.md nennt mind. einen deklarierten Pfad/Glob, DESIGN.md nennt Pfad/Glob
+  oder verify.
+- `implement`: nur deklarierte `files`/`globs` geaendert (Working Tree + Commits ab `base_head`;
+  untracked Dateien einzeln via `git status --porcelain -uall`).
 - `verify`: `verify`-Command Exit 0 (Timeout `STAGE_GATE_VERIFY_TIMEOUT`, Default 300 s).
 - `review`: plan_follow `review_result=pass` (Scope-geprueft) hat Vorrang; ohne review_result
   zaehlt `REVIEW.md` mit Verdict `pass` (Nonce-Pfad ueber `stage(op=review)` + `subagent_stop`).
-- `release`: CHANGELOG.md geaendert und verify-Evidence frisch (gleicher Fingerprint).
+  Findings mit Schwere `high|critical|blocker|error|important` (`[high]`, `severity: high`,
+  `"severity": "error"` in issues) machen das Gate rot, auch bei Verdict/Status pass.
+- `release`: verify-Evidence frisch (gleicher Fingerprint), `.stage.json`
+  `release.require_files` (Default `["CHANGELOG.md"]`) geaendert, `VERSION` geaendert wenn im
+  Repo vorhanden, optional `.stage.json` `release.build_command` Exit 0 (Log `BUILD.log`,
+  Timeout `release.build_timeout_s` oder `STAGE_GATE_VERIFY_TIMEOUT`).
 
 ## Integration mit plan_follow
 
@@ -98,9 +106,9 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
   erscheint nur fuer manuelle States (`plan_id` fehlt).
 - **Hooks** (ueber plan_hooks-Wrapper): `pre_verify` (Nudge, bei `strictness=enforce` block),
   `post_tool_call` (markiert verify-Evidence stale), `subagent_stop` (REVIEW.md mit Nonce).
-- **Verify-Dedupe**: `plan_complete(auto_verify=true)` faehrt bei State auf Stufe `verify` das Gate
-  selbst (ein Lauf pro verify-Command) und nutzt einen frischen gruenen verify-Gate-Eintrag statt
-  `auto_verify_task` erneut zu starten.
+- **Verify-Dedupe**: `plan_complete(auto_verify=true)` prueft cached-first einen frischen gruenen
+  verify-Gate-Eintrag (`cached_verify_pass`) VOR dem Gate-Lauf und startet den verify-Command
+  nicht erneut; ohne Cache faehrt bei State auf Stufe `verify` das Gate selbst (ein Lauf).
 - **Review-Dedupe**: Stage-Review-Gate akzeptiert `review_result=pass` aus plan_follow.
 
 ## Fallen

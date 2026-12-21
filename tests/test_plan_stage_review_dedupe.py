@@ -127,6 +127,20 @@ def test_failed_review_result_ist_rot(temp_plans, stage_dir):
     assert out["reason"] == "plan_follow review_result=failed"
 
 
+def test_plan_review_result_pass_mit_high_finding_ist_rot(temp_plans, stage_dir):
+    _setup("p-high")
+    _save_review_result("p-high", {
+        "status": "passed",
+        "passed": True,
+        "issues": [{"severity": "high", "message": "kaputte Sicherheitspruefung"}],
+    })
+    out = _gate("p-high")
+    assert out["ok"] and out["status"] == "fail", out
+    assert "Finding(s) >= high" in out["reason"]
+    assert out["evidence"]["high_count"] == 1
+    assert "kaputte Sicherheitspruefung" in out["evidence"]["high_findings"][0]
+
+
 def test_manueller_state_ohne_plan_id_nutzt_REVIEW_md(stage_dir):
     state = create_state("m1", grade="M", repo="", files=[], verify="true")
     state["stage"] = "review"
