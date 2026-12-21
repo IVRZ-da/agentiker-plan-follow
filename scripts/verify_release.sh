@@ -72,8 +72,8 @@ REMOTE_MAIN="$(git ls-remote github refs/heads/main | cut -f1 | head -1)"
 [ "$REMOTE_MAIN" = "$HEAD_SHA" ] || fail "github/main $REMOTE_MAIN != HEAD $HEAD_SHA"
 
 echo "== 6/6 GitHub-Release $TAG =="
-gh release view "$TAG" -R "$GH_REPO" --json tagName,isLatest \
-    -q '(.tagName + " latest=" + (.isLatest|tostring))' > "$LOG" 2>&1 \
+gh release view "$TAG" -R "$GH_REPO" --json tagName,isPrerelease,url \
+    -q '(.tagName + " prerelease=" + (.isPrerelease|tostring) + " " + .url)' > "$LOG" 2>&1 \
     || { cat "$LOG"; fail "kein GitHub-Release $TAG"; }
 echo "   $(cat "$LOG")"
 
