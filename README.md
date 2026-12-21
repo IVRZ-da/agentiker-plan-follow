@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.6-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2491%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.7-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2507%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.6
+**Version:** 0.6.7
 
-**Tests:** 2491 tests
+**Tests:** 2507 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.7] — 2026-12-21
+
+### plan_update: Schema und Implementierung deckungsgleich
+
+
 ## [0.6.6] — 2026-12-21
 
 ### verify-Env: geerbte Python-Variablen des Gateways entfernt
@@ -201,11 +206,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.5] — 2026-12-21
 
 ### Betrieb: Gate-Telemetrie, tree_fingerprint-Performance, back-Override, Bridge-Konsolidierung
-
-
-## [0.6.4] — 2026-12-21
-
-### Gates ehrlicher: Review-Findings ≥ high, Release-VERSION/Build, Verify-Dedupe cached-first
 
 
 <!-- END README_AUTO -->

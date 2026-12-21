@@ -120,7 +120,8 @@ review, plan, report).
 ## Sync plan_update -> State (ab 0.6.3)
 
 - `plan_create`/`plan_update` persistieren `globs`; `plan_update` akzeptiert zusaetzlich
-  `globs`, `kind`, `stage` (bool). `stage=true` entfernt das Flag und hebt ein *Sync*-Opt-out
+  `globs`, `kind`, `stage` (bool), `status` (pending|in_progress|aborted|blocked) und ist
+  mit `parallel_groups` planweit ohne `task_id` aufrufbar. `stage=true` entfernt das Flag und hebt ein *Sync*-Opt-out
   (History `by=opt_out`, Reason `opt-out (sync)`) wieder auf (`active`/`pending`, History
   `by=reactivate`); ein manuelles `stage op=update opt_out=true` (`opt-out (update)`) bleibt
   endgueltig.

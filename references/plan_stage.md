@@ -38,7 +38,10 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
 ## Sync plan_update -> State und `stage op=update` (ab 0.6.3)
 
 - `plan_create`/`plan_update` persistieren `globs` (Liste, wie `files` normalisiert);
-  `plan_update` akzeptiert zusaetzlich `globs`, `kind`, `stage` (bool).
+  `plan_update` akzeptiert `files`, `globs`, `verify`, `depends_on`, `name`, `kind`, `stage`
+  (bool), `status` (pending|in_progress|aborted|blocked; `completed` nur ueber
+  `plan_complete`), `review_profile`, `parallel_groups`; `task_id` darf fehlen, wenn
+  `changes` nur `parallel_groups` enthaelt (planweite Aenderung, `scope: "plan"`).
 - Nach jedem `plan_update` werden Aenderungen monoton in den vorhandenen Stage-State
   uebernommen (`plan_stage_bridge.sync_stage_state`, History `by=sync`):
   - `files`/`globs`: Union (nur ergaenzen, nie entfernen)

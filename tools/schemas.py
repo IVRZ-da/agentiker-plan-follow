@@ -99,14 +99,19 @@ PER_TOOL_SCHEMAS = {
     "plan_update": {
         "type": "object",
         "properties": {
-            "task_id": {"type": "string", "description": "ID des zu aktualisierenden Tasks"},
+            "task_id": {
+                "type": "string",
+                "description": ("ID des zu aktualisierenden Tasks; darf fehlen, wenn changes "
+                                "ausschliesslich planweit ist (parallel_groups)"),
+            },
             "plan_id": {"type": "string", "description": "Optionale Plan-ID (default: aktiver Plan)"},
             "changes": {
                 "type": "object",
                 "description": (
                     "Zu ändernde Felder (files, globs, verify, depends_on, name, review_profile, "
-                    "kind, stage). Stage-State wird monoton nachgezogen (0.6.3); stage=false "
-                    "beendet ein Stage-Gate. "
+                    "kind, stage, status). Stage-State wird monoton nachgezogen (0.6.3); stage=false "
+                    "beendet ein Stage-Gate. status ist einer von pending, in_progress, aborted, "
+                    "blocked — completed laeuft ueber plan_complete (Review-Gate, Verify). "
                     "parallel_groups ist eine PLANWEITE Änderung und arbeitet daher "
                     "unabhängig von task_id."
                 ),
@@ -118,6 +123,11 @@ PER_TOOL_SCHEMAS = {
                     "name": {"type": "string"},
                     "kind": {"type": "string"},
                     "stage": {"type": "boolean"},
+                    "status": {
+                        "type": "string",
+                        "enum": ["pending", "in_progress", "aborted", "blocked"],
+                        "description": "Task-Status (completed nur ueber plan_complete)",
+                    },
                     "review_profile": {
                         "type": "string",
                         "enum": VALID_REVIEW_PROFILES,
@@ -131,7 +141,7 @@ PER_TOOL_SCHEMAS = {
                 "additionalProperties": False,
             },
         },
-        "required": ["task_id", "changes"],
+        "required": ["changes"],
     },
     "plan_auto_review": {
         "type": "object",

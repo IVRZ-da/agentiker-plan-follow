@@ -684,6 +684,9 @@ _VALID_GROUP_STATUS = ("pending", "in_progress", "completed", "aborted")
 # Status, die per plan_update/plan_todo gesetzt werden duerfen. 'completed'
 # fehlt bewusst: das laeuft ueber plan_complete mit Review-Gate und Verify.
 _SETTABLE_STATUSES = ("pending", "in_progress", "aborted", "blocked")
+# Keys, die den Plan betreffen und ohne task_id auskommen (0.6.7): parallel_groups
+# ist keine Task-Eigenschaft. Jeder andere Key braucht eine existierende task_id.
+_PLAN_LEVEL_UPDATE_KEYS = ("parallel_groups",)
 
 
 def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
@@ -786,6 +789,10 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
 
     Returns the updated task dict if any keys were changed, or None if no
     supported keys matched (silent-ignore prevention).
+
+    Seit 0.6.7 darf ``task_id`` leer bleiben, wenn ``changes`` ausschliesslich
+    planweite Keys enthaelt (``parallel_groups``); dann kommt das Plan-Dict
+    zurueck. Mit gesetzter ``task_id`` muss der Task existieren.
     """
     if not isinstance(changes, dict):
         return None
@@ -798,8 +805,10 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
         plan = plan_for_write()
         if not plan:
             return None
-    task = plan["tasks"].get(task_id)
-    if not task:
+    task = plan["tasks"].get(task_id) if task_id else None
+    if task_id and not task:
+        return None
+    if not task_id and any(key not in _PLAN_LEVEL_UPDATE_KEYS for key in changes):
         return None
     updated = False
 
@@ -807,57 +816,61 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
     # Typen normalisieren: files/depends_on als String wurden bis 0.5.55
     # zeichenweise gespeichert (auto_commit iterierte dann ueber "src/main.py"
     # und staggte den ganzen Worktree — Bughunt R15-B8).
-    scope_before = task.get("review_result", {}).get("scope") if isinstance(
-        task.get("review_result"), dict) else None
-    for key in ("files", "depends_on", "globs"):
-        if key in changes:
-            norm = _as_str_list(changes[key])
-            if norm is not None:
-                task[key] = norm
-                updated = True
-    for key in ("verify", "name", "review_profile", "kind"):
-        if key in changes:
-            val = changes[key]
-            if isinstance(val, str):
-                task[key] = val
-                updated = True
-    # Stage-Opt-out per Flag: False wird persistiert, True entfernt das Flag
-    # (zurueck zur Default-Regel code/OFF_KINDS). True ist auch ohne Flag ein
-    # gueltiger No-op-Wunsch (kein "no changes applied").
-    if "stage" in changes and isinstance(changes["stage"], bool):
-        if changes["stage"]:
-            task.pop("stage", None)
-        else:
-            task["stage"] = False
-        updated = True
-
-    # Aendert sich der gepruefte Umfang, ist ein vorhandenes Review-Ergebnis
-    # wertlos: es deckt den neuen Stand nicht ab (Bughunt R15-B17). Ein neuer
-    # Scope-Fingerprint wird nur beim Speichern eines Reviews gesetzt.
-    if scope_before is not None and _scope_fingerprint(task) != scope_before:
-        task.pop("review_result", None)
-        updated = True
-
-    # Status: bisher gar nicht unterstuetzt — plan_todo(in_progress/pending/
-    # cancelled) war ein stiller No-op (Bughunt R15-C5). 'completed' bleibt dem
-    # Gate-Pfad (plan_complete) vorbehalten.
-    if "status" in changes:
-        val = changes["status"]
-        if isinstance(val, str) and val in _SETTABLE_STATUSES:
-            task["status"] = val
+    if task is not None:
+        scope_before = (
+            task.get("review_result", {}).get("scope")
+            if isinstance(task.get("review_result"), dict)
+            else None
+        )
+        for key in ("files", "depends_on", "globs"):
+            if key in changes:
+                norm = _as_str_list(changes[key])
+                if norm is not None:
+                    task[key] = norm
+                    updated = True
+        for key in ("verify", "name", "review_profile", "kind"):
+            if key in changes:
+                val = changes[key]
+                if isinstance(val, str):
+                    task[key] = val
+                    updated = True
+        # Stage-Opt-out per Flag: False wird persistiert, True entfernt das Flag
+        # (zurueck zur Default-Regel code/OFF_KINDS). True ist auch ohne Flag ein
+        # gueltiger No-op-Wunsch (kein "no changes applied").
+        if "stage" in changes and isinstance(changes["stage"], bool):
+            if changes["stage"]:
+                task.pop("stage", None)
+            else:
+                task["stage"] = False
             updated = True
-            # Abbrechen des current Task muss weiterziehen: sonst bleibt der
-            # Plan auf einem abgebrochenen Task stehen, plan_complete meldet
-            # "No active plan" und der Rest ist unerreichbar — der R13-22-
-            # Deadlock, hier ueber plan_update/plan_todo erneut erreichbar
-            # (Bughunt R16-B7). abort_plan machte das schon richtig.
-            if val == "aborted" and plan.get("current_task") == task_id:
-                plan["current_task"] = None
-                groups = plan.get("parallel_groups")
-                if groups:
-                    _advance_parallel_group(plan, task_id, groups)
-                else:
-                    _advance_linear(plan)
+
+        # Aendert sich der gepruefte Umfang, ist ein vorhandenes Review-Ergebnis
+        # wertlos: es deckt den neuen Stand nicht ab (Bughunt R15-B17). Ein neuer
+        # Scope-Fingerprint wird nur beim Speichern eines Reviews gesetzt.
+        if scope_before is not None and _scope_fingerprint(task) != scope_before:
+            task.pop("review_result", None)
+            updated = True
+
+        # Status: bisher gar nicht unterstuetzt — plan_todo(in_progress/pending/
+        # cancelled) war ein stiller No-op (Bughunt R15-C5). 'completed' bleibt dem
+        # Gate-Pfad (plan_complete) vorbehalten.
+        if "status" in changes:
+            val = changes["status"]
+            if isinstance(val, str) and val in _SETTABLE_STATUSES:
+                task["status"] = val
+                updated = True
+                # Abbrechen des current Task muss weiterziehen: sonst bleibt der
+                # Plan auf einem abgebrochenen Task stehen, plan_complete meldet
+                # "No active plan" und der Rest ist unerreichbar — der R13-22-
+                # Deadlock, hier ueber plan_update/plan_todo erneut erreichbar
+                # (Bughunt R16-B7). abort_plan machte das schon richtig.
+                if val == "aborted" and plan.get("current_task") == task_id:
+                    plan["current_task"] = None
+                    groups = plan.get("parallel_groups")
+                    if groups:
+                        _advance_parallel_group(plan, task_id, groups)
+                    else:
+                        _advance_linear(plan)
 
     # Plan-level updates (applied to plan, not task)
     if "parallel_groups" in changes:
@@ -885,7 +898,9 @@ def update_task(task_id: str, changes: dict, plan_id: str = "") -> dict | None:
     if not updated:
         return None
     _save_plan(plan)
-    return task
+    # Ohne task_id (planweite Aenderung) gibt es keinen Task — das Plan-Dict
+    # zurueckgeben, damit der Handler den Erfolg erkennt (0.6.7).
+    return task if task is not None else plan
 
 
 def set_active_plan(plan_id: str) -> bool:
@@ -1700,17 +1715,27 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
 
 
 def plan_update_tool(args: dict, **kwargs) -> str:
-    """Update a task's properties (files, verify, depends_on, name, review_profile).
+    """Update a task's properties (files, globs, verify, depends_on, name, kind, stage,
+    status, review_profile).
 
     Supports optional plan_id to update a different plan than the active one.
+    Seit 0.6.7 darf task_id fehlen, wenn changes nur planweite Keys enthaelt
+    (parallel_groups); die Antwort traegt dann scope="plan". Status: pending,
+    in_progress, aborted, blocked — 'completed' laeuft ueber plan_complete.
     """
-    task_id = args.get("task_id", "")
+    task_id = str(args.get("task_id") or "").strip()
     changes = args.get("changes", {})
     plan_id = args.get("plan_id", "")
-    if not task_id:
-        return fmt_err("task_id is required")
     if not changes:
         return fmt_err("changes is required (at least one field)")
+
+    # 0.6.7: parallel_groups ist planweit — task_id darf dafuer fehlen. Fuer jede
+    # andere Aenderung bleibt sie Pflicht.
+    plan_level_only = isinstance(changes, dict) and bool(changes) and all(
+        key in _PLAN_LEVEL_UPDATE_KEYS for key in changes
+    )
+    if not task_id and not plan_level_only:
+        return fmt_err("task_id is required (nur parallel_groups ist planweit)")
 
     plan_for_validation = (
         plan_core._load_plan(plan_id) if plan_id else plan_core._get_active_plan()
@@ -1725,6 +1750,11 @@ def plan_update_tool(args: dict, **kwargs) -> str:
 
     result = plan_core.update_task(task_id, changes, plan_id)
     if result is None:
+        if not task_id:
+            return fmt_err(
+                "kein Plan gefunden (plan_id/aktiver Plan nicht ladbar) oder 'changes' "
+                "enthaelt keinen planweiten Key (parallel_groups)"
+            )
         return fmt_err(
             f"Task '{task_id}' not found, no changes applied, "
             f"or 'changes' contains no supported keys. "
@@ -1736,13 +1766,17 @@ def plan_update_tool(args: dict, **kwargs) -> str:
     # ergaenzt), entsteht der Stage-State hier nach (idempotent). Fuer einen
     # fremden (nicht aktiven) Plan keine Session-Bindung umbiegen.
     bridge_plan = plan_for_validation or {}
+    # Planweite Aenderung (ohne task_id) hat keinen Task fuer den Stage-State.
+    stage_tasks = [result] if task_id else []
     stage_warnings = _stage_bridge_init(
         str(plan_id or bridge_plan.get("plan_id") or "") or None,
-        [result],
+        stage_tasks,
         str(bridge_plan.get("repo") or ""),
         bind=bind_stage,
     )
-    payload = {"status": "updated", "task_id": task_id}
+    payload: dict[str, object] = {"status": "updated", "task_id": task_id}
+    if not task_id:
+        payload["scope"] = "plan"
     if stage_warnings:
         payload["stage_bridge_warnings"] = stage_warnings
     return fmt_ok(payload)

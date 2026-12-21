@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.7] — 2026-12-21
+
+### plan_update: Schema und Implementierung deckungsgleich
+
+- `tools/schemas.py`: `plan_update.changes.properties` enthaelt `status` mit Enum
+  `pending|in_progress|aborted|blocked` (`completed` bleibt dem `plan_complete`-Pfad
+  vorbehalten) und nennt es in der Beschreibung; `required` ist nur noch `["changes"]` —
+  `task_id` darf fehlen, wenn `changes` ausschliesslich planweit ist (`parallel_groups`).
+- `tools/task.py`: `update_task` akzeptiert eine leere `task_id` fuer rein planweite
+  Aenderungen und gibt dann das Plan-Dict zurueck (mit gesetzter `task_id` muss der Task
+  weiter existieren). `plan_update_tool` verlangt `task_id` nur noch fuer Task-Aenderungen
+  ("nur parallel_groups ist planweit"), ruft die Stage-Bridge ohne Task-Liste auf
+  (Aktivierung/Bindung laufen weiter, nur die Task-Schleife entfaellt) und traegt
+  `scope: "plan"` in die Antwort ein.
+- `tools/descriptions.py`: die registrierte, modell-sichtbare Beschreibung von `plan_update`
+  angeglichen (task_id optional fuer planweite Aenderungen, status-Enum, vollstaendige
+  Feldliste files/globs/verify/depends_on/name/kind/stage/status/review_profile/parallel_groups).
+- `skills/SKILL.md`: veraltete Aussage "`plan_update` setzt keinen Status" korrigiert
+  (Status war seit R15-C5/R16-B7 erlaubt, jetzt auch im Schema); Tool-Tabelle zeigt
+  `plan_update(task_id?, changes)`; `references/plan_stage.md` und `docs/STAGE_BRIDGE.md`
+  nennen den vollen Feldumfang inkl. `status` und den planweiten Aufruf ohne `task_id`.
+- Tests: `tests/test_update_schema_contract.py` (16 Tests: Schema-Enum ==
+  `_SETTABLE_STATUSES`, required, status=aborted, completed abgelehnt, planweit ohne
+  task_id, gemischte changes ohne task_id abgelehnt, mit task_id + parallel_groups kein
+  scope='plan', unbekannte task_id, update_task ohne task_id).
+
 ## [0.6.6] — 2026-12-21
 
 ### verify-Env: geerbte Python-Variablen des Gateways entfernt

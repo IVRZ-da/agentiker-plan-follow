@@ -23,7 +23,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage m
 | `plan_verify()` | Drift-Check: ungeplante Änderungen? |
 | `plan_status()` | Alle Tasks als Übersicht |
 | `plan_todo(todos, merge)` | Todo-Liste aus Plan-Tasks (ersetzt built-in `todo`) |
-| `plan_update(task_id, changes)` | Task-Eigenschaften ändern |
+| `plan_update(task_id?, changes)` | Task-Eigenschaften ändern; `task_id` darf fehlen, wenn `changes` nur `parallel_groups` enthält |
 | `plan_review(task_id, profile, depth)` | Review für aktuellen Task starten |
 | `plan_review_save_result(task_id, status, summary, issues)` | Review-Ergebnis setzen — **deferred**, Aufruf über `tool_call` |
 | `plan_auto_review(task_id, profile, depth)` | Automatischer Review mit Coverage + Prompt-Builder |
@@ -332,12 +332,15 @@ Aufruf den aktiven Plan. `serverInfo.version` kommt aus `VERSION`.
    Laufreihenfolge neu sortieren, dann `plan_select(plan_id)` + `plan_validate(plan_id)`.
    Task-IDs müssen nicht numerisch fortlaufend sein — `P5G` zwischen `P5` und `P6` ist
    zulässig, die Laufreihenfolge steuert allein `depends_on`.
-   **`plan_update` setzt keinen Status.** Erlaubt sind nur `files`, `verify`, `depends_on`,
-   `name`, `review_profile` und `parallel_groups`; `changes: {"status": "pending"}` wird mit
-   `Additional properties are not allowed ('status' was unexpected)` abgewiesen. Ein
-   versehentlich abgeschicktes `plan_complete` lässt sich deshalb nur in der Plan-JSON
-   zurücknehmen: `tasks` ist ein Dict (Key = Task-ID), dort `status` auf `pending`,
-   `completed_at` entfernen, `current_task` auf die Task-ID setzen. Danach `plan_current()`
+   **`plan_update` setzt Status (seit 0.6.7 auch im Schema).** Erlaubt sind `files`, `globs`,
+   `verify`, `depends_on`, `name`, `kind`, `stage`, `status`, `review_profile` und
+   `parallel_groups`; `status` ist einer von `pending`, `in_progress`, `aborted`, `blocked` —
+   `completed` läuft ausschließlich über `plan_complete` (Review-Gate/Verify). `aborted` auf
+   dem current Task rückt `current_task` weiter. `parallel_groups` ist planweit; `task_id`
+   darf dafür fehlen. Ein versehentlich abgeschicktes `plan_complete` setzt `current_task`
+   bereits weiter: `plan_update(task_id, {"status": "pending"})` holt nur den Task-Status
+   zurück; um ihn wieder zum current Task zu machen, muss `current_task` in der Plan-JSON
+   gesetzt werden (`tasks` ist ein Dict; `completed_at` entfernen). Danach `plan_current()`
    gegenprüfen — die TTS-Meldung „Aufgabe abgeschlossen“ kommt schon aus dem abgelehnten
    Aufruf und ist kein Beleg.
 10. **Zwei Sessions, ein Index.** `plans_index.json` ist geteilt: eine parallele Session, die
