@@ -1048,11 +1048,29 @@ def normalize_tasks(raw) -> tuple[list, list]:
     return tasks, notes
 
 
-def _stage_bridge_init(plan_id, tasks, repo: str = "") -> list[str]:
-    """Legt Stage-States fuer Code-Tasks an (Phase 1, docs/STAGE_BRIDGE.md).
+def _stage_bind_for_plan(plan_id: str) -> bool:
+    """Session-Bindung nur fuer den aktiven Plan (oder ohne bestimmbaren aktiven Plan).
+
+    plan_update mit explizitem fremdem plan_id darf sessions.json/state.session_id
+    nicht auf einen anderen Plan umbiegen (0.6.2).
+    """
+    if not str(plan_id or "").strip():
+        return True
+    try:
+        active_id = str((plan_core._get_active_plan() or {}).get("plan_id") or "")
+    except Exception:  # noqa: BLE001
+        active_id = ""
+    return bool(active_id) and active_id == str(plan_id)
+
+
+def _stage_bridge_init(plan_id, tasks, repo: str = "", bind: bool = True) -> list[str]:
+    """Legt Stage-States fuer Code-Tasks an (pending, ausser der Task laeuft) und
+    aktiviert/bindet den aktuellen Plan-Task (0.6.2 Task-Lebenszyklus).
 
     Der Plan ist zu diesem Zeitpunkt bereits persistiert: Bridge-Fehler duerfen
     ihn nicht kippen, sondern kommen als Warnliste in die Tool-Antwort.
+    bind=False (plan_update auf einen fremden, nicht aktiven Plan) unterlaesst
+    das Umbiegen von sessions.json/state.session_id.
     Rueckgabe: Warnungen (leer, wenn alles ok oder kein Code-Task).
     """
     from .. import plan_stage_bridge as stage_bridge
@@ -1062,25 +1080,59 @@ def _stage_bridge_init(plan_id, tasks, repo: str = "") -> list[str]:
         if not isinstance(task, dict):
             continue
         try:
-            state = stage_bridge.ensure_stage_state(plan_id, task, repo=repo)
+            stage_bridge.ensure_stage_state(plan_id, task, repo=repo)
         except Exception as exc:  # Bridge-Fehler blockieren Plan/Task nicht
             logger.warning("stage_bridge: Task %r: %s", task.get("id"), exc)
             warnings.append(f"stage: Task {task.get('id')!r}: {type(exc).__name__}: {exc}")
-            continue
-        if state is None:
-            continue
-        # p2e: Stage-State an die plan_follow-Session binden (sessions.json +
-        # state.session_id), damit Stage-Hooks/load_active den richtigen Task
-        # dieser Session sehen statt des globalen active.json-Pointers.
-        try:
-            from ..plan_stage.state import bind_plan_session
+    warnings.extend(_stage_activate_and_bind(plan_id, repo, bind=bind))
+    return warnings
 
-            sid = bind_plan_session(plan_id, str(task.get("id") or ""), None)
-            if sid and state.get("session_id") != sid:
-                state["session_id"] = sid
-                stage_bridge.save_stage_state(state)
-        except Exception as exc:  # Bindung ist best-effort
-            logger.warning("stage_bridge: Session-Bindung %r: %s", task.get("id"), exc)
+
+def _stage_activate_and_bind(plan_id, repo: str = "", bind: bool = True) -> list[str]:
+    """Aktiviert Stage-States gemaess Plan-Lebenszyklus und bindet die Session an current_task.
+
+    - activate_plan: pending<->active, base_head beim Task-Start, Geschwister demoten
+    - bind=True: sessions.json + state.session_id zeigen auf den aktuellen Task
+      (nicht den zuletzt angelegten); bind=False fuer fremde Plaene (plan_update plan_id=...)
+    Best-effort: Fehler werden geloggt/als Warnung zurueckgegeben, nie geworfen.
+    """
+    warnings: list[str] = []
+    if not plan_id:
+        return warnings
+    from .. import plan_stage_bridge as stage_bridge
+
+    try:
+        stage_bridge.activate_plan(plan_id, repo=repo, sync_active=bind)
+    except Exception as exc:  # noqa: BLE001 — Lifecycle darf Tool-Antwort nicht kippen
+        logger.warning("stage_bridge: activate_plan %s: %s", plan_id, exc)
+        warnings.append(f"stage: activate_plan: {type(exc).__name__}: {exc}")
+    if not bind:
+        return warnings
+    try:
+        plan = plan_core._load_plan(plan_id) or {}
+    except Exception:  # noqa: BLE001
+        plan = {}
+    current_id = str((plan or {}).get("current_task") or "").strip()
+    if not current_id:
+        return warnings
+    try:
+        from ..plan_stage.state import bind_plan_session, update_state
+
+        sid = bind_plan_session(plan_id, current_id, None)
+        if sid:
+            def mark(st: dict) -> bool:
+                if st.get("status") != "active" or st.get("session_id") == sid:
+                    return False
+                st["session_id"] = sid
+                return True
+
+            try:
+                update_state(plan_id, current_id, mark)
+            except Exception:  # noqa: BLE001 — kein Stage-State (z. B. Docs-Task) ist ok
+                pass
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("stage_bridge: Session-Bindung %r: %s", current_id, exc)
+        warnings.append(f"stage: Session-Bindung {current_id!r}: {type(exc).__name__}: {exc}")
     return warnings
 
 
@@ -1550,7 +1602,8 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
         result["auto_verify"] = verify_result
         result["drift"] = drift_info
 
-        # Auto-Commit after completion
+        # Auto-Commit after completion (VOR der Aktivierung des Folge-Tasks: dessen
+        # base_head muss NACH dem Auto-Commit des Vorgaengers liegen)
         if auto_commit_enabled:
             plan_obj = plan_core._get_active_plan()
             repo_single = plan_obj.get("repo", "") if plan_obj else ""
@@ -1559,6 +1612,16 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
                 task_id, current.get("files", []), repo_single, repo_list,
             )
             result["auto_commit"] = commit_result
+
+        # Task-Lebenszyklus (0.6.2): Folge-Task erst nach Auto-Commit aktivieren + binden
+        try:
+            plan_after = plan_core._load_plan(active_plan_id) if active_plan_id else None
+            repo_after = str((plan_after or {}).get("repo") or "")
+            stage_warn = _stage_activate_and_bind(active_plan_id, repo_after)
+            if stage_warn:
+                result["stage_bridge_warnings"] = stage_warn
+        except Exception as exc:  # noqa: BLE001 — Aktivierung ist best-effort
+            logger.warning("stage_bridge: Aktivierung nach plan_complete: %s", exc)
 
         # ─── TTS: Task abgeschlossen — eigene Queue, NICHT die Plan-Datei ─
         try:
@@ -1604,6 +1667,10 @@ def plan_update_tool(args: dict, **kwargs) -> str:
     if problems:
         return fmt_err("Ungültige changes: " + "; ".join(problems))
 
+    # VOR update_task bestimmen: _save_plan setzt STATE.active_plan auf den
+    # geschriebenen Plan, danach waere ein fremder plan_id "aktiv mit sich selbst".
+    bind_stage = _stage_bind_for_plan(str(plan_id or ""))
+
     result = plan_core.update_task(task_id, changes, plan_id)
     if result is None:
         return fmt_err(
@@ -1613,12 +1680,14 @@ def plan_update_tool(args: dict, **kwargs) -> str:
         )
 
     # Stage-Bruecke: macht plan_update den Task zu Code-Arbeit (z. B. verify
-    # ergaenzt), entsteht der Stage-State hier nach (idempotent).
+    # ergaenzt), entsteht der Stage-State hier nach (idempotent). Fuer einen
+    # fremden (nicht aktiven) Plan keine Session-Bindung umbiegen.
     bridge_plan = plan_for_validation or {}
     stage_warnings = _stage_bridge_init(
         str(plan_id or bridge_plan.get("plan_id") or "") or None,
         [result],
         str(bridge_plan.get("repo") or ""),
+        bind=bind_stage,
     )
     payload = {"status": "updated", "task_id": task_id}
     if stage_warnings:
@@ -1632,4 +1701,11 @@ def plan_select_tool(args: dict, **kwargs) -> str:
     if not plan_id:
         return fmt_err("plan_id is required.")
     result = plan_core.select_plan(plan_id)
+    # Stage-Lebenszyklus (0.6.2): aktuellen Task-State aktivieren + Session binden
+    try:
+        plan_obj = plan_core._load_plan(plan_id) or {}
+        repo = str((plan_obj or {}).get("repo") or "")
+        _stage_activate_and_bind(plan_id, repo)
+    except Exception as exc:  # noqa: BLE001 — Bindung ist best-effort
+        logger.warning("stage_bridge: Aktivierung nach plan_select: %s", exc)
     return fmt_ok(result)

@@ -23,6 +23,18 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
   gruenes Gate (implement/verify/review/release) repariert `ensure_stage_state`: repo/files,
   `base_head`, `gate_fingerprint` neu, History-Eintrag `by=repair`.
 
+## Task-Lebenszyklus (ab 0.6.2)
+
+- States von Code-Tasks sind nur `active`, wenn der Task laeuft (`current_task` oder
+  `status=in_progress`); kuenftige Tasks sind `pending` (ohne `base_head`).
+- `activate_plan(plan_id, repo="")` aktiviert laufende Tasks, setzt `base_head` auf das
+  aktuelle HEAD (Task-Start), zieht Legacy-`base_head`/Fingerprints nach und demotiert
+  unberuehrte Geschwister auf `pending`.
+- Session-Bindung (`sessions.json`, `state.session_id`) zeigt auf den aktuellen Task;
+  `plan_complete` aktiviert und bindet den Folge-Task.
+- `stage status` zaehlt `pending`; Gate/Advance auf pending schlaegt fehl. `pending` blockt
+  `plan_complete` mit eigenem Text.
+
 ## Grade und Stufen
 
 | Grade | Stufen | Weiter |

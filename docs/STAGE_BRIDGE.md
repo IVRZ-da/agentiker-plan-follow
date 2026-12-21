@@ -100,6 +100,21 @@ review, plan, report).
 | `stage_block_reason(state)` | Blockade-Text oder `None` (done/aborted/kein State) |
 | `is_stage_blocking(state)` | `stage_block_reason(...) is not None` |
 
+## Task-Lebenszyklus (ab 0.6.2)
+
+- `ensure_stage_state` legt States von Code-Tasks nur dann `active` an, wenn der Task laut
+  Plan laeuft (`current_task` oder `status=in_progress` einer parallelen Gruppe); alle
+  anderen starten `pending` (ohne `base_head`). Ohne lesbaren Plan bleibt es bei `active`.
+- `activate_plan(plan_id, repo="")`: aktiviert laufende Tasks (`pending -> active`), setzt bei
+  Tasks ohne repo-abhaengiges Gate das `base_head` auf das aktuelle HEAD (Task-Start; Legacy-
+  `base_head` wird mitgezogen, `gate_fingerprint`/Gate-Fingerprints neu) und demotiert
+  unberuehrte aktive Geschwister auf `pending` (History `by=lifecycle`). Idempotent.
+- Session-Bindung: `plan_create`/`plan_update`/`plan_select` und `plan_complete` binden die
+  Session ueber `sessions.json` + `state.session_id` an den jeweils aktuellen Task, nicht an
+  den zuletzt angelegten. Nach `plan_complete` wird der Folge-Task aktiviert und gebunden.
+- `stage status` zaehlt `pending` mit; ein Gate-/Advance-Lauf auf einem pending State ist ein
+  Fehler ("Task ist pending — kein Gate mehr").
+
 Blockade-Regel: `state.status == "active"` blockiert immer (auch bei gruenem
 Gate), bis die letzte Stufe erreicht und das Gate gruen ist
 (`next_step == "advance"` -> `stage op=advance` setzt `done`). `status` in

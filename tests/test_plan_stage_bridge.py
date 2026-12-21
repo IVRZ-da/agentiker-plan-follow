@@ -12,6 +12,16 @@ from plan_follow import plan_stage_bridge as bridge
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _commit_file(repo: Path, name: str, text: str) -> str:
+    env = {"PATH": "/usr/bin:/bin"}
+    (repo / name).write_text(text, encoding="utf-8")
+    subprocess.run(["git", "add", name], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "-m", name], cwd=repo, check=True, env=env)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True, env=env
+    ).stdout.strip()
+
+
 def _git_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -539,6 +549,162 @@ def test_blockade_hinweis_nennt_neue_opt_out_kinds():
     text = bridge.stage_block_reason(state)
     assert text is not None
     assert "review/plan/report" in text
+
+
+def _plan_task(tid: str, status: str) -> dict:
+    return {
+        "id": tid, "name": f"Task {tid}", "status": status, "kind": "fix",
+        "files": ["a.py"], "verify": "pytest -q",
+    }
+
+
+def test_ensure_stage_state_pending_fuer_nicht_aktuellen_task(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    plan = {
+        "current_task": "t1",
+        "tasks": {
+            "t1": _plan_task("t1", "in_progress"),
+            "t2": _plan_task("t2", "pending"),
+        },
+    }
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan)
+    s1 = bridge.ensure_stage_state("plan1", _task(id="t1", files=[str(repo / "a.py")], repo=""))
+    s2 = bridge.ensure_stage_state("plan1", _task(id="t2", files=[str(repo / "a.py")], repo=""))
+    assert s1 is not None and s1["status"] == "active" and s1["base_head"]
+    assert s2 is not None and s2["status"] == "pending" and s2["base_head"] is None
+
+
+def test_activate_plan_aktiviert_folgetask_demotiert_vorgaenger(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    plan = {
+        "current_task": "t1",
+        "tasks": {
+            "t1": _plan_task("t1", "in_progress"),
+            "t2": _plan_task("t2", "pending"),
+        },
+    }
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan)
+    bridge.ensure_stage_state("plan1", _task(id="t1", files=["a.py"], repo=str(repo)))
+    bridge.ensure_stage_state("plan1", _task(id="t2", files=["a.py"], repo=str(repo)))
+    old_t1_head = bridge.read_stage_state("plan1", "t1")["base_head"]
+
+    new_head = _commit_file(repo, "b.py", "print('b')\n")
+    plan2 = {
+        "current_task": "t2",
+        "tasks": {
+            "t1": _plan_task("t1", "completed"),
+            "t2": _plan_task("t2", "in_progress"),
+        },
+    }
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan2)
+    assert bridge.activate_plan("plan1", repo=str(repo)) == ["t2"]
+    s1 = bridge.read_stage_state("plan1", "t1")
+    s2 = bridge.read_stage_state("plan1", "t2")
+    assert s1["status"] == "pending" and s1["base_head"] is None
+    assert s1["history"][-1]["by"] == "lifecycle"
+    assert s2["status"] == "active"
+    assert s2["base_head"] == new_head and s2["base_head"] != old_t1_head
+    assert s2["history"][-1]["by"] == "activate"
+
+    before = bridge.stage_state_path("plan1", "t2").read_text(encoding="utf-8")
+    assert bridge.activate_plan("plan1", repo=str(repo)) == ["t2"]
+    assert bridge.stage_state_path("plan1", "t2").read_text(encoding="utf-8") == before
+
+
+def test_activate_plan_refresht_legacy_base_head_nach_understand(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    plan = {"current_task": "t1", "tasks": {"t1": _plan_task("t1", "in_progress")}}
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan)
+    state = bridge.ensure_stage_state("plan1", _task(files=["a.py"], repo=str(repo)))
+    old_head = state["base_head"]
+    state["gates"] = {"understand": {"status": "pass", "fingerprint": "alt"}}
+    state["gate_fingerprint"] = "alt"
+    bridge.save_stage_state(state)
+
+    new_head = _commit_file(repo, "b.py", "print('b')\n")
+    bridge.activate_plan("plan1", repo=str(repo))
+    fresh = bridge.read_stage_state("plan1", "t1")
+    assert fresh["base_head"] == new_head and new_head != old_head
+    assert fresh["gate_fingerprint"] != "alt"
+    assert fresh["gates"]["understand"]["fingerprint"] == fresh["gate_fingerprint"]
+    assert fresh["history"][-1]["by"] == "activate"
+
+
+def test_activate_plan_refresht_nicht_nach_implement_gate(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    plan = {"current_task": "t1", "tasks": {"t1": _plan_task("t1", "in_progress")}}
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan)
+    state = bridge.ensure_stage_state("plan1", _task(files=["a.py"], repo=str(repo)))
+    old_head = state["base_head"]
+    state["gates"] = {"implement": {"status": "pass", "fingerprint": "fp"}}
+    state["gate_fingerprint"] = "fp"
+    bridge.save_stage_state(state)
+    _commit_file(repo, "b.py", "print('b')\n")
+    bridge.activate_plan("plan1", repo=str(repo))
+    fresh = bridge.read_stage_state("plan1", "t1")
+    assert fresh["base_head"] == old_head
+    assert fresh["gate_fingerprint"] == "fp"
+
+
+def test_pending_state_blockade_und_metrics():
+    from plan_follow.plan_stage.state import status_metrics
+
+    pending = bridge.build_initial_state("p", "t1", grade="M", status="pending")
+    assert pending["status"] == "pending"
+    text = bridge.stage_block_reason(pending)
+    assert text is not None and "pending" in text
+    metrics = status_metrics([pending, {"status": "active"}])
+    assert metrics["pending"] == 1 and metrics["active"] == 1 and metrics["tasks"] == 2
+
+
+def test_activate_plan_verschiebt_base_head_nicht_bei_wip_commit(tmp_path, monkeypatch):
+    from plan_follow.plan_stage.state import active_pointer
+
+    repo = _git_repo(tmp_path)
+    plan = {"current_task": "t1", "tasks": {"t1": _plan_task("t1", "in_progress")}}
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan)
+    state = bridge.ensure_stage_state("plan1", _task(files=["a.py"], repo=str(repo)))
+    state["session_id"] = "sess-alt"
+    bridge.save_stage_state(state)
+    bridge.activate_plan("plan1", repo=str(repo))
+    h0 = bridge.read_stage_state("plan1", "t1")["base_head"]
+    assert bridge.read_stage_state("plan1", "t1")["history"][-1]["by"] == "activate"
+    ptr = json.loads(active_pointer().read_text(encoding="utf-8"))
+    assert ptr["task_id"] == "t1"
+
+    _commit_file(repo, "b.py", "print('b')\n")
+    bridge.activate_plan("plan1", repo=str(repo))
+    fresh = bridge.read_stage_state("plan1", "t1")
+    assert fresh["base_head"] == h0
+    assert sum(1 for h in fresh["history"] if h.get("by") == "activate") == 1
+
+    # Wechsel auf t2: t1 wird pending (session_id geleert), Pointer zeigt auf t2
+    plan2 = {
+        "current_task": "t2",
+        "tasks": {
+            "t1": _plan_task("t1", "completed"),
+            "t2": _plan_task("t2", "in_progress"),
+        },
+    }
+    bridge.ensure_stage_state("plan1", _task(id="t2", files=["a.py"], repo=str(repo)))
+    monkeypatch.setattr(bridge, "_load_plan_safe", lambda _pid: plan2)
+    bridge.activate_plan("plan1", repo=str(repo))
+    s1 = bridge.read_stage_state("plan1", "t1")
+    s2 = bridge.read_stage_state("plan1", "t2")
+    assert s1["status"] == "pending" and "session_id" not in s1
+    assert s2["status"] == "active" and s2["base_head"] is not None
+    ptr = json.loads(active_pointer().read_text(encoding="utf-8"))
+    assert ptr == {"plan_id": "plan1", "task_id": "t2"}
+
+
+def test_stage_gate_pending_schlaegt_fehl(_isolate_stage_data):
+    from plan_follow.plan_stage.tool import stage_tool
+
+    state = bridge.build_initial_state("plan1", "t1", grade="M", status="pending")
+    bridge.save_stage_state(state)
+    out = json.loads(stage_tool({"op": "gate", "task_id": "t1", "plan_id": "plan1"}))
+    assert out["ok"] is False
+    assert "pending" in out["error"]
 
 
 def test_repair_idempotent_und_briefing_neu(tmp_path):

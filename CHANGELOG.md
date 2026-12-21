@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.2] — 2026-12-21
+
+### Task-Lebenszyklus: pending/aktiv, base_head beim Task-Start, Session-Bindung
+
+- Status `pending` in `plan_stage/state.py` + Bridge: Code-Task-States starten `pending`, solange der
+  Task nicht laeuft; `active` sind nur `current_task` und `status=in_progress` (parallele Gruppen).
+  `ensure_stage_state` leitet das aus dem Plan ab (ohne lesbaren Plan bleibt es `active`).
+- `activate_plan(plan_id, repo="")`: aktiviert laufende Tasks (`pending -> active`), setzt
+  `base_head` auf das aktuelle HEAD (Task-Start; Legacy-`base_head`/Fingerprints werden
+  nachgezogen), demotiert unberuehrte Geschwister auf `pending` (History `by=lifecycle`); idempotent.
+- `plan_create`/`plan_update`/`plan_select`/`plan_complete` aktivieren und binden die Session
+  (`sessions.json` + `state.session_id`) an den aktuellen Task; nach `plan_complete` wird der
+  Folge-Task erst nach `auto_commit` aktiviert und gebunden. `activate`-Marker verhindert, dass
+  WIP-Commits den `base_head`-Baseline verschieben (Legacy-Refresh genau einmal); `active.json`
+  wird synchronisiert, beim Demoten `session_id` geleert; `plan_update` auf einen fremden Plan
+  (explizites `plan_id`) biegt weder Session-Bindung noch `active.json` um (Entscheidung vor
+  `update_task`, weil `_save_plan` den STATE auf den geschriebenen Plan schaltet).
+- `stage`-Tool: Status-Filter kennt `pending`; Gate/Advance auf pending scheitert; `pending`
+  blockiert `plan_complete` mit eigenem Text; `status_metrics` zaehlt `pending`.
+- Doku nachgezogen (docs/STAGE_BRIDGE.md, references/plan_stage.md); Tests: Stage-Teilmenge 338 passed.
+
 ## [0.6.1] — 2026-12-21
 
 ### Auto-Init korrekt: Repo-Aufloesung, Pfad-Normalisierung, Opt-out, BRIEFING

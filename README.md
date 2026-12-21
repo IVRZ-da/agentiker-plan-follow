@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2438%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.2-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2450%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.1
+**Version:** 0.6.2
 
-**Tests:** 2438 tests
+**Tests:** 2450 tests
 
 **Tools (39):**
 
@@ -193,6 +193,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.2] — 2026-12-21
+
+### Task-Lebenszyklus: pending/aktiv, base_head beim Task-Start, Session-Bindung
+
+- Status `pending` in `plan_stage/state.py` + Bridge: Code-Task-States starten `pending`, solange der
+  Task nicht laeuft; `active` sind nur `current_task` und `status=in_progress` (parallele Gruppen).
+  `ensure_stage_state` leitet das aus dem Plan ab (ohne lesbaren Plan bleibt es `active`).
+- `activate_plan(plan_id, repo="")`: aktiviert laufende Tasks (`pending -> active`), setzt
+  `base_head` auf das aktuelle HEAD (Task-Start; Legacy-`base_head`/Fingerprints werden
+  nachgezogen), demotiert unberuehrte Geschwister auf `pending` (History `by=lifecycle`); idempotent.
+- `plan_create`/`plan_update`/`plan_select`/`plan_complete` aktivieren und binden die Session
+  (`sessions.json` + `state.session_id`) an den aktuellen Task; nach `plan_complete` wird der
+  Folge-Task erst nach `auto_commit` aktiviert und gebunden. `activate`-Marker verhindert, dass
+  WIP-Commits den `base_head`-Baseline verschieben (Legacy-Refresh genau einmal); `active.json`
+  wird synchronisiert, beim Demoten `session_id` geleert; `plan_update` auf einen fremden Plan
+  (explizites `plan_id`) biegt weder Session-Bindung noch `active.json` um (Entscheidung vor
+  `update_task`, weil `_save_plan` den STATE auf den geschriebenen Plan schaltet).
+- `stage`-Tool: Status-Filter kennt `pending`; Gate/Advance auf pending scheitert; `pending`
+  blockiert `plan_complete` mit eigenem Text; `status_metrics` zaehlt `pending`.
+- Doku nachgezogen (docs/STAGE_BRIDGE.md, references/plan_stage.md); Tests: Stage-Teilmenge 338 passed.
+
 ## [0.6.1] — 2026-12-21
 
 ### Auto-Init korrekt: Repo-Aufloesung, Pfad-Normalisierung, Opt-out, BRIEFING
@@ -205,15 +226,6 @@ Supply the tasks either as template=<name>... |
 Der frueher eigenstaendige agentiker-stage steckt jetzt als Paket `plan_stage/` in
 plan_follow. Ein Plugin, ein Tool-Set (40 Tools), ein State-Owner — die Bruecke aus 0.5.67
 bleibt als Kompatibilitaetsschicht (`plan_stage_bridge.py`) erhalten.
-
-
-## [0.5.67] — 2026-12-20
-
-### Stage-Bruecke (Phase 1): plan_follow erzeugt und erzwingt den agentiker-stage-State
-
-Entscheidung (2026-12-20): Stage-Gate soll bei jeder Code-Arbeit laufen, ohne dass der Agent
-den Start vergisst. Der Trigger sitzt jetzt in plan_create/plan_complete. Vertrag:
-`docs/STAGE_BRIDGE.md`; Modul: `plan_stage_bridge.py`.
 
 
 <!-- END README_AUTO -->

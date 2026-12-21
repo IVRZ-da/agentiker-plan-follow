@@ -22,7 +22,7 @@ GRADE_STAGES: dict[str, tuple[str, ...]] = {
     "L": ("understand", "design", "implement", "verify", "review", "release"),
 }
 GRADES = tuple(GRADE_STAGES)
-STATUSES = ("active", "done", "aborted")
+STATUSES = ("pending", "active", "done", "aborted")
 
 
 class StageError(Exception):
@@ -433,13 +433,13 @@ def active_states() -> list[dict]:
 def status_metrics(states: list[dict]) -> dict:
     """Summen fuer op=status: Status-Verteilung, Gates, backs, forced, stale, reviews."""
     metrics = {
-        "tasks": len(states), "active": 0, "done": 0, "aborted": 0,
+        "tasks": len(states), "pending": 0, "active": 0, "done": 0, "aborted": 0,
         "backs": 0, "forced": 0, "stale": 0,
         "gates_pass": 0, "gates_fail": 0, "review_changes": 0,
     }
     for state in states:
         status = state.get("status")
-        if status in ("active", "done", "aborted"):
+        if status in ("pending", "active", "done", "aborted"):
             metrics[status] += 1
         metrics["backs"] += int(state.get("backs") or 0)
         if state.get("stale"):

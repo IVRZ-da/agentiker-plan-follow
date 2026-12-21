@@ -103,6 +103,19 @@ def test_plan_create_ohne_aufloesbares_repo_kein_state(temp_plans, stage_dir):
     assert bridge.read_stage_state("p-norepo", "T9") is None
 
 
+def test_plan_create_erster_task_active_folgetask_pending(temp_plans, stage_dir):
+    tasks = [
+        {"id": "T1", "name": "Fix 1", "kind": "fix", "files": ["a.py"], "verify": "test -f a.py"},
+        {"id": "T2", "name": "Fix 2", "kind": "fix", "files": ["b.py"], "verify": "test -f b.py"},
+    ]
+    result = _create("p-life", tasks)
+    assert result["status"] in ("created", "warning"), result
+    s1 = bridge.read_stage_state("p-life", "T1")
+    s2 = bridge.read_stage_state("p-life", "T2")
+    assert s1["status"] == "active"
+    assert s2 is not None and s2["status"] == "pending" and s2.get("base_head") is None
+
+
 def test_plan_create_grade_nach_task(temp_plans, stage_dir):
     tasks = [
         {"id": "L1", "name": "Release", "kind": "release", "verify": "test -f a.py"},
