@@ -262,11 +262,14 @@ def filter_skipped(paths: list[str], repo: str | None) -> list[str]:
 
 
 def _git(repo: str, args: list[str], timeout: float = 20.0) -> tuple[int, str]:
+    from ..tools.auto import _verify_env
+
     try:
         proc = subprocess.run(
             ["git", "-C", repo, *args],
             capture_output=True, text=True, timeout=timeout,
             encoding="utf-8", errors="replace",
+            env=_verify_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return 1, ""
@@ -528,6 +531,12 @@ def _verify_gate(state: dict) -> tuple[str, str, dict]:
     started = time.monotonic()
     timed_out = False
     rc: int | None = None
+    # Funktionslokaler Import: plan_follow.tools.auto importiert plan_core/tools.base,
+    # ein Top-Level-Import aus plan_stage waere zirkulaer. Der verify-Befehl braucht die
+    # gleiche sanitisierte Env wie der Auto-Verify (0.6.6): der Gateway-PYTHONPATH
+    # (Runtime-venv Python 3.14) darf nicht in einen fremden Interpreter lecken.
+    from ..tools.auto import _verify_env
+
     with log_path.open("w", encoding="utf-8", errors="replace") as fh:
         fh.write(f"$ {cmd}\n")
         fh.flush()
@@ -537,6 +546,7 @@ def _verify_gate(state: dict) -> tuple[str, str, dict]:
                 cwd=repo or None, stdout=fh, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 start_new_session=True,
+                env=_verify_env(),
             )
         except OSError as exc:
             duration = round(time.monotonic() - started, 3)
@@ -669,6 +679,8 @@ def _release_build(state: dict, cmd: str, timeout: float) -> tuple[bool, str, di
     started = time.monotonic()
     timed_out = False
     rc: int | None = None
+    from ..tools.auto import _verify_env
+
     with log_path.open("w", encoding="utf-8", errors="replace") as fh:
         fh.write(f"$ {cmd}\n")
         fh.flush()
@@ -678,6 +690,7 @@ def _release_build(state: dict, cmd: str, timeout: float) -> tuple[bool, str, di
                 cwd=repo or None, stdout=fh, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 start_new_session=True,
+                env=_verify_env(),
             )
         except OSError as exc:
             duration = round(time.monotonic() - started, 3)

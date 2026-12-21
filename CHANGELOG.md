@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.6] — 2026-12-21
+
+### verify-Env: geerbte Python-Variablen des Gateways entfernt
+
+- `tools/auto.py:_verify_env()` entfernt `PYTHONPATH`, `PYTHONHOME` und `VIRTUAL_ENV` aus der
+  Kind-Umgebung. Der Gateway-Prozess setzt `PYTHONPATH` auf seine Runtime-venv (Python 3.14);
+  ein verify mit einem 3.13-Interpreter lud damit fremde site-packages ("No module named
+  pytest", Extensions der falschen Version). Inline-Zuweisungen im verify-String
+  (`PYTHONPATH=... pytest`) bleiben gueltig, weil bash sie erst im Kind-Kommando setzt.
+- `plan_stage/gates.py`: `_verify_gate()` und der optionale Release-Build `_release_build()`
+  starten ihre Subprozesse mit `env=_verify_env()` — bisher erbte bash die volle
+  Gateway-Umgebung (kein `env=` im `subprocess.Popen`); `_git()` (rev-parse/status/diff)
+  ebenso.
+- `tools/auto.py`: alle schreibenden git-Aufrufe laufen mit `env=_verify_env()` —
+  `_commit_in_repo()` (add/diff/commit), `git_sync()` (pull/add/diff/commit/push) und
+  `auto_push()` (rev-parse/push). Der `git commit` von dort triggert den Pre-Commit-Hook,
+  der am geerbten PYTHONPATH scheitert. Nicht saniert sind die uebrigen git-Tools
+  (`get_git_status`, `git_stash`, `git_branch`, `git_tag`) — sie loesen keinen Commit-Hook
+  aus; `git_stash`/`git_branch`/`git_tag` schreiben aber ins Repo.
+- `VIRTUAL_ENV` wird mit entfernt; ein verify, das die geerbte venv brauchte, setzt den
+  Interpreter absolut oder die Variable inline (`VIRTUAL_ENV=... cmd`).
+- Tests: `tests/test_verify_env_sanitize.py` (10 Tests: Variablen entfernt, andere Variablen
+  bleiben, `auto_verify_task` erbt kein PYTHONPATH/PYTHONHOME/VIRTUAL_ENV, Inline-Zuweisung
+  erlaubt, `_verify_gate`, `_release_build`, `_commit_in_repo`, `git_sync`, `auto_push`,
+  `gates._git`).
+
 ## [0.6.5] — 2026-12-21
 
 ### Betrieb: Gate-Telemetrie, tree_fingerprint-Performance, back-Override, Bridge-Konsolidierung

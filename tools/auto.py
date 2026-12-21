@@ -229,16 +229,29 @@ def _verify_timeout_default() -> int:
 
 _USER_BIN_DIRS = ("~/.cargo/bin", "~/go/bin", "~/.local/bin", "~/bin")
 
+#: Variablen, die der Hermes-Prozess traegt und die ein Kindprozess (verify, git) nicht
+#: erben darf. Im Gateway zeigt PYTHONPATH auf die Runtime-venv (Python 3.14); ein
+#: verify mit einem 3.13-Interpreter laedt dann fremde site-packages ("No module named
+#: pytest", Extensions der falschen Version). Ein verify-String darf die Variable inline
+#: setzen (`PYTHONPATH=... pytest`) — das wirkt erst im Kind-Kommando.
+_VERIFY_ENV_DROP = ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")
+
 
 def _verify_env() -> dict[str, str]:
-    """Umgebung fuer verify-Kommandos: PATH um uebliche User-Bin-Verzeichnisse ergaenzen.
+    """Umgebung fuer verify-Kommandos: PATH ergaenzen, geerbte Python-Variablen entfernen.
 
     Der Gateway-Prozess (systemd) hat eine kleinere PATH als die Login-Shell — 'cargo' liegt
     in ~/.cargo/bin, 'go' in ~/go/bin. Ein verify wie 'cargo test' endete dort mit exit 127,
     obwohl derselbe Befehl interaktiv funktioniert (Befund Stage-Gate-Pilot P0, m1-verify-path).
     Bestehende Eintraege bleiben unveraendert vorn; ergaenzt wird nur, was fehlt und existiert.
+
+    PYTHONPATH/PYTHONHOME/VIRTUAL_ENV des Gateway-Prozesses werden entfernt: sie zeigen auf
+    die Hermes-Runtime (Python 3.14) und vergiften jeden verify mit einem anderen
+    Interpreter (0.6.6).
     """
     env = os.environ.copy()
+    for key in _VERIFY_ENV_DROP:
+        env.pop(key, None)
     path = env.get("PATH", "")
     parts = [p for p in path.split(os.pathsep) if p]
     additions: list[str] = []
@@ -409,6 +422,7 @@ def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
             add = subprocess.run(
                 ["git", "add", "--", f],
                 cwd=repo, capture_output=True, text=True, timeout=10,
+                env=_verify_env(),
             )
             if add.returncode == 0:
                 staged.append(f)
@@ -424,6 +438,7 @@ def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
         diff = subprocess.run(
             ["git", "diff", "--cached", "--stat"],
             cwd=repo, capture_output=True, text=True, timeout=10,
+            env=_verify_env(),
         )
         if not diff.stdout.strip():
             return {"status": "skipped", "repo": repo, "message": "No changes to commit."}
@@ -440,6 +455,7 @@ def _commit_in_repo(repo: str, task_id: str, files: list[str]) -> dict:
         result = subprocess.run(
             commit_args,
             cwd=repo, capture_output=True, text=True, timeout=30,
+            env=_verify_env(),
         )
         payload: dict = {
             "status": "committed" if result.returncode == 0 else "failed",
@@ -570,12 +586,14 @@ def auto_push(repos: list[str], remote: str = "origin",
                 br = subprocess.run(
                     ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                     cwd=repo, capture_output=True, text=True, timeout=10,
+                    env=_verify_env(),
                 )
                 repo_branch = br.stdout.strip() or "main"
 
             result = subprocess.run(
                 ["git", "push", remote, repo_branch],
                 cwd=repo, capture_output=True, text=True, timeout=60,
+                env=_verify_env(),
             )
             results.append({
                 "status": "pushed" if result.returncode == 0 else "failed",
@@ -656,6 +674,7 @@ def git_sync(repo: str, task_id: str, files: list[str],
         pull = subprocess.run(
             ["git", "pull", "--ff-only", remote],
             cwd=repo, capture_output=True, text=True, timeout=30,
+            env=_verify_env(),
         )
         out["steps"].append({
             "step": "pull",
@@ -668,6 +687,7 @@ def git_sync(repo: str, task_id: str, files: list[str],
             add = subprocess.run(
                 ["git", "add", "--", f],
                 cwd=repo, capture_output=True, text=True, timeout=10,
+                env=_verify_env(),
             )
             if add.returncode != 0:
                 add_failed.append(f"{f}: {(add.stderr or add.stdout).strip()[:120]}")
@@ -684,6 +704,7 @@ def git_sync(repo: str, task_id: str, files: list[str],
         diff = subprocess.run(
             ["git", "diff", "--cached", "--stat", "--", *files],
             cwd=repo, capture_output=True, text=True, timeout=10,
+            env=_verify_env(),
         ) if files else None
         committed = False
         if add_failed:
@@ -700,6 +721,7 @@ def git_sync(repo: str, task_id: str, files: list[str],
             commit = subprocess.run(
                 ["git", "commit", "-m", f"plan: {task_id} — auto-sync", "--", *files],
                 cwd=repo, capture_output=True, text=True, timeout=30,
+                env=_verify_env(),
             )
             committed = commit.returncode == 0
             out["steps"].append({
@@ -715,10 +737,12 @@ def git_sync(repo: str, task_id: str, files: list[str],
             br = branch or subprocess.run(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                 cwd=repo, capture_output=True, text=True, timeout=10,
+                env=_verify_env(),
             ).stdout.strip() or "main"
             push_result = subprocess.run(
                 ["git", "push", remote, br],
                 cwd=repo, capture_output=True, text=True, timeout=60,
+                env=_verify_env(),
             )
             out["steps"].append({
                 "step": "push",
