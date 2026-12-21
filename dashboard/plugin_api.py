@@ -75,6 +75,58 @@ def _safe_plan_path(plans_dir: Path, plan_id: str) -> Path:
     return resolved
 
 
+def _stage_bridge():
+    """plan_stage_bridge aus den geladenen Modulen (None, wenn nicht importierbar)."""
+    for name in ("plan_follow.plan_stage_bridge", "plan_stage_bridge"):
+        mod = sys.modules.get(name)
+        if mod is not None:
+            return mod
+    import importlib
+
+    for name in ("plan_follow.plan_stage_bridge", "plan_stage_bridge"):
+        try:
+            return importlib.import_module(name)
+        except ImportError:
+            continue
+        except Exception as exc:
+            logger.warning("plan-follow-dashboard: plan_stage_bridge (%s) nicht ladbar: %s", name, exc)
+            return None
+    logger.warning("plan-follow-dashboard: plan_stage_bridge nicht importierbar — keine Stage-Daten")
+    return None
+
+
+def _stage_info(plan_id: str, task_id: str) -> dict | None:
+    """Kompakte Stage-Auswertung eines Tasks (stage_summary + gates), None ohne State.
+
+    Kaputte Stage-States (unlesbares JSON, Nicht-UTF-8, semantisch falsche Felder)
+    werden geloggt und als None behandelt — die Plan-Auflistung darf daran nicht
+    scheitern. Die Bruecke validiert das Schema nicht, daher hier Feldtypen pruefen.
+    """
+    bridge = _stage_bridge()
+    if bridge is None:
+        return None
+    try:
+        state = bridge.read_stage_state(plan_id or None, task_id)
+    except (bridge.StageBridgeError, ValueError) as exc:  # ValueError inkl. UnicodeDecodeError
+        logger.warning("plan-follow-dashboard: Stage-State %s/%s nicht lesbar: %s", plan_id, task_id, exc)
+        return None
+    if not state:
+        return None
+    try:
+        info = dict(bridge.stage_summary(state))
+        gates = state.get("gates") or {}
+        if not isinstance(gates, dict):
+            raise ValueError(f"gates ist kein Objekt ({type(gates).__name__})")
+        info["gates"] = {
+            str(name): (entry.get("status") if isinstance(entry, dict) else None)
+            for name, entry in gates.items()
+        }
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        logger.warning("plan-follow-dashboard: Stage-State %s/%s semantisch kaputt: %s", plan_id, task_id, exc)
+        return None
+    return info
+
+
 def _load_plans() -> list[dict]:
     """Load all plan JSON files from the plans directory."""
     plans_dir = _get_plans_dir()
@@ -93,6 +145,16 @@ def _load_plans() -> list[dict]:
             for t in tasks.values():
                 s = t.get("status", "unknown")
                 status_counts[s] = status_counts.get(s, 0) + 1
+            pid = str(data.get("plan_id") or f.stem)
+            current_tid = data.get("current_task")
+            stage_stale = 0
+            stage_current = None
+            for tid in tasks:
+                info = _stage_info(pid, str(tid))
+                if info and info.get("stale"):
+                    stage_stale += 1
+                if current_tid and str(tid) == str(current_tid):
+                    stage_current = info
             plans.append({
                 "plan_id": data.get("plan_id", f.stem),
                 "goal": data.get("goal", "")[:80],
@@ -101,6 +163,8 @@ def _load_plans() -> list[dict]:
                 "task_count": len(tasks),
                 "status_summary": status_counts,
                 "has_tasks": len(tasks) > 0,
+                "stage_current": stage_current,
+                "stage_stale": stage_stale,
             })
         except (json.JSONDecodeError, OSError):
             continue
@@ -122,6 +186,7 @@ async def get_plan(plan_id: str):
     try:
         data = json.loads(f.read_text(encoding="utf-8"))
         tasks = data.get("tasks", {})
+        pid = str(data.get("plan_id") or plan_id)
         task_list = []
         for tid, t in tasks.items():
             task_list.append({
@@ -131,6 +196,7 @@ async def get_plan(plan_id: str):
                 "files": t.get("files", []),
                 "review_profile": t.get("review_profile", "none"),
                 "review_state": t.get("review_result", {}).get("status") if t.get("review_result") else None,
+                "stage": _stage_info(pid, str(tid)),
             })
         return {
             "plan_id": data.get("plan_id"),
@@ -166,6 +232,7 @@ async def get_stats():
         "active_plans": active_plans,
         "completed_tasks": completed_tasks,
         "pending_tasks": pending_tasks,
+        "stage_stale_tasks": sum(int(p.get("stage_stale") or 0) for p in plans),
         "completion_rate": round(completed_tasks / (completed_tasks + pending_tasks) * 100, 1)
         if (completed_tasks + pending_tasks) > 0 else 0,
     }

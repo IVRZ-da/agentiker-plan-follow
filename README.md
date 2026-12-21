@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.10-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2567%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.11-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2595%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.10
+**Version:** 0.6.11
 
-**Tests:** 2567 tests
+**Tests:** 2595 tests
 
 **Tools (39):**
 
@@ -193,6 +193,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.11] — 2026-12-21
+
+### MCP-Server + Dashboard auf 0.6.x
+
+
 ## [0.6.10] — 2026-12-21
 
 ### Stage-State-Version + Migration
@@ -201,11 +206,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.9] — 2026-12-21
 
 ### Ein Mutationspfad fuer Task-Zustand
-
-
-## [0.6.8] — 2026-12-21
-
-### Session-faehiger plans_index
 
 
 <!-- END README_AUTO -->

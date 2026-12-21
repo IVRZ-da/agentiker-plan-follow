@@ -14,8 +14,9 @@ Usage (Bughunt R15-C16: der Aufrufweg in der Doku war nicht copy-paste-fähig):
 
 Tools:
     - list_plans: Alle Pläne auflisten
-    - get_plan: Details eines Plans abrufen
-    - get_active_plan: Aktiven Plan mit aktuellem Task abrufen
+    - get_plan: Details eines Plans abrufen (inkl. stage/gates/stale des current_task)
+    - get_active_plan: Aktiven Plan mit aktuellem Task abrufen (inkl. Stage)
+    - stage_status: Stage-Fortschritt (Stufe, Gate, stale) je Task
     - create_plan_from_mcp: Neuen Plan erstellen (minimal)
     - set_plan_status: Task-Status setzen
 
@@ -71,6 +72,85 @@ def _plugin_version() -> str:
 # ─── MCP Tool Implementations ─────────────────────────────────────────────────
 
 
+def _stage_detail(plan_id: str | None, task_id: str) -> tuple[dict | None, str | None]:
+    """(Stage-Summary, Fehlertext) eines Tasks.
+
+    Summary = stage_summary + ``gates`` (Status je Stufe) + ``next``. Fehlertext
+    ist gesetzt, wenn ein Stage-State existiert, aber nicht lesbar/gueltig ist
+    (StageBridgeError) — Programmfehler propagieren bewusst.
+    """
+    try:
+        from . import plan_stage_bridge as bridge
+    except Exception as exc:  # kein Stage-Modul im Prozess
+        logger.warning("stage: plan_stage_bridge nicht importierbar: %s", exc)
+        return None, None
+    try:
+        state = bridge.read_stage_state(plan_id or None, task_id)
+    except (bridge.StageBridgeError, ValueError) as exc:  # ValueError inkl. UnicodeDecodeError
+        logger.warning("stage: State %s/%s nicht lesbar: %s", plan_id, task_id, exc)
+        return None, str(exc)
+    if not state:
+        return None, None
+    try:
+        summary = dict(bridge.stage_summary(state))
+        gates = state.get("gates") or {}
+        if not isinstance(gates, dict):
+            raise ValueError(f"gates ist kein Objekt ({type(gates).__name__})")
+        summary["gates"] = {
+            str(name): (entry.get("status") if isinstance(entry, dict) else None)
+            for name, entry in gates.items()
+        }
+        summary["next"] = bridge.next_step(state)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        logger.warning("stage: State %s/%s semantisch kaputt: %s", plan_id, task_id, exc)
+        return None, f"State semantisch kaputt: {exc}"
+    return summary, None
+
+
+def _stage_summary_for(plan_id: str | None, task_id: str) -> dict | None:
+    """Kompakte Stage-Auswertung eines Tasks (None ohne State oder bei Korruption)."""
+    return _stage_detail(plan_id, task_id)[0]
+
+
+def stage_status(plan_id: str = "", task_id: str = "") -> str:
+    """Stage-Fortschritt (Stufe, Gate, stale) fuer Tasks eines Plans.
+
+    Ohne task_id: alle Tasks des Plans, die einen Stage-State haben.
+    """
+    try:
+        pc = _get_core()
+        plan = pc._load_plan(plan_id) if plan_id else pc._get_active_plan()
+        if not plan:
+            return json.dumps({"success": False, "error": "Plan not found"})
+        pid = str(plan.get("plan_id") or plan_id or "")
+        tasks = plan.get("tasks", {}) or {}
+        if task_id:
+            if task_id not in tasks:
+                return json.dumps({"success": False, "error": f"Task '{task_id}' not found in plan"})
+            ids = [task_id]
+        else:
+            ids = list(tasks.keys())
+        out: dict[str, dict] = {}
+        errors: dict[str, str] = {}
+        for tid in ids:
+            info, err = _stage_detail(pid or None, str(tid))
+            if err:
+                errors[str(tid)] = err
+            elif info is not None:
+                out[str(tid)] = info
+        payload: dict = {
+            "success": True,
+            "plan_id": pid,
+            "current_task": plan.get("current_task"),
+            "stage": out,
+        }
+        if errors:
+            payload["errors"] = errors
+        return json.dumps(payload, indent=2)
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
+
+
 def list_plans(include_archived: bool = False) -> str:
     """List all plans.
 
@@ -111,6 +191,10 @@ def get_plan(plan_id: str) -> str:
             "task_count": len(plan.get("tasks", {})),
             "status_summary": _summarize_status(plan.get("tasks", {})),
         }
+        current_id = plan.get("current_task")
+        summary["stage"] = (
+            _stage_summary_for(plan["plan_id"], str(current_id)) if current_id else None
+        )
         return json.dumps({"success": True, "plan": summary}, indent=2)
     except Exception as e:
         return json.dumps({"success": False, "error": str(e)})
@@ -135,6 +219,10 @@ def get_active_plan() -> str:
             "task_count": len(plan.get("tasks", {})),
             "status_summary": _summarize_status(plan.get("tasks", {})),
         }
+        current_id = plan.get("current_task")
+        result["stage"] = (
+            _stage_summary_for(plan["plan_id"], str(current_id)) if current_id else None
+        )
         return json.dumps({"success": True, "plan": result}, indent=2)
     except Exception as e:
         return json.dumps({"success": False, "error": str(e)})
@@ -301,6 +389,17 @@ def tool_definitions() -> list[dict]:
             "inputSchema": {"type": "object", "properties": {}},
         },
         {
+            "name": "stage_status",
+            "description": "Stage progress (stage, gate, stale) of a plan's tasks",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "plan_id": {"type": "string"},
+                    "task_id": {"type": "string"},
+                },
+            },
+        },
+        {
             "name": "create_plan_from_mcp",
             "description": "Create a new plan",
             "inputSchema": {
@@ -333,6 +432,7 @@ _TOOL_HANDLERS = {
     "list_plans": lambda a: list_plans(**a),
     "get_plan": lambda a: get_plan(**a),
     "get_active_plan": lambda a: get_active_plan(),
+    "stage_status": lambda a: stage_status(**a),
     "create_plan_from_mcp": lambda a: create_plan_from_mcp(**a),
     "set_plan_status": lambda a: set_plan_status(**a),
 }

@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.6.11] — 2026-12-21
+
+### MCP-Server + Dashboard auf 0.6.x
+
+- `mcp_server.py`: `get_plan`/`get_active_plan` liefern `stage` des current_task
+  (`stage_summary` + `gates`-Status je Stufe + `next`); neues Tool
+  `stage_status(plan_id?, task_id?)` fuer einzelne oder alle Tasks mit Stage-State;
+  Tool-Liste und Handler-Map auf 6 Tools.
+- `dashboard/plugin_api.py`: `stage` je Task in `GET /plans/{id}`, `stage_current`
+  und `stage_stale` je Plan in `/plans`, `stage_stale_tasks` in `/stats`.
+  Bridge-Lookup best-effort (None ohne Stage-State).
+- Tests: `tests/test_mcp_dashboard_stage.py` (28 Tests: Tool-Liste, Schema von
+  `stage_status`, Token-Budget der Tool-Definitionen <= 1500 Zeichen — Ist 1268
+  Zeichen, get_plan/get_active_plan-Stage, stage_status-Varianten, Dashboard-Felder).
+  `tests/test_mcp_server.py`: Tool-Zahl 5 -> 6.
+- Nachgezogen (Review p6 R1): Bridge-Fallback im Dashboard importiert beide
+  Modulnamen (`plan_follow.plan_stage_bridge` und `plan_stage_bridge`);
+  Fehlerbehandlung faengt nur `StageBridgeError` (mit Warnung), Programmfehler
+  propagieren; kaputte Stage-States erscheinen in `stage_status` unter
+  `errors` (get_plan: `stage: null`); Token-Budget-Test auf 1500 Zeichen
+  (Ist 1268); `_load_plans` nimmt `stage_current` aus derselben Schleife;
+  `plan_id: null` faellt auf den Dateinamen zurueck.
+- Nachgezogen (Review p6 R2): semantisch kaputte Stage-States (z.B. `gates` als
+  Liste) und Nicht-UTF-8-Dateien werden als Fehler je Task (`errors` in
+  `stage_status`) bzw. als `None` im Dashboard gefuehrt, statt die Anfrage mit
+  500/`success: false` abzubrechen; der Import-Fallback-Test deckt beide
+  Modulnamen ab; `_stage_bridge` loggt fehlgeschlagene Importe.
+
 ## [0.6.10] — 2026-12-21
 
 ### Stage-State-Version + Migration

@@ -954,7 +954,7 @@ class TestProtocolConformance:
             "Tool-Liste und Handler-Map muessen deckungsgleich sein — sonst "
             "listet der Server Tools, die er nicht bedient (oder umgekehrt)"
         )
-        assert len(names) == 5
+        assert len(names) == 6
 
     def test_legacy_list_tools_alias(self):
         r = mcp.handle_request({"method": "list_tools", "id": 2})
