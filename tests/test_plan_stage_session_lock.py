@@ -150,9 +150,10 @@ def test_plan_update_fremder_plan_biegt_session_nicht_um(temp_plans, stage_dir, 
     assert after["sess-foreign"]["task_id"] == "T1"
     assert active_pointer().read_text(encoding="utf-8") == ptr_before
 
-    # End-to-End: update_task schaltet STATE auf den geschriebenen Plan (p-A),
-    # bind_stage muss VOR update_task bestimmt werden.
-    def fake_update(task_id, changes, plan_id):
+    # End-to-End: der Handler reicht nur durch (Stage-Bruecke + bind laufen seit
+    # 0.6.9 im Writer mutate_task, VOR _save_plan) — er darf keine Session-Bindung
+    # umbiegen, auch wenn der Writer den STATE auf den geschriebenen Plan setzt.
+    def fake_update(task_id, changes, plan_id, **kwargs):
         plan_core.set_active_plan(plan_id)
         return {
             "id": task_id, "name": "Spaeter Code", "kind": "fix",

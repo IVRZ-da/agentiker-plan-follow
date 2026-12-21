@@ -12,7 +12,8 @@ Usage:
 
 from __future__ import annotations
 
-from .tools.base import _get_active_plan, _save_plan
+from .tools.base import PlanConflictError, _get_active_plan, _save_plan
+from .tools.task import mutate_task as _mutate_task
 
 
 def expand_task(task_id: str) -> dict:
@@ -50,70 +51,78 @@ def expand_task(task_id: str) -> dict:
             ),
         }
 
-    promoted = []
-    prev_id = None
-    parent_deps = list(task.get("depends_on", []) or [])
-    for st in subtasks:
-        stid = st.get("id", "")
-        if not stid:
-            continue
-        if stid not in plan["tasks"]:
-            # Ketten-Dependencies statt Parent-Dependency: der Parent bleibt nach
-            # dem Expand in_progress und ist damit NIE "completed" — jeder Subtask
-            # mit depends_on=[parent] war dauerhaft blockiert, nach dem ersten
-            # Abschluss sprang der Cursor aus der Gruppe heraus (Bughunt R15-C1).
-            if prev_id is None:
-                deps = parent_deps + list(st.get("depends_on", []) or [])
-            else:
-                deps = [prev_id]
-            st_entry = {
-                "id": stid,
-                "name": st.get("name", stid),
-                "status": "pending",
-                "files": st.get("files", []),
-                "verify": st.get("verify", ""),
-                "review_profile": st.get("review_profile", task.get("review_profile", "none")),
-                "review_result": None,
-                "depends_on": deps,
-                "_parent_task": task_id,
-            }
-            plan["tasks"][stid] = st_entry
-            promoted.append(stid)
-        prev_id = stid
+    promoted: list[str] = []
+    extra: list = []
+    ergebnis: dict = {}
 
-    # Promotete Subtasks direkt hinter den Compound haengen: am Listenende
-    # standen sie hinter spaeteren Tasks, und _advance_linear (sucht ab dem
-    # Listenanfang) sprang nach dem ersten Subtask aus der Gruppe heraus
-    # (Bughunt R15-C1).
-    if promoted:
-        ordered: dict = {}
-        for tid, tdef in plan["tasks"].items():
-            if tid in promoted:
+    def _apply(p: dict, t: dict) -> bool:
+        nonlocal promoted
+        parent_deps = list(t.get("depends_on", []) or [])
+        prev_id = None
+        for st in t.get("subtasks", []) or []:
+            stid = st.get("id", "")
+            if not stid:
                 continue
-            ordered[tid] = tdef
-            if tid == task_id:
-                for st_id in promoted:
-                    ordered[st_id] = plan["tasks"][st_id]
-        plan["tasks"] = ordered
+            if stid not in p["tasks"]:
+                # Ketten-Dependencies statt Parent-Dependency: der Parent bleibt nach
+                # dem Expand in_progress und ist damit NIE "completed" — jeder Subtask
+                # mit depends_on=[parent] war dauerhaft blockiert, nach dem ersten
+                # Abschluss sprang der Cursor aus der Gruppe heraus (Bughunt R15-C1).
+                if prev_id is None:
+                    deps = parent_deps + list(st.get("depends_on", []) or [])
+                else:
+                    deps = [prev_id]
+                st_entry = {
+                    "id": stid,
+                    "name": st.get("name", stid),
+                    "status": "pending",
+                    "files": st.get("files", []),
+                    "verify": st.get("verify", ""),
+                    "review_profile": st.get("review_profile", t.get("review_profile", "none")),
+                    "review_result": None,
+                    "depends_on": deps,
+                    "_parent_task": task_id,
+                }
+                p["tasks"][stid] = st_entry
+                promoted.append(stid)
+            prev_id = stid
 
-    # Update compound task status
-    task["status"] = "in_progress"
-    # Flag setzen (fehlte bei Compounds, die per plan_create(subtasks=...) ohne
-    # das Flag entstanden — der harte Index-Zugriff warf KeyError; R13-06).
-    task["subtasks_expanded"] = True
+        # Promotete Subtasks direkt hinter den Compound haengen: am Listenende
+        # standen sie hinter spaeteren Tasks, und _advance_linear (sucht ab dem
+        # Listenanfang) sprang nach dem ersten Subtask aus der Gruppe heraus
+        # (Bughunt R15-C1).
+        if promoted:
+            ordered: dict = {}
+            for tid, tdef in p["tasks"].items():
+                if tid in promoted:
+                    continue
+                ordered[tid] = tdef
+                if tid == task_id:
+                    for st_id in promoted:
+                        ordered[st_id] = p["tasks"][st_id]
+            p["tasks"] = ordered
 
-    # If this was the current task and it has subtasks, move to first subtask
-    if plan.get("current_task") == task_id and promoted:
-        plan["current_task"] = promoted[0]
-        plan["tasks"][promoted[0]]["status"] = "in_progress"
+        t["status"] = "in_progress"
+        t["subtasks_expanded"] = True
+        if p.get("current_task") == task_id and promoted:
+            p["current_task"] = promoted[0]
+            p["tasks"][promoted[0]]["status"] = "in_progress"
+        # Neue Tasks ebenfalls an die Stage-Bruecke melden (0.6.9, Review p4):
+        # sonst bekommen promotete Sub-Tasks nur als current_task einen State.
+        extra.clear()
+        extra.extend(p["tasks"][stid] for stid in promoted if stid in p["tasks"])
+        ergebnis["current_task"] = p.get("current_task")
+        return True
 
-    _save_plan(plan)
+    # Ein Mutationspfad (0.6.9): mutate_task uebernimmt Save + Stage-Sync/Review-Pfad.
+    if _mutate_task(task_id, apply=_apply, after_tasks=extra) is None:
+        return {"status": "error", "message": f"Task '{task_id}' konnte nicht expandiert werden."}
     return {
         "status": "expanded",
         "task_id": task_id,
         "subtasks_promoted": len(promoted),
         "subtasks": subtasks,
-        "current_task": plan.get("current_task"),
+        "current_task": ergebnis.get("current_task"),
     }
 
 
@@ -155,71 +164,84 @@ def collapse_task(task_id: str) -> dict:
             ),
         }
 
-    # Calculate aggregate status
-    all_completed = True
-    any_in_progress = False
-    any_aborted = False
+    ergebnis: dict = {}
 
-    for st in subtasks:
-        stid = st.get("id", "")
-        if stid not in expanded_ids:
-            continue
-        st_status = plan["tasks"][stid].get("status", "pending")
-        if st_status != "completed":
-            all_completed = False
-        if st_status == "in_progress":
-            any_in_progress = True
-        if st_status == "aborted":
-            any_aborted = True
-        # Remove promoted sub-task
-        del plan["tasks"][stid]
+    def _apply(p: dict, t: dict) -> bool:
+        # Snapshot aus dem übergebenen Plan: verschiebt sich zwischen Vorprüfung
+        # und Mutation etwas, gilt der frische Stand (0.6.9, Review p4).
+        expanded = [st.get("id", "") for st in (t.get("subtasks") or [])
+                    if st.get("id", "") in p["tasks"]]
+        # Calculate aggregate status
+        all_completed = True
+        any_in_progress = False
+        any_aborted = False
 
-    # depends_on anderer Tasks aufraeumen: sonst zeigen sie auf geloeschte
-    # Tasks, _find_next_linear wartet ewig auf deren 'completed' und der Plan
-    # haengt still (R13-05).
-    for other in plan["tasks"].values():
-        deps = other.get("depends_on")
-        if isinstance(deps, list):
-            cleaned = [d for d in deps if d not in expanded_ids]
-            if cleaned != deps:
-                other["depends_on"] = cleaned
+        for st in t.get("subtasks", []) or []:
+            stid = st.get("id", "")
+            if stid not in expanded:
+                continue
+            st_status = p["tasks"].get(stid, {}).get("status", "pending")
+            if st_status != "completed":
+                all_completed = False
+            if st_status == "in_progress":
+                any_in_progress = True
+            if st_status == "aborted":
+                any_aborted = True
+            # Remove promoted sub-task
+            p["tasks"].pop(stid, None)
 
-    # Set compound task status based on sub-tasks
-    if all_completed:
-        task["status"] = "completed"
-    elif any_aborted:
-        task["status"] = "aborted"
-    elif any_in_progress:
-        task["status"] = "in_progress"
-    else:
-        task["status"] = "pending"
+        # depends_on anderer Tasks aufraeumen: sonst zeigen sie auf geloeschte
+        # Tasks, _find_next_linear wartet ewig auf deren 'completed' und der Plan
+        # haengt still (R13-05).
+        for other in p["tasks"].values():
+            deps = other.get("depends_on")
+            if isinstance(deps, list):
+                cleaned = [d for d in deps if d not in expanded]
+                if cleaned != deps:
+                    other["depends_on"] = cleaned
 
-    task["subtasks_expanded"] = False
-    # Cursor nur auf einen offenen Compound setzen: vorher zeigte plan_current
-    # nach dem Collapse den gerade abgeschlossenen Task (Bughunt R15-C2).
-    if task["status"] in ("completed", "aborted"):
-        plan["current_task"] = None
-        try:
-            from .tools.auto import _find_next_linear
+        # Set compound task status based on sub-tasks
+        if all_completed:
+            t["status"] = "completed"
+        elif any_aborted:
+            t["status"] = "aborted"
+        elif any_in_progress:
+            t["status"] = "in_progress"
+        else:
+            t["status"] = "pending"
 
-            nxt = _find_next_linear(plan["tasks"], task_id)
-        except Exception:  # pragma: no cover - Anzeige darf nie werfen
-            nxt = None
-        if nxt:
-            plan["current_task"] = nxt
-            plan["tasks"][nxt]["status"] = "in_progress"
-    else:
-        plan["current_task"] = task_id
+        t["subtasks_expanded"] = False
+        # Cursor nur auf einen offenen Compound setzen: vorher zeigte plan_current
+        # nach dem Collapse den gerade abgeschlossenen Task (Bughunt R15-C2).
+        if t["status"] in ("completed", "aborted"):
+            p["current_task"] = None
+            try:
+                from .tools.auto import _find_next_linear
 
-    _save_plan(plan)
+                nxt = _find_next_linear(p["tasks"], task_id)
+            except Exception:  # pragma: no cover - Anzeige darf nie werfen
+                nxt = None
+            if nxt:
+                p["current_task"] = nxt
+                p["tasks"][nxt]["status"] = "in_progress"
+        else:
+            p["current_task"] = task_id
+        ergebnis["aggregate_status"] = t["status"]
+        ergebnis["current_task"] = p.get("current_task")
+        ergebnis["subtasks_collapsed"] = len(expanded)
+        return True
+
+    # Ein Mutationspfad (0.6.9): mutate_task uebernimmt Save + Stage-Sync/Review-Pfad.
+    if _mutate_task(task_id, apply=_apply) is None:
+        return {"status": "error", "message": f"Task '{task_id}' konnte nicht kollabiert werden."}
     return {
         "status": "collapsed",
         "task_id": task_id,
-        "aggregate_status": task["status"],
+        "aggregate_status": ergebnis.get("aggregate_status"),
         # len(subtasks) meldete auch nicht-promotete Subtasks als entfernt
         # (Bughunt R15-C11).
-        "subtasks_collapsed": len(expanded_ids),
-        "current_task": plan.get("current_task"),
+        "subtasks_collapsed": ergebnis.get("subtasks_collapsed", len(expanded_ids)),
+        "current_task": ergebnis.get("current_task"),
     }
 
 
@@ -432,13 +454,25 @@ def plan_decompose_tool(args: dict, **kwargs) -> str:
         task_id = args.get("task_id", "")
         if not task_id:
             return fmt_err("task_id is required for expand")
-        result = expand_task(task_id)
+        try:
+            result = expand_task(task_id)
+        except PlanConflictError as exc:
+            return fmt_err(
+                f"{exc}\nDer Plan wurde von einem anderen Prozess geaendert. "
+                "Erneut plan_current() lesen und den Schritt wiederholen."
+            )
         return fmt_ok(result)
     elif action == "collapse":
         task_id = args.get("task_id", "")
         if not task_id:
             return fmt_err("task_id is required for collapse")
-        result = collapse_task(task_id)
+        try:
+            result = collapse_task(task_id)
+        except PlanConflictError as exc:
+            return fmt_err(
+                f"{exc}\nDer Plan wurde von einem anderen Prozess geaendert. "
+                "Erneut plan_current() lesen und den Schritt wiederholen."
+            )
         return fmt_ok(result)
     elif action == "status":
         task_id = args.get("task_id", "")

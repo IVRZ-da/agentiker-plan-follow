@@ -14,12 +14,29 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 # Ensure the plugin package is on sys.path
 _PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
 MODULE_PATH = "plan_follow.plan_decompose"
+
+
+@pytest.fixture(autouse=True)
+def _mutation_pfad(monkeypatch):
+    """0.6.9: expand/collapse mutieren ueber plan_follow.tools.task.mutate_task.
+
+    Die Tests patchen _get_active_plan/_save_plan in plan_decompose — diese Fixture
+    lenkt plan_for_write/_save_plan dorthin und schaltet die Stage-Bruecke stumm.
+    """
+    from plan_follow import plan_decompose as pd
+    from plan_follow.tools import task as task_mod
+
+    monkeypatch.setattr(task_mod, "plan_for_write", lambda: pd._get_active_plan())
+    monkeypatch.setattr(task_mod, "_save_plan", lambda plan: pd._save_plan(plan))
+    monkeypatch.setattr(task_mod, "_after_task_mutation", lambda *a, **k: [])
 
 
 # ─── Helper: minimal plan fixtures ─────────────────────────────────────────

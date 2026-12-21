@@ -91,10 +91,17 @@ def mock_base():
     """Patch _get_active_plan and _save_plan in the module under test.
 
     Yields (get_active_plan_mock, save_plan_mock) for per-test setup.
+    Seit 0.6.9 laeuft die Mutation ueber plan_follow.tools.task.mutate_task:
+    plan_for_write/_save_plan dort mitpatchen, Stage-Bruecke stumm schalten.
     """
     with patch(f"{MODULE_PATH}._get_active_plan") as mock_get, patch(
         f"{MODULE_PATH}._save_plan"
-    ) as mock_save:
+    ) as mock_save, patch(
+        "plan_follow.tools.task.plan_for_write",
+        side_effect=lambda: mock_get.return_value,
+    ), patch("plan_follow.tools.task._save_plan", mock_save), patch(
+        "plan_follow.tools.task._after_task_mutation", return_value=[]
+    ):
         yield mock_get, mock_save
 
 

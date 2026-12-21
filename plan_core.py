@@ -104,6 +104,7 @@ _SUBMODULE_ATTRS = {
     "get_current_tasks_cached": ".tools.task",
     "set_active_plan": ".tools.task",
     "update_task": ".tools.task",
+    "mutate_task": ".tools.task",
     # tools/status
     "_format_progress": ".tools.status",
     "_list_plans_from_dir": ".tools.status",

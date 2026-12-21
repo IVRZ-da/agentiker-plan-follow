@@ -812,16 +812,20 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
                 pass
 
 
-def _save_plan(plan: dict) -> None:
-    """Persist a plan unter exklusivem Lock (siehe ``plan_write_lock``)."""
+def _save_plan(plan: dict, expected_sig=None) -> None:
+    """Persist a plan unter exklusivem Lock (siehe ``plan_write_lock``).
+
+    ``expected_sig`` ist der Stand, den der Aufrufer geladen hat; ``None`` heisst
+    "gegen die Signatur des aktiven Plans pruefen".
+    """
     plan_id = plan.get("plan_id") if isinstance(plan, dict) else None
     if not plan_id:
         raise ValueError("_save_plan: 'plan_id' fehlt — Schreiben abgelehnt (Datenverlust-Schutz)")
     with plan_write_lock(plan_id):
-        _save_plan_locked(plan)
+        _save_plan_locked(plan, expected_sig=expected_sig)
 
 
-def _save_plan_locked(plan: dict) -> None:
+def _save_plan_locked(plan: dict, expected_sig=None) -> None:
     """Persist a plan — konfliktgeschuetzt und atomar.
 
     Datenverlust-Schutz (v0.5.32): ein Plan ohne ``plan_id`` oder ohne ``tasks``
@@ -856,7 +860,14 @@ def _save_plan_locked(plan: dict) -> None:
         )
 
     disk_sig = _plan_disk_signature(plan_id)
-    if disk_sig is not None and STATE.active_plan_sig is not None and disk_sig != STATE.active_plan_sig:
+    # Vergleichsbasis: der vom Aufrufer geladene Stand (expected_sig) oder — beim
+    # aktiven Plan — die Signatur in STATE. Die Pruefung laeuft HIER unter dem
+    # Schreib-Lock (kein TOCTOU-Fenster mehr, Review p4 R3); fremde plan_id-Updates
+    # bringen ihre erwartete Signatur mit (vorher war die Pruefung fuer sie aus).
+    erwartet = expected_sig
+    if erwartet is None and str(STATE.active_plan_id or "") == str(plan_id):
+        erwartet = STATE.active_plan_sig
+    if disk_sig is not None and erwartet is not None and disk_sig != erwartet:
         conflict_path = path.with_name(
             f"{plan_id}.conflict-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
         )
@@ -1175,6 +1186,10 @@ def plan_for_write(plan_id: str = "") -> Optional[dict]:
         pid = candidate
     if not pid:
         return None
+    # Signatur VOR dem Laden merken: aendert ein anderer Prozess zwischen Signatur-
+    # Messung und Laden, traegt der Cache die alte Signatur -> der Save meldet einen
+    # Konflikt (fail-safe) statt still zu ueberschreiben (Review p4 R4).
+    sig_vor = _plan_disk_signature(pid)
     plan = _load_plan(pid)
     if plan is None:
         _reset_cache()
@@ -1182,7 +1197,7 @@ def plan_for_write(plan_id: str = "") -> Optional[dict]:
     neu_aktiv = STATE.active_plan_id != pid
     STATE.active_plan = plan
     STATE.active_plan_id = pid
-    STATE.active_plan_sig = _plan_disk_signature(pid)
+    STATE.active_plan_sig = sig_vor
     if neu_aktiv:
         # Der Plan wurde hier (nicht ueber set_active_plan) aktiv — ins Session-Register,
         # damit ein Reload ihn wiederfindet. Nur beim Wechsel schreiben, nicht bei jeder Mutation.

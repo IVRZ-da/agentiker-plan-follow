@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.6.9] — 2026-12-21
+
+### Ein Mutationspfad fuer Task-Zustand
+
+- `tools/task.py`: `mutate_task()` ist der einzige Schreibpfad fuer Task-Zustand. Feste
+  Reihenfolge: Plan frisch laden → Task/Keys pruefen → anwenden (`changes` und/oder
+  `apply(plan, task)`) → Review-Invalidierung + `aborted`-Weiterzug → `_save_plan` →
+  `_after_task_mutation` (Stage-Bridge ensure+sync+activate/bind, best-effort mit
+  Warnliste). Helfer: `_apply_task_changes`, `_apply_parallel_groups`. `bind` wird VOR dem
+  Save bestimmt (ein fremder `plan_id` bleibt fremd).
+- `update_task()` ist ein Wrapper um `mutate_task` (Signatur unveraendert, neu
+  `warnings_out`); der `plan_update`-Handler ruft keine Stage-Bridge mehr selbst, die
+  Warnungen kommen ueber `warnings_out` (`stage_bridge_warnings` in der Antwort).
+- `complete_task()` ruft nach dem Save `_after_task_mutation(activate=False)` — der
+  Stage-State des abgeschlossenen Tasks wird gesichert/gesynct; die Aktivierung des
+  Folge-Tasks bleibt im Handler (erst NACH dem Auto-Commit).
+- `plan_decompose.expand_task`/`collapse_task` mutieren ueber `mutate_task(task_id, apply=...)`;
+  `plan_todo` profitiert ohne Code-Aenderung (ruft `update_task`/`complete_task`).
+- `plan_core` re-exportiert `mutate_task`.
+- Tests: `tests/test_mutation_paths.py` (17 Tests: Pfadmatrix aus Update, Complete,
+  Plan-Todo, Expand/Collapse gegen Review-Invalidierung, Stage-State, Idempotenz,
+  unbekannter Task ohne Save, Bridge-Fehler best-effort mit Warnung in der Tool-Antwort,
+  Fremd-Plan-Update ohne Konflikt, genau ein Save);
+  `tests/test_plan_decompose.py` und `tests/test_decompose_coverage.py` folgen dem neuen
+  Pfad, `tests/test_plan_stage_session_lock.py` bleibt beim Handler-Pfad.
+- Nachgezogen (Review p4 R1): wertgleiche `changes` aendern nichts mehr (kein Save, kein Sync,
+  Rueckgabe `None`); `complete_task` ruft die Bridge mit `ensure=False` (kein neuer
+  pending-State fuer einen abgeschlossenen Task); `expand_task` meldet die promoteten
+  Sub-Tasks ueber `after_tasks` an die Bridge (jeder Sub-Task bekommt seinen State);
+  `_stage_bind_for_plan` liest mit `recover=False` (Bind-Check adoptiert keinen fremden
+  Plan); `_save_plan_locked` prueft die Disk-Signatur nur fuer den AKTIVEN Plan
+  (Fremd-Update mit `plan_id=` warf vorher PlanConflictError).
+- Nachgezogen (Review p4 R2): ein Update mit explizitem fremdem `plan_id` stellt den
+  vorherigen STATE (active_plan/active_plan_id/active_plan_sig) wieder her und prueft die
+  Disk-Signatur gegen den Stand VOR dem Laden (PlanConflictError bei paralleler Aenderung);
+  `plan_update` antwortet bei wertgleichen Werten mit `status: "unchanged"` statt einer
+  Fehlermeldung; `_after_task_mutation` isoliert Fehler pro Task (ein Bridge-Fehler bei
+  einem Task stoppt die uebrigen nicht); 20 Matrix-Tests.
+- Nachgezogen (Review p4 R3): `plan_update` faengt `PlanConflictError` und antwortet mit
+  einer Fehlerbox statt einem Traceback am Tool-Rand; die Konfliktpruefung laeuft jetzt
+  unter dem Schreib-Lock (`_save_plan(plan, expected_sig=...)`), damit auch explizite
+  `plan_id`-Writes gegen ihren geladenen Stand geprueft werden und kein TOCTOU-Fenster
+  bleibt; `unchanged` greift nur noch bei unterstuetzten Keys (ein Tippfehler wie
+  `verfy` bleibt Fehler), auch planweit (`scope: "plan"`); der STATE-restore beim
+  Fremd-Update liegt in `finally`; `STATE.active_plan/active_plan_sig` werden fuer den
+  eigenen Plan nur zusammen nachgezogen.
+
+- Nachgezogen (Review p4 R4): unbekannte Keys in `changes` werden abgelehnt (auch neben
+  gueltigen — Tippfehler-Schutz: `Unbekannte Keys in changes: ...`); `plan_decompose_tool`
+  faengt `PlanConflictError` als Fehlerbox (expand/collapse); `plan_for_write` merkt die
+  Signatur VOR dem Laden (Race -> Konflikt statt stilles Lost Update); die fruehe
+  STATE-Zuweisung im eigenen `plan_id`-Pfad entfaellt (nur `_save_plan_locked` setzt den
+  Cache nach dem Write); die `unchanged`-Pruefung sieht frisch nach, ob der Task noch
+  da ist; 25 Matrix-Tests.
+
 ## [0.6.8] — 2026-12-21
 
 ### Session-faehiger plans_index
