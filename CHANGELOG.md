@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.8] — 2026-12-22
+
+### Review-Audit: Waiver und Invalidierung sichtbar
+
+- **`skip_review=true` hinterlaesst eine Spur (Waiver).** Auf einem review-pflichtigen,
+  nicht bestandenen Task schreibt `plan_complete` `review_waived={at, session, reason}` an
+  den Task (neuer optionaler Parameter `skip_review_reason`, auf 200 Zeichen gekappt) und
+  liefert den Record im Ergebnis. Befund 22.12.: 372 von 518 review-pflichtigen
+  abgeschlossenen Tasks hatten `review_result=None` — Bypass, nie geprueft und verworfen
+  waren nicht unterscheidbar. (Review bereits passed: kein Waiver.)
+- **`review_invalidated={at, reason}` statt stillem `pop`:** `invalidate_review_result`
+  traegt den Grund (`scope_changed` bei Datei-/Verify-/Profilwechsel via `plan_update`,
+  `verify_failed` bei rotem Auto-Verify); ein neues `plan_review_save_result` loescht
+  `review_invalidated` und `review_waived`.
+- **Anzeige:** `get_task_review_state` kennt `waived`/`invalidated`, der Banner zeigt
+  `⚠️ REVIEW VERWORFEN — Grund: …`, `plan_status` markiert Tasks mit `review`.
+- Doku: `skills/SKILL.md` (Review-Audit-Absatz; <= 20 KiB) und
+  `skills`-Referenz review-workflow.md. SKILL v1.11.7.
+- **README-AUTO-Block repariert + Generator-Fix:** `_ensure_mcp_section` zaehlt Marker nur
+  noch als eigenstaendige Zeile — das Changelog-Zitat `<!-- PLAN_FOLLOW_MCP -->` im
+  AUTO-Block hatte den Block zerschnitten (END-Marker + halber Changelog fehlten seit
+  0.8.7); README wieder vollstaendig, MCP-Abschnitt hinter dem END-Marker. Tests:
+  `test_readme_auto_block_ist_vollstaendig`,
+  `test_mcp_abschnitt_ignoriert_inline_zitat_im_changelog`.
+- Tests: neu `tests/test_review_audit.py` (12); Alt-Tests auf die neue Signatur/Marker
+  umgestellt. Volle Suite gruen, Coverage 91,55 %.
+
 ## [0.8.7] — 2026-12-22
 
 ### Doku: MCP-Server-Abschnitt in README

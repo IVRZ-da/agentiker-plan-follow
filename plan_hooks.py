@@ -1062,6 +1062,14 @@ def _build_review_banner(current: dict) -> list[str]:
             lines.append("║  ⚠️  REVIEW VERALTET                 ║")
             lines.append("║    Scope seit dem Review geändert    ║")
             lines.append(f'║    → plan_review("{current["task_id"]}") erneut ║')
+        elif review_state == "invalidated":
+            # 0.8.8: Verify scheiterte oder Scope geaendert — das alte Ergebnis
+            # wurde verworfen, der Grund steht am Task.
+            lines.append("║  ⚠️  REVIEW VERWORFEN                ║")
+            reason_raw = str((current.get("review_invalidated") or {}).get("reason") or "")
+            reason = reason_raw[:24] + ("…" if len(reason_raw) > 24 else "")
+            lines.append(f"║    Grund: {reason:<28}║")
+            lines.append(f'║    → plan_review("{current["task_id"]}") erneut ║')
         elif review_state == "passed":
             lines.append("║  ✅ REVIEW PASSED                 ║")
             lines.append("║  → plan_complete() möglich           ║")

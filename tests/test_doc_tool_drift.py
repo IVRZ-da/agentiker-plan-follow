@@ -118,6 +118,41 @@ def test_readme_mcp_abschnitt():
     assert "Keine Authentifizierung" in README
 
 
+def test_readme_auto_block_ist_vollstaendig():
+    """AUTO-Block hat END-Marker; MCP-Abschnitt steht dahinter, nicht im Zitat."""
+    assert README.count("<!-- README_AUTO -->") == 1
+    assert README.count("<!-- END README_AUTO -->") == 1
+    auto_start = README.index("<!-- README_AUTO -->")
+    auto_end = README.index("<!-- END README_AUTO -->")
+    mcp_start = README.index("\n<!-- PLAN_FOLLOW_MCP -->\n")
+    assert mcp_start > auto_end
+    block = README[auto_start:auto_end]
+    assert "## Recent Changelog" in block
+    assert "## [0.8.8]" in block and "## [0.8.7]" in block
+
+
+def test_mcp_abschnitt_ignoriert_inline_zitat_im_changelog(tmp_path):
+    """Der Changelog zitiert `<!-- PLAN_FOLLOW_MCP -->` — _ensure_mcp_section darf
+    nur die eigenstaendige Marker-Zeile treffen (0.8.7 zerschnitt den AUTO-Block)."""
+    mod = _load_generate_readme()
+    if mod is None:
+        return  # CI ohne lokale generate_readme_base
+    gen = mod.PlanFollowReadmeGenerator(tmp_path)
+    text = (
+        "# X\n\n> 1 tools · 1 hooks · 1 templates · 1 tests · 0.0.1\n\n"
+        "<!-- README_AUTO -->\n### Recent Changelog\n"
+        "- Generator pflegt den Block ueber `<!-- PLAN_FOLLOW_MCP -->` Marker\n"
+        "<!-- END README_AUTO -->\n\n"
+        + gen.MCP_SECTION + "\n"
+    )
+    (tmp_path / "README.md").write_text(text, encoding="utf-8")
+    assert gen._ensure_mcp_section() is False
+    out = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "`<!-- PLAN_FOLLOW_MCP -->` Marker" in out
+    assert out.rstrip("\n").endswith("<!-- END PLAN_FOLLOW_MCP -->")
+    assert out.index("<!-- END README_AUTO -->") < out.index("\n<!-- PLAN_FOLLOW_MCP -->\n")
+
+
 def test_readme_mcp_abschnitt_idempotent(tmp_path):
     mod = _load_generate_readme()
     if mod is None:

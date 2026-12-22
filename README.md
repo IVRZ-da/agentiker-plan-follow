@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 28 tools · 6 hooks · 13 templates · 2544 tests · 0.8.7
+> 28 tools · 6 hooks · 13 templates · 2558 tests · 0.8.8
 
-[![Version](https://img.shields.io/badge/version-0.8.7-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2544%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.8-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2558%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.7-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2544%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.8-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2558%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.7
+**Version:** 0.8.8
 
-**Tests:** 2544 tests
+**Tests:** 2558 tests
 
 **Tools (28):**
 
@@ -216,6 +216,11 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.8] — 2026-12-22
+
+### Review-Audit: Waiver und Invalidierung sichtbar
+
+
 ## [0.8.7] — 2026-12-22
 
 ### Doku: MCP-Server-Abschnitt in README
@@ -223,7 +228,20 @@ Supply tasks via template=<name> (incl. fr... |
 - README bekommt einen MCP-Abschnitt (optional/manuell, `--transport stdio|http`,
   127.0.0.1:8123, keine Authentifizierung, 6 Tools, bewusst nicht erweitert).
 - Generator (`scripts/generate_readme.py`) pflegt den Block idempotent ueber
-  `<!-- PLAN_FOLLOW_MCP -->
+  `<!-- PLAN_FOLLOW_MCP -->`-Marker, damit er beim Regenerieren bleibt.
+- Tests: `test_readme_mcp_abschnitt` + Idempotenz-Test. SKILL v1.11.6.
+
+## [0.8.6] — 2026-12-22
+
+### Doku: kind-Semantik im Stage-Gate
+
+- SKILL.md (v1.11.5): `kind` ist optional — leer + vorhandenes `verify` gilt als
+  Code-Task mit Grade S; `review_profile` (z. B. unit-test) oder release-Kinds
+  heben auf M bzw. L. Kein Default im Code (Stage-Grade bleibt wie bisher).
+
+<!-- END README_AUTO -->
+
+<!-- PLAN_FOLLOW_MCP -->
 ## MCP-Server (optional, manuell)
 
 Der Plugin enthaelt einen MCP-Server mit 6 Tools (`list_plans`, `get_plan`,

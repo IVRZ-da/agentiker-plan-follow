@@ -68,24 +68,31 @@ def save_review_result(task_id: str, result: dict) -> bool:
     from ..plan_review import validate_review_result
 
     normalized = validate_review_result(result)
-    plan["tasks"][task_id]["review_result"] = {
+    task = plan["tasks"][task_id]
+    task["review_result"] = {
         "status": normalized["status"],
         "passed": normalized["passed"],
         "issues": normalized["issues"],
         "summary": normalized["summary"],
-        "scope": _scope_fingerprint(plan["tasks"][task_id]),
+        "scope": _scope_fingerprint(task),
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
     }
+    # Ein frisches Ergebnis ersetzt jeden frueheren Verzicht/Verwurf (0.8.8).
+    task.pop("review_waived", None)
+    task.pop("review_invalidated", None)
     _save_plan(plan)
     return True
 
 
-def invalidate_review_result(task_id: str) -> bool:
-    """Verwirft ein gespeichertes Review-Ergebnis.
+def invalidate_review_result(task_id: str, reason: str = "scope_changed") -> bool:
+    """Verwirft ein gespeichertes Review-Ergebnis und haelt den Grund fest.
 
-    Ein Review gilt fuer einen Code-Stand. Scheitert danach der Verify, hat sich
-    der Stand geaendert — das alte ``passed`` darf den Task nicht dauerhaft
-    freischalten (Bughunt 2026-11-22, P2/B-15).
+    Ein Review gilt fuer einen Code-Stand. Scheitert danach der Verify oder
+    aendert sich der Scope, hat sich der Stand geaendert — das alte ``passed``
+    darf den Task nicht dauerhaft freischalten (Bughunt 2026-11-22, P2/B-15).
+    Seit 0.8.8 bleibt die Verwerfung sichtbar (``review_invalidated``), statt
+    wie ein nie geprueftes Task-Review auszusehen (Befund 22.12.: 372 von 518
+    review-pflichtigen Tasks endeten ohne Ergebnis und ohne Grund).
     """
     plan = _get_active_plan()
     if not plan or task_id not in plan["tasks"]:
@@ -94,6 +101,10 @@ def invalidate_review_result(task_id: str) -> bool:
     if not task.get("review_result"):
         return False
     task.pop("review_result", None)
+    task["review_invalidated"] = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "reason": str(reason or "scope_changed"),
+    }
     _save_plan(plan)
     return True
 
@@ -159,6 +170,11 @@ def get_task_review_state(task: dict) -> str:
         return "not_required"
     result = task.get("review_result")
     if not result:
+        # Seit 0.8.8: Verzicht und Verwurf sind eigene Zustaende, nicht "in_review".
+        if task.get("review_waived"):
+            return "waived"
+        if task.get("review_invalidated"):
+            return "invalidated"
         return "in_review"
     status = result.get("status", "pending")
     if status in ("passed", "failed"):

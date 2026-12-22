@@ -141,12 +141,19 @@ Plan anlegen + Task-Status setzen); Erweiterung erst bei konkretem Client-Bedarf
         return changed or header_changed or mcp_changed
 
     def _ensure_mcp_section(self) -> bool:
-        """MCP-Abschnitt idempotent hinter dem AUTO-Block pflegen."""
+        """MCP-Abschnitt idempotent hinter dem AUTO-Block pflegen.
+
+        Marker nur als eigenstaendige Zeile zaehlen: der Changelog-Auszug im
+        AUTO-Block zitiert ``<!-- PLAN_FOLLOW_MCP -->`` als Inline-Code. Ein
+        naives ``text.index()`` traf dieses Zitat und zerschnitt den AUTO-Block
+        (END-Marker + halber Changelog verloren, 0.8.7 -> 0.8.8 repariert).
+        """
         path = self.readme_path
         text = path.read_text(encoding="utf-8")
-        if self.MCP_START in text and self.MCP_END in text:
-            start = text.index(self.MCP_START)
-            end = text.index(self.MCP_END) + len(self.MCP_END)
+        start_m = re.search(r"^" + re.escape(self.MCP_START) + r"[ \t]*$", text, re.MULTILINE)
+        end_m = re.search(r"^" + re.escape(self.MCP_END) + r"[ \t]*$", text, re.MULTILINE)
+        if start_m and end_m and end_m.start() > start_m.start():
+            start, end = start_m.start(), end_m.end()
             if text[start:end] == self.MCP_SECTION:
                 return False
             new_text = text[:start] + self.MCP_SECTION + text[end:]

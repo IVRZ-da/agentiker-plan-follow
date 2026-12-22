@@ -138,7 +138,7 @@ def test_plan_konflikt_wird_als_fehlerbox_gemeldet(monkeypatch):
 
     _create("conflict probe", [TASK])
 
-    def konflikt(task_id):
+    def konflikt(task_id, **kwargs):
         raise PlanConflictError("Testkonflikt")
 
     monkeypatch.setattr(plan_core, "complete_task", konflikt)

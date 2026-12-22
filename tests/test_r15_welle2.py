@@ -64,7 +64,7 @@ class TestVerifyCwd:
 
         monkeypatch.setattr(task_mod.plan_core, "auto_verify_task", _verify)
         monkeypatch.setattr(task_mod.plan_core, "complete_task",
-                            lambda tid: {"status": "completed", "next_task": None})
+                            lambda tid, **kw: {"status": "completed", "next_task": None})
 
         task_mod.plan_complete_tool({"task_id": "t1", "auto_verify": True, "skip_review": False})
         assert seen.get("cwd") == str(tmp_path)

@@ -317,7 +317,9 @@ def test_review_scope_erkennt_globs(temp_plans, stage_dir):
         "task_id": "T1", "changes": {"globs": ["tests/*"]},
     }))
     assert upd["status"] == "updated", upd
-    assert "review_result" not in plan_core._load_plan("p-rv")["tasks"]["T1"]
+    task = plan_core._load_plan("p-rv")["tasks"]["T1"]
+    assert "review_result" not in task
+    assert task["review_invalidated"]["reason"] == "scope_changed"
 
 
 def test_validate_changes_globs_kind_stage(temp_plans):

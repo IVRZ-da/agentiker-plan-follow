@@ -436,12 +436,16 @@ def _format_task(tid: str, task: dict, plan: dict) -> dict:
     }
 
 
-def complete_task(task_id: str) -> dict:
+def complete_task(task_id: str, review_waiver: Optional[dict] = None) -> dict:
     """Mark a task as completed, advance to next. Returns result dict.
 
     Supports parallel groups: when all tasks in a group are completed,
     the next group is activated (all tasks set to in_progress).
     In linear mode, advances to the next task with satisfied dependencies.
+
+    ``review_waiver`` wird bei ``plan_complete(skip_review=true)`` auf einem
+    review-pflichtigen Task mitgeschrieben (``review_waived``), damit ein
+    stiller Gate-Bypass spaeter von "nie geprueft" unterscheidbar ist (0.8.8).
     """
     # Frisch von der Platte: mutieren nie auf einem veralteten Objekt
     plan = plan_for_write()
@@ -468,6 +472,9 @@ def complete_task(task_id: str) -> dict:
 
     # Mark as completed
     task["status"] = "completed"
+    if review_waiver:
+        task["review_waived"] = dict(review_waiver)
+        task.pop("review_invalidated", None)
     _save_plan_state_to_memory(plan["plan_id"], task_id, "completed")
     # Release locks for completed task
     _auto_unlock_task_files(task)
@@ -508,6 +515,8 @@ def complete_task(task_id: str) -> dict:
             "Task abgeschlossen, aber kein freigebbarer Nachfolger — "
             + str(plan.get("stall_reason") or "")
         )
+    if review_waiver:
+        result["review_waived"] = dict(review_waiver)
     return result
 
 
@@ -898,6 +907,10 @@ def _apply_task_changes(task_id: str, task: dict, changes: dict, plan: dict) -> 
     # Scope-Fingerprint wird nur beim Speichern eines Reviews gesetzt.
     if scope_before is not None and _scope_fingerprint(task) != scope_before:
         task.pop("review_result", None)
+        task["review_invalidated"] = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "reason": "scope_changed",
+        }
         updated = True
 
     # Status: bisher gar nicht unterstuetzt — plan_update(in_progress/pending/
@@ -1716,6 +1729,22 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
             title="⛔ Review verweigert",
         )
 
+    # Review-Verzicht sichtbar machen (0.8.8): skip_review=true auf einem
+    # review-pflichtigen Task landete bisher als "review_result=None" und war
+    # nicht von "nie geprueft"/"verworfen" zu unterscheiden (Befund 22.12.:
+    # 372 von 518 review-pflichtigen Tasks abgeschlossen ohne Ergebnis).
+    review_waiver = None
+    if (
+        skip_review
+        and str(current.get("review_profile") or "none") not in ("none", "")
+        and not plan_core.is_review_passed(current)
+    ):
+        review_waiver = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "session": get_session_id(),
+            "reason": str(args.get("skip_review_reason") or "").strip()[:200],
+        }
+
     # Auto-Verify: execute the verify command
     if auto_verify:
         verify_cmd = current.get("verify", "")
@@ -1762,7 +1791,7 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
             # offen lassen (Bughunt 2026-11-22, P2/B-15).
             from .review import invalidate_review_result
 
-            review_dropped = invalidate_review_result(task_id)
+            review_dropped = invalidate_review_result(task_id, reason="verify_failed")
             stdout_tail = (verify_result.get("stdout") or "").strip().splitlines()
             tail = "\n".join(stdout_tail[-12:])
             return fmt_err(
@@ -1793,7 +1822,7 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
 
     # Complete the task
     try:
-        result = plan_core.complete_task(task_id)
+        result = plan_core.complete_task(task_id, review_waiver=review_waiver)
     except PlanConflictError as exc:
         # Zwei Prozesse, gleicher Task: der Verlierer bekam einen Traceback am
         # Tool-Rand statt einer Fehlerbox (Bughunt R16-B14). Die Integritaet

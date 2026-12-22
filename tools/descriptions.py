@@ -21,6 +21,7 @@ TOOL_DESCRIPTIONS = {
         "Parameters:\n"
         "- task_id (str, required): The task ID to complete\n"
         "- skip_review (bool, optional): Skip review gate (default: false)\n"
+        "- skip_review_reason (str, optional): Grund; landet als review_waived am Task\n"
         "- auto_verify (bool, optional): Run the task's verify command automatically (default: false)\n"
         "- auto_retry (int, optional): Auto-retry verify up to N times on failure (default: 0)\n"
         "- auto_commit (bool, optional): Git-commit task files after completion (default: false)\n"

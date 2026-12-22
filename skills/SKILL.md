@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.6
+version: 1.11.7
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.6
+# Plan-Follow Skill v1.11.7
 
-**Plugin-provided skill (plan_follow plugin, v0.8.7).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.8).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
@@ -19,7 +19,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 |------|----------|
 | `plan_create(goal, repo, template, tasks, parallel_groups)` | Plan anlegen — entweder template (Vorlage) ODER tasks (eigene Tasks) angeben. **inkl. p0 (Peer Review) + TDD + Auto Peer Review + TTS** |
 | `plan_current()` | Zeigt den/die aktiven Task(s) |
-| `plan_complete(task_id, skip_review, auto_verify, auto_commit)` | Task abschliessen + Review-Gate + auto-verify + auto-commit + **TTS-Marker** |
+| `plan_complete(task_id, skip_review, skip_review_reason, auto_verify, auto_commit)` | Task abschliessen + Review-Gate + auto-verify + auto-commit + **TTS-Marker** |
 | `plan_verify()` | Drift-Check: ungeplante Änderungen? |
 | `plan_status()` | Alle Tasks als Übersicht |
 | `plan_update(task_id?, changes)` | Task-Eigenschaften ändern; `task_id` darf fehlen, wenn `changes` nur `parallel_groups` enthält |
@@ -85,6 +85,10 @@ Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
 | `ui-component` | React/UI: A11y + SSR + State + Forms + Mobile |
 | `security` | Secrets + Injection + XSS + Auth |
 | `full` | Alle Checks kombiniert |
+
+**Review-Audit (0.8.8):** `skip_review=true` auf review-pflichtigem Task schreibt
+`review_waived={at, session, reason}`; verworfene Reviews stehen als
+`review_invalidated={at, reason}` (`plan_status`: `review: waived|invalidated`).
 
 ## Roadmap Subcommands (11)
 
@@ -152,7 +156,7 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 - **pre_llm_call Hook** injiziert den Task-Banner alle 4 Turns bzw. sofort bei Task-Wechsel oder geänderter Zustands-Signatur. Beim ersten Turn einer Session wird der Plan einmalig von Disk adoptiert — nur wenn die Session ihn besitzt (kein Cross-Session-Leak). Danach gewinnt immer der Disk-Stand (Signatur-Check).
 - **Schreibpfad geschützt (v0.5.33):** `_save_plan` prüft die Disk-Signatur (`PlanConflictError` + Konfliktkopie), schreibt atomar (`mkstemp` + `os.replace`) und verweigert archivierte Pläne (`PlanGoneError`). Mutierende Tools laden über `plan_for_write()` frisch von der Platte.
 - **Locks sind opt-in:** `PLAN_FOLLOW_LOCKS=1` aktiviert Auto-Lock/Release; Default aus. Freigabe nur, wenn die Besitzer-Session fehlt oder selbst stale ist.
-- **Disk-Recovery:** via `plans_index.json`/neuester Plan-Datei — im Hook beim ersten Turn der Session, sonst beim ersten `plan_`-Tool-Aufruf. Der Honcho-Fallback wurde in v0.5.32 entfernt (HTTP 422, speicherte nur die plan_id). **Seit v0.5.47** übernimmt ein lokaler fts5-Memory-Spiegel diese Rolle (origin `plan_follow/<plan_id>`; `PLAN_FOLLOW_MEMORY_SYNC=0` schaltet ab, `PLAN_FOLLOW_MEMORY_DB` zeigt auf eine andere DB): dritter Recovery-Schritt, aber nur bei Status `active`/`in_progress`, existierender Plan-Datei **und** offenem `current_task`. Die Plan-Datei bleibt die einzige Wahrheit; ein Fehler im Spiegel blockiert weder `plan_create` noch `plan_complete`.
+- **Disk-Recovery:** via `plans_index.json`/neuester Plan-Datei — im Hook beim ersten Turn der Session, sonst beim ersten `plan_`-Tool-Aufruf. **Seit v0.5.47** übernimmt ein lokaler fts5-Memory-Spiegel diese Rolle (origin `plan_follow/<plan_id>`; `PLAN_FOLLOW_MEMORY_SYNC=0` schaltet ab, `PLAN_FOLLOW_MEMORY_DB` zeigt auf eine andere DB): dritter Recovery-Schritt, aber nur bei Status `active`/`in_progress`, existierender Plan-Datei **und** offenem `current_task`. Die Plan-Datei bleibt die einzige Wahrheit; ein Fehler im Spiegel blockiert weder `plan_create` noch `plan_complete`.
 - **Parallele Gruppen:** `plan_create(parallel_groups={"g1": {"tasks": ["a","b"]}})`
 - **Auto-Verify:** `plan_complete(task_id, auto_verify=true)` führt verify-Command aus
 - **Auto-Commit:** `plan_complete(task_id, auto_commit=true)` committed Task-Files via Git
@@ -172,8 +176,7 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 - **TTS Marker:** `[TTS:event=plan_created]` bei create, `[TTS:event=task_completed]` bei complete
 - **Cross-Session Koordination:** Sessions, Locks, Notifications via `coord_state.py` (atomic JSON)
 - **Roadmap-Management:** YAML-basierte Phasen mit Abhängigkeiten und Prioritäten
-- **Kein Eingriff in Builtin-Tools:** das Builtin heisst `todo_list` (Toolset `todo`); ein Tool
-  `todo` gibt es nicht, ein Deregister waere ein No-op. `plan_todo` wurde in 0.8.4 entfernt.
+- **Kein Eingriff in Builtin-Tools:** das Builtin heisst `todo_list` (Toolset `todo`); `plan_todo` wurde in 0.8.4 entfernt.
 - **Coverage Enforcement:** `plan_coverage.py` misst pytest-cov Coverage + Mutation Testing (mutmut),
   Schwellwert 90 %. Ohne belegbaren Projektpfad (kein `repo` am Plan, kein `coverage_path` am Task,
   keine existierende Task-Datei) wird **nicht** im CWD gemessen — `plan_auto_review` antwortet
@@ -183,8 +186,7 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
   (alle Task-Dateien leer/fehlend), `status=warning` bei `plan_create` (das Peer-Review warf eine
   Ausnahme — der Plan existiert, ist aber ungeprüft; Feld `peer_review.error`). `plan_create`
   bricht mit `ValueError` ab bei doppelten Task-IDs und bei Abhängigkeitszyklen — gewollt, kein
-  Tool-Defekt. Ein fehlgeschlagener `auto_verify` verwirft das gespeicherte Review-Ergebnis
-  (`review_invalidated`).
+  Tool-Defekt.
 - **Git-Integration:** Auto-Commit in PLANS_DIR `.git`, plan_history zeigt Git-Log
 
 ## Architektur (seit v1.4.2)

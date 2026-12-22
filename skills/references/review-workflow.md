@@ -26,11 +26,15 @@
 6. `plan_complete(task_id)` → Review-Gate gibt frei
 7. Bei Fail: Issues fixen → erneut reviewen
 8. **Ein fehlgeschlagener `auto_verify` verwirft das gespeicherte Review**
-   (`review_invalidated: true`), auch wenn der Fehler im Verify-Befehl lag und nicht im
-   Code. Nach dem Korrigieren des Verify (`plan_update` mit dem neuen `verify`) muss das
-   Review **erneut** per `plan_review_save_result` gesetzt werden — sonst blockiert
-   `plan_complete` mit `Review verweigert`, obwohl der Code unverändert richtig ist. Die
-   `summary` nennt dann, warum neu gespeichert wurde (Verify gekürzt, Suite extern belegt).
+   (`review_invalidated` mit `reason: verify_failed` seit 0.8.8), auch wenn der Fehler
+   im Verify-Befehl lag und nicht im Code. Nach dem Korrigieren des Verify (`plan_update`
+   mit dem neuen `verify`) muss das Review **erneut** per `plan_review_save_result`
+   gesetzt werden — sonst blockiert `plan_complete` mit `Review verweigert`, obwohl der
+   Code unverändert richtig ist. Die `summary` nennt dann, warum neu gespeichert wurde
+   (Verify gekürzt, Suite extern belegt). Ein neues `passed` loescht `review_invalidated`
+   und `review_waived`. `skip_review=true` auf einem review-pflichtigen Task ohne
+   bestandenen Review schreibt `review_waived={at, session, reason}` an den Task —
+   `skip_review_reason` macht den Grund nachvollziehbar (`plan_status` → `review: waived`).
 
 **Zwei Gates scheitern an der Umgebung, nicht am Code — beide haben einen legalen Ausweg,
 der den Review trotzdem stattfinden lässt:**

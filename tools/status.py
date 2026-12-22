@@ -32,6 +32,11 @@ def get_plan_status() -> Optional[dict]:
     for tid, tdef in plan["tasks"].items():
         status = tdef.get("status", "pending")
         entry = {"id": tid, "name": tdef.get("name", tid), "status": status}
+        # 0.8.8: Review-Lebenszyklus sichtbar machen (waived vs. verworfen).
+        if tdef.get("review_waived"):
+            entry["review"] = "waived"
+        elif tdef.get("review_invalidated"):
+            entry["review"] = "invalidated"
         if status == "blocked":
             deps = [d for d in tdef.get("depends_on", [])
                     if plan["tasks"].get(d, {}).get("status") != "completed"]

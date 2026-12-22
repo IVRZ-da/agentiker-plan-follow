@@ -145,7 +145,7 @@ class TestReviewScopeFingerprint:
         task = core._get_active_plan()["tasks"]["T1"]
         assert is_review_passed(task) is False
         assert not task.get("review_result"), "Review-Ergebnis muss verworfen sein"
-        assert get_task_review_state(task) == "in_review"
+        assert get_task_review_state(task) == "invalidated"
 
     def test_verify_change_invalidates_passed(self):
         from plan_follow.tools.review import is_review_passed, save_review_result

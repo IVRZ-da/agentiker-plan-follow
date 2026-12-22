@@ -51,6 +51,7 @@ PER_TOOL_SCHEMAS = {
         "properties": {
             "task_id": {"type": "string", "description": "ID des abzuschliessenden Tasks"},
             "skip_review": {"type": "boolean", "description": "Review-Gate überspringen (default: false)"},
+            "skip_review_reason": {"type": "string", "description": "Grund für Review-Verzicht; landet als review_waived am Task"},
             "auto_verify": {"type": "boolean", "description": "verify-Command automatisch ausführen (default: false)"},
             "auto_commit": {"type": "boolean", "description": "Git-Commit nach Abschluss (default: false)"},
             "auto_retry": {
