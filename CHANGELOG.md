@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.0] — 2026-12-22
+
+### BREAKING: plan_time, plan_decompose, plan_sync entfernt
+
+- Entfernt: `plan_time` (Time-Tracking ohne Consumer — time_tracking.json las kein Tool),
+  `plan_decompose` (HTN-Compound-Tasks; Sub-Tasks deckt plan_create nativ ab),
+  `plan_sync` (GitHub-Issues/Export/Import; Export doppelt plan_export).
+  Begruendung + Daten: `references/ungenutzte-tools-analyse.md` (0 Aufrufe in 48.425
+  geloggten Calls). Keine Aliasse.
+- `plan_decompose.py` (504 Z.) und `plan_sync.py` (499 Z.) geloescht; `plan_suggest.py`
+  traegt nur noch `suggest_plan`/`plan_suggest_tool` (`simulate_plan` bleibt!).
+- Tool-Flaeche 35 -> 32 (PLAN_TOOLS 34 -> 31 + stage); Schema-Summe 44.922 -> 41.244
+  Zeichen; Schema/Description-Eintraege entfernt; Kategorien in generate_readme:
+  "Simulation — Critical Path & Parallel Groups" (plan_simulate), "Roadmap — Strategy Phases".
+- Doku: SKILL.md "32 Tools"/"## Tools (32)"; plugin.yaml neu generiert (32 Tools, 6 Hooks);
+  README regeneriert (32 tools · 2585 tests); references-Doks mit 0.8.0-Stand.
+- Tests: 4 Dateien geloescht (test_plan_decompose, test_decompose_coverage, test_plan_sync,
+  test_sync_coverage); Testfunktionen/-klassen fuer die entfernten Symbole aus 10 Dateien
+  gestrippt (u.a. TestDecompose, TestGithubSyncIdempotent, TestTimeTrack);
+  conftest ohne _TRACKING_FILE-Isolation; simulate-Tests bleiben.
+- bleibt aus 0.7.1: plan_duedate/plan_simulate Trigger, due in plan_create.
+
+### Limitations
+
+- Keine. Release-Stand: 2581 passed, 4 skipped, Coverage 91.30 % (Pre-Commit-Gate).
+
 ## [0.7.1] — 2026-12-22
 
 ### Trigger fuer plan_duedate + plan_simulate (aus der Ungenutzt-Analyse)

@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 32 tools · 6 hooks · 13 templates · 2585 tests · 0.7.1
+> 32 tools · 6 hooks · 13 templates · 2585 tests · 0.8.0
 
-[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.7.1
+**Version:** 0.8.0
 
 **Tests:** 2585 tests
 
@@ -218,6 +218,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.8.0] — 2026-12-22
+
+### BREAKING: plan_time, plan_decompose, plan_sync entfernt
+
+
 ## [0.7.1] — 2026-12-22
 
 ### Trigger fuer plan_duedate + plan_simulate (aus der Ungenutzt-Analyse)
@@ -242,22 +247,6 @@ Supply the tasks either as template=<name>... |
 ## [0.7.0] — 2026-12-22
 
 ### BREAKING: 9 Git-Tools sind ein Dispatcher `plan_git(op=...)`
-
-
-## [0.6.19] — 2026-12-22
-
-### pre-commit-hook: Coverage-Meldung unterscheidet Testfehler von Coverage-Mangel
-
-- `check_coverage()` meldete bei jedem pytest-Exit != 0 "unter der Schwelle 90%" — auch
-  bei 91.59 %, wo die Ursache Testfehler waren (so beim Release 0.6.18 geschehen).
-  pytest endet naemlich auch bei roten Tests mit != 0.
-- Neue reine Funktion `_coverage_failure_message(cov_line, threshold)`: TOTAL-Prozent >=
-  Schwelle → "pytest rot: Tests fehlgeschlagen — Coverage X% liegt über der Schwelle";
-  darunter → "unter der Schwelle"; ohne TOTAL-Zeile → alte Meldung "Coverage <90%".
-- `tests/test_precommit_hook.py` (5 Tests): laedt scripts/pre-commit-hook per
-  SourceFileLoader; die drei Meldungsfaelle plus check_coverage mit gefaktem run_cmd.
-
-### README-Kopfzeile + Badges pflegt der Generator
 
 
 <!-- END README_AUTO -->
