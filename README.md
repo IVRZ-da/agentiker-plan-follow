@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 28 tools · 6 hooks · 13 templates · 2542 tests · 0.8.5
+> 28 tools · 6 hooks · 13 templates · 2542 tests · 0.8.6
 
-[![Version](https://img.shields.io/badge/version-0.8.5-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.6-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.5-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.6-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.5
+**Version:** 0.8.6
 
 **Tests:** 2542 tests
 
@@ -216,6 +216,14 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.6] — 2026-12-22
+
+### Doku: kind-Semantik im Stage-Gate
+
+- SKILL.md (v1.11.5): `kind` ist optional — leer + vorhandenes `verify` gilt als
+  Code-Task mit Grade S; `review_profile` (z. B. unit-test) oder release-Kinds
+  heben auf M bzw. L. Kein Default im Code (Stage-Grade bleibt wie bisher).
+
 ## [0.8.5] — 2026-12-22
 
 ### Tool-Fläche: plan_admin-Dispatcher (export/diff/template)
@@ -247,20 +255,6 @@ Supply tasks via template=<name> (incl. fr... |
 - Tests: `test_todo.py` gelöscht; `test_templates_and_todo.py` →
   `test_templates_edge.py` (nur Templates); 14 plan_todo-Tests in 7 Dateien
   entfernt (R13-19, R15-C4/C5, R16-B7/B11, Truthiness-Test, Init-Merge-Test).
-
-## [0.8.3] — 2026-12-22
-
-### Tool-Fläche: plan_suggest entfernt
-
-- **`plan_suggest` entfernt (breaking):** 0 Aufrufe in 6 Wochen, nicht in der
-  SKILL-Tool-Tabelle; die Heuristik war durch `plan_create(template=...)`
-  abgedeckt. Entfernt: `suggest_plan`, `_find_project_root`, `_detect_project_type`,
-  `_suggest_tasks_for_goal`, `plan_suggest_tool`, Schema/Description/Manifest.
-- **`plan_suggest.py` → `plan_simulate.py`:** Modul enthält nur noch
-  `simulate_plan` + `plan_simulate_tool` (Tool `plan_simulate` bleibt).
-- Tool-Fläche 32 → 31 Tools (30 PER_TOOL_SCHEMAS + stage); SKILL v1.11.2.
-- Tests: `test_plan_suggest.py` → `test_plan_simulate.py` (nur Simulate-Klasse),
-  R13-12-Regressionstest entfernt, R13-13 nutzt `plan_simulate`.
 
 <!-- END README_AUTO -->
 

@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.4
+version: 1.11.5
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.4
+# Plan-Follow Skill v1.11.5
 
-**Plugin-provided skill (plan_follow plugin, v0.8.5).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.6).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
@@ -51,6 +51,8 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 Code-Tasks bekommen automatisch einen Stage-State (Grade S/M/L aus kind/review_profile);
 `plan_complete` blockiert bis zum gruenen Gate der letzten Stufe. Opt-out: `kind` in
 docs/documentation/research/analysis/spec/ops oder Task-Flag `stage: false`.
+`kind` ist optional: leer + `verify` = Code-Task mit Grade S; `review_profile`
+oder release-Kinds heben auf M/L.
 Grade S advance't bei gruenem Gate automatisch, M/L bleiben manuell. Verify und Review sind
 dedupliziert (ein verify-Lauf ueber das Gate; `review_result=pass` gilt fuers Review-Gate).
 Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.

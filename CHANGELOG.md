@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.6] — 2026-12-22
+
+### Doku: kind-Semantik im Stage-Gate
+
+- SKILL.md (v1.11.5): `kind` ist optional — leer + vorhandenes `verify` gilt als
+  Code-Task mit Grade S; `review_profile` (z. B. unit-test) oder release-Kinds
+  heben auf M bzw. L. Kein Default im Code (Stage-Grade bleibt wie bisher).
+
 ## [0.8.5] — 2026-12-22
 
 ### Tool-Fläche: plan_admin-Dispatcher (export/diff/template)
