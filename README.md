@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 32 tools · 6 hooks · 13 templates · 2604 tests · 0.8.1
+> 32 tools · 6 hooks · 13 templates · 2610 tests · 0.8.2
 
-[![Version](https://img.shields.io/badge/version-0.8.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2604%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.2-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2610%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2604%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.2-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2610%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.1
+**Version:** 0.8.2
 
-**Tests:** 2604 tests
+**Tests:** 2610 tests
 
 **Tools (32):**
 
@@ -154,7 +154,7 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 | `plan_abort` | Abort the active plan or a specific task. |
 | `plan_complete` | Complete the current task, verify it, advance to the next one. |
 | `plan_create` | Create the tracked plan for any task >~2 minutes. Default planner — never write an ad-hoc markdown plan.
-Supply the tasks either as template=<name>... |
+Supply tasks via template=<name> (incl. fr... |
 | `plan_current` | Show the current task. ONLY ONE task is returned at a time — you see only what needs to be done now. Returns task details including allowed files, ... |
 | `plan_todo` | Manage your task list for the active plan. |
 
@@ -218,6 +218,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.8.2] — 2026-12-22
+
+### P2-Paket: Schema-Budget, Plan-Abschluss, Integrationstests
+
+
 ## [0.8.1] — 2026-12-22
 
 ### Verbesserungs-Audit P1: Notify-Flut, .bak-Wildwuchs, SKILL-Drift
@@ -226,27 +231,6 @@ Supply the tasks either as template=<name>... |
 ## [0.8.0] — 2026-12-22
 
 ### BREAKING: plan_time, plan_decompose, plan_sync entfernt
-
-
-## [0.7.1] — 2026-12-22
-
-### Trigger fuer plan_duedate + plan_simulate (aus der Ungenutzt-Analyse)
-
-- `plan_duedate`: Banner-Pfad war fertig (DEADLINE SOON/OVERDUE), es fehlte die Regel.
-  SKILL-Zeile mit **Trigger** („Nutzer nennt eine Frist → sofort setzen"); Description
-  nennt relative Eingaben (+2d, +1w, morgen/tomorrow) und den plan_create-Weg.
-- `plan_simulate`: Description behauptete falsch „Use this BEFORE plan_create" — das Tool
-  braucht einen EXISTIERENDEN Plan. Korrigiert („EXISTING plan", nach plan_create, vor
-  depends_on-Ketten / bevor man parallel_groups von Hand bildet); neue SKILL-Zeile mit Trigger.
-- `plan_create` akzeptiert `due` pro Task (ISO-8601 oder relativ +2d/+1w/morgen/heute);
-  ungueltige Angabe -> Fehlerantwort „Ungueltiger Plan" statt stillem Verwerfen.
-  Neuer Helfer `tools.plan_mgmt.normalize_due_date()` (auch von `set_task_due` genutzt);
-  `tools/schemas.py` nennt `due` in der Task-Liste; 10 neue Tests
-  (`tests/test_due_in_plan_create.py`).
-- `references/ungenutzte-tools-analyse.md`: Entscheidung dokumentiert (0.8.0 entfernt
-  plan_time, plan_decompose, plan_sync).
-
-### Limitations
 
 
 <!-- END README_AUTO -->

@@ -25,6 +25,11 @@ import pytest
 
 # Ensure plugin is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+# Schwester-Plugins (fts5_memory) fuer die Integrationstests: ~/.hermes/plugins
+# ans Ende, damit das Repo-Paket plan_follow Vorrang vor der Live-Kopie behaelt.
+_PLUGINS_DIR = Path.home() / ".hermes" / "plugins"
+if _PLUGINS_DIR.is_dir() and str(_PLUGINS_DIR) not in sys.path:
+    sys.path.append(str(_PLUGINS_DIR))
 
 # ─── Import-Zeit-Isolation (MUSS vor dem ersten Test greifen) ────────────────
 _REAL_HERMES = (Path.home() / ".hermes").resolve()

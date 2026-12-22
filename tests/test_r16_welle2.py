@@ -84,7 +84,7 @@ def test_abschluss_entfernt_stalled_status():
 
     out = json.loads(task_mod.plan_complete_tool({"task_id": "a", "skip_review": True}))
     assert out.get("status") == "completed", out
-    assert base_mod._load_plan(pid).get("status") is None
+    assert base_mod._load_plan(pid).get("status") == "completed"
 
 
 # ── A2: create_plan schreibt ins Register ────────────────────────────────────

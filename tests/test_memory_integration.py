@@ -1,26 +1,20 @@
-"""Integrationstest gegen den ECHTEN fts5-Store (opt-in).
+"""Integrationstest gegen den ECHTEN fts5-Store (laeuft automatisch, wenn installiert).
 
-Die übrige Suite ersetzt ``fts5_memory`` durch Fakes, weil das Schwester-Plugin
-im Test-venv nicht installiert ist. Damit bliebe ein API-Drift unsichtbar
-(z. B. ``list_recent`` ohne ``scope=``-Keyword). Dieser Test läuft nur mit
-installiertem Paket:
-
-    cd ~/.hermes/plugins/plan_follow && PLAN_FOLLOW_INTEGRATION=1 \
-      PYTHONPATH=/home/jo/.hermes/plugins \
-      ~/.hermes/hermes-agent/venv/bin/python3 -m pytest tests/test_memory_integration.py -q --no-cov
+Die übrige Suite ersetzt ``fts5_memory`` durch Fakes. Damit bliebe ein API-Drift
+unsichtbar (z. B. ``list_recent`` ohne ``scope=``-Keyword). ``tests/conftest.py``
+haengt ``~/.hermes/plugins`` an ``sys.path``; ist ``fts5_memory`` dort vorhanden,
+laufen diese Tests mit (4 Tests statt Skip), sonst werden sie uebersprungen.
+Die DB wird per ``PLAN_FOLLOW_MEMORY_DB`` in ``tmp_path`` umgebogen — die
+Produktions-DB wird nie angefasst.
 """
 from __future__ import annotations
 
-import os
-
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("PLAN_FOLLOW_INTEGRATION") != "1",
-    reason="setzt installiertes fts5_memory + PYTHONPATH=~/.hermes/plugins voraus",
+pytest.importorskip(
+    "fts5_memory.store",
+    reason="installiertes fts5_memory fehlt (~/.hermes/plugins)",
 )
-
-pytest.importorskip("fts5_memory.store")
 
 
 @pytest.fixture

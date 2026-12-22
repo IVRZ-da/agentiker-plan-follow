@@ -557,6 +557,20 @@ def _activate_group(plan: dict, group: dict) -> Optional[str]:
     return _find_next_in_group(plan, group)
 
 
+def _mark_plan_completed(plan: dict) -> None:
+    """Plan als abgeschlossen markieren, sobald keine offene Arbeit mehr da ist.
+
+    Befund 2026-12-22: 417 von 442 aktiven Plaenen hatten alle Tasks erledigt,
+    aber ``status`` blieb leer (nur ``stalled`` wurde je gesetzt) — fertige und
+    laufende Plaene waren in plan_list nicht unterscheidbar. ``completed``
+    ersetzt zugleich einen frueheren Stall (sonst meldete die letzte Task
+    "Fehlgeschlagen status: stalled", Bughunt R16-B6).
+    """
+    plan["status"] = "completed"
+    plan.pop("stall_reason", None)
+    plan.setdefault("completed_at", datetime.now(timezone.utc).isoformat())
+
+
 def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
     """Advance to next group when all tasks in current group are done."""
     current_group_id = None
@@ -614,6 +628,7 @@ def _advance_parallel_group(plan: dict, task_id: str, groups: dict) -> None:
         # nicht still "done" melden, sondern linear weiterziehen (R16-B3).
         _advance_linear(plan)
         return
+    _mark_plan_completed(plan)
     _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 
@@ -676,13 +691,11 @@ def _advance_linear(plan: dict) -> None:
             )
             _save_plan_state_to_memory(plan["plan_id"], "active", "stalled")
         else:
-            plan.pop("stall_reason", None)
             # Ein frueherer Stall darf den Abschluss nicht ueberleben: sonst meldet
             # die letzte fertige Task "Fehlgeschlagen status: stalled", und
             # auto_commit/Drift/TTS (Gating auf status == "completed") fallen aus
             # (Bughunt R16-B6).
-            if plan.get("status") == "stalled":
-                plan.pop("status", None)
+            _mark_plan_completed(plan)
             _save_plan_state_to_memory(plan["plan_id"], "active", "done")
 
 

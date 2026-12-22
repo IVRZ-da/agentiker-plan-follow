@@ -106,14 +106,21 @@ def _list_plans_from_dir(directory: Path, is_active: bool = False) -> list[dict]
 
         total = len(tasks)
         completed = sum(1 for t in tasks.values() if t.get("status") == "completed")
+        # Fertig = keine offene Arbeit mehr (erledigt oder abgebrochen). Plaene
+        # aus der Zeit vor 0.8.2 tragen keinen status="completed"; das Flag
+        # macht sie trotzdem unterscheidbar (Befund 2026-12-22: 417 von 442).
+        finished = total > 0 and not any(
+            t.get("status") in ("pending", "in_progress", "blocked")
+            for t in tasks.values()
+        )
         plans.append({
             "plan_id": plan_id,
             "goal": str(data.get("goal", ""))[:60],
             "created": data.get("created", ""),
             "current_task": data.get("current_task"),
             "total_tasks": total,
-            "completed_tasks": completed,
             "progress": f"{completed}/{total}",
+            "finished": finished,
             "is_active": bool(is_active and active_id) and plan_id == active_id,
             # Nur Sortierhilfe: 'created' hat Sekundengenauigkeit, zwei kurz
             # nacheinander erzeugte Plaene sind damit gleich alt.

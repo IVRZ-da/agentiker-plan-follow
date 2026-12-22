@@ -4,12 +4,12 @@ TOOL_DESCRIPTIONS = {
     "plan_create": (
         "Create the tracked plan for any task >~2 minutes. Default planner — never write an "
         "ad-hoc markdown plan.\n"
-        "Supply the tasks either as template=<name> (incl. free for non-code ops) or as "
-        "tasks=[...] (tasks wins). Without either the call fails.\n"
+        "Supply tasks via template=<name> (incl. free for non-code ops) or tasks=[...] "
+        "(tasks wins); without either it fails.\n"
         "Every verify command must be able to fail (no echo/true/$? masks).\n"
-        "An automatic peer review runs before the plan is persisted: it may repair "
-        "verify/files, and a critical finding stops the plan (status=error).\n"
-        "Returns status, plan_id, current_task and a compact peer_review summary."
+        "Auto peer review runs before persisting: may repair verify/files; a critical "
+        "finding stops the plan (status=error).\n"
+        "Returns status, plan_id, current_task, compact peer_review."
     ),
     "plan_current": (
         "Show the current task. ONLY ONE task is returned at a time — "

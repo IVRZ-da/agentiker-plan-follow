@@ -16,31 +16,28 @@ PER_TOOL_SCHEMAS = {
                 # Schema-Budget pro Turn, validiert wird er dort ohnehin nicht.
                 "type": ["array", "object", "string"],
                 "description": (
-                    "Task-Liste: [{id, name, files[], globs[], verify, review_profile, depends_on[], "
-                    "kind, stage, due}]. name ist Pflicht (id wird sonst vergeben, title gilt als name). "
-                    "review_profile: none|unit-test|api-route|ui-component|security|full. "
-                    "stage=false schaltet das Stage-Gate fuer den Task aus. "
-                    "due: ISO-Datum (2026-06-25) oder relativ (+2d, +1w, morgen) — Banner warnt "
-                    "DEADLINE SOON/OVERDUE. "
-                    "Dict {task_id: {...}} und JSON-String werden normalisiert. "
+                    "Task-Liste [{id, name, files[], globs[], verify, review_profile, "
+                    "depends_on[], kind, stage, due}] (auch Dict/JSON-String). name Pflicht "
+                    "(title gilt als name), id optional. review_profile: none|unit-test|api-route|ui-component|security|full. "
+                    "stage=false = kein Stage-Gate. due: ISO oder relativ (+2d, +1w, morgen). "
                     "Gewinnt gegen template."
                 ),
             },
             "template": {
                 "type": "string",
                 "enum": ["deploy", "bugfix", "feature", "refactoring", "research", "analysis", "docs", "fix", "go-setup", "infrastructure", "security", "multi", "free"],
-                "description": "Vorlage erzeugt die Task-Liste; multi/free nehmen den Katalog aus params.tasks.",
+                "description": "Vorlage erzeugt die Task-Liste; multi/free brauchen params.tasks.",
             },
-            "params": {"type": "object", "description": "Platzhalter {{var}}; bei multi/free {'tasks': [...]}"},
-            "plan_id": {"type": "string", "description": "Eigene Plan-ID statt Auto-ID aus dem Goal"},
-            "repo": {"type": "string", "description": "Git-Repo-Pfad fuer Drift-Erkennung"},
+            "params": {"type": "object", "description": "Platzhalter {{var}}; multi/free: {'tasks': [...]}"},
+            "plan_id": {"type": "string", "description": "Eigene Plan-ID statt Auto-ID aus goal"},
+            "repo": {"type": "string", "description": "Git-Repo fuer Drift-Erkennung"},
             "p0_review": {
                 "type": "boolean",
-                "description": "Peer-Review-Task voranstellen (default: true, nur Template-Zweig)",
+                "description": "Peer-Review-Task voranstellen (default true, Template-Zweig)",
             },
             "parallel_groups": {
                 "type": "object",
-                "description": "Parallel-Gruppen: {'g1': {'tasks': [id, ...]}} — Gruppen sequenziell, Tasks je Gruppe parallel.",
+                "description": "Parallel-Gruppen: {'g1': {'tasks': [id, ...]}}",
             },
         },
         "required": ["goal"],

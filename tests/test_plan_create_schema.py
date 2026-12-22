@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from plan_follow.tools.descriptions import TOOL_DESCRIPTIONS  # noqa: E402
 from plan_follow.tools.schemas import PER_TOOL_SCHEMAS  # noqa: E402
 
-BUDGET_CHARS = 3000
+BUDGET_CHARS = 1850
 
 
 def _payload_chars() -> int:

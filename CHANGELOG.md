@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.8.2] — 2026-12-22
+
+### P2-Paket: Schema-Budget, Plan-Abschluss, Integrationstests
+
+- **plan_create Eager-Schema weiter gekuerzt:** Schema 1.497 -> 1.264 Zeichen,
+  Description 522 -> 464; Auditwert 2.638 -> 2.289 Zeichen (Eager-Summe 5.039 ->
+  4.690, ≈ -87 Tokens/Turn). Feldnamen, review_profile-Werte, title-Alias und
+  due-Syntax stehen weiter in der tasks-Beschreibung; Budget-Test 3000 -> 1850.
+- **Plan-Status ``completed`` + ``finished``-Flag.** Bisher wurde nur ``stalled``
+  gesetzt: 417 von 442 aktiven Plaenen hatten alle Tasks erledigt, aber status
+  blieb leer. ``_mark_plan_completed()`` setzt beim letzten Task ``status=completed``
+  und ``completed_at`` (ersetzt zugleich einen frueheren Stall). ``plan_list`` zeigt
+  je Plan ``finished`` (keine offenen/blockierten Tasks) — auch fuer Altplaene.
+  Redundantes Feld ``completed_tasks`` entfernt (``progress`` traegt es), damit das
+  20-Eintraege-Result unter dem 4000-Zeichen-Budget bleibt.
+- **fts5-Integrationstests laufen automatisch.** ``tests/conftest.py`` haengt
+  ``~/.hermes/plugins`` ans sys.path-Ende; ``test_memory_integration.py`` skippt
+  nur noch, wenn ``fts5_memory.store`` fehlt (vorher zusaetzlich opt-in per
+  ``PLAN_FOLLOW_INTEGRATION=1``). 4 Tests statt Skip; DB bleibt per
+  ``PLAN_FOLLOW_MEMORY_DB`` in tmp_path.
+- **Tests:** neu ``tests/test_plan_finished.py`` (7: linear/Gruppe/stalled, finished-
+  Flag inkl. Altplaene, Budget); ``test_r16_welle2`` erwartet ``completed``;
+  ``test_memory_integration`` Doku/Skip umgestellt. README regeneriert.
+
+### Limitations
+
+- Keine. Release-Stand: 2610 passed, 0 skipped, Coverage 91.48 %.
+
 ## [0.8.1] — 2026-12-22
 
 ### Verbesserungs-Audit P1: Notify-Flut, .bak-Wildwuchs, SKILL-Drift
