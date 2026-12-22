@@ -121,6 +121,64 @@ class PlanFollowReadmeGenerator(ReadmeGenerator):
                 return m.group(1) + " tests"
         return "?"
 
+    def update_readme(self) -> bool:
+        """AUTO-Block + Kopfzeile (Zeile 5, Version/Tests-Badge) pflegen.
+
+        Der Basis-Generator schreibt nur zwischen den README_AUTO-Markern; die
+        Kopfzeile stand ausserhalb und driftete bei jedem Release (0.6.18-Release:
+        noch "2699 tests · 0.6.17", von Hand nachgezogen).
+        """
+        changed = super().update_readme()
+        return self._sync_header() or changed
+
+    def _sync_header(self) -> bool:
+        """Kopfzeile vor MARKER_START an Manifest/Templates/VERSION angleichen."""
+        path = self.readme_path
+        text = path.read_text(encoding="utf-8")
+        idx = text.find(self.MARKER_START)
+        head = text if idx < 0 else text[:idx]
+        tools = len(self.get_tools())
+        hooks = self._hook_count()
+        templates = self._template_count()
+        tests = self.get_test_count()
+        version = self.get_version()
+        new_head = re.sub(
+            r"^> \d+ tools · \d+ hooks · \d+ templates · .*$",
+            f"> {tools} tools · {hooks} hooks · {templates} templates · {tests} · {version}",
+            head, count=1, flags=re.MULTILINE,
+        )
+        new_head = re.sub(
+            r"version-[0-9A-Za-z.+-]+-blue\.svg", f"version-{version}-blue.svg", new_head
+        )
+        new_head = re.sub(
+            r"tests-[^)\]\s]+-green\.svg",
+            f"tests-{tests.replace(' ', '%20')}-green.svg",
+            new_head,
+        )
+        if new_head == head:
+            return False
+        path.write_text(new_head + text[len(head):], encoding="utf-8")
+        return True
+
+    def _hook_count(self) -> int:
+        """Anzahl Hooks aus plugin.yaml (provides_hooks = Wahrheit)."""
+        try:
+            import yaml
+
+            manifest = yaml.safe_load((self.plugin_dir / "plugin.yaml").read_text(encoding="utf-8"))
+            return len((manifest or {}).get("provides_hooks") or [])
+        except Exception:
+            return 0
+
+    def _template_count(self) -> int:
+        try:
+            sys.path.insert(0, str(self.plugin_dir.parent))
+            from plan_follow.plan_templates import BUILTIN_TEMPLATES
+
+            return len(BUILTIN_TEMPLATES)
+        except Exception:
+            return 0
+
     def get_tools(self) -> list[dict]:
         """Extract tools from __init__.py PLAN_TOOLS + descriptions."""
         tools = []

@@ -45,6 +45,69 @@ def test_readme_kopf_nennt_die_richtige_toolzahl():
     assert int(m.group(1)) == len(TOOLS), f"README sagt {m.group(1)}, Manifest hat {len(TOOLS)}"
 
 
+VERSION = (PLUGIN_DIR / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def test_readme_kopfzeile_und_badges_sind_aktuell():
+    """Zeile 5 + Shields-Badges stehen ausserhalb des AUTO-Blocks und drifteten."""
+    head = README.split("<!-- README_AUTO -->", 1)[0]
+    m = re.search(
+        r"^> (\d+) tools · (\d+) hooks · (\d+) templates · (\d+) tests · (\S+)$", head, re.MULTILINE
+    )
+    assert m, "Kopfzeile '> N tools · N hooks · N templates · N tests · VERSION' fehlt"
+    from plan_follow.plan_templates import BUILTIN_TEMPLATES
+
+    assert int(m.group(1)) == len(TOOLS)
+    assert int(m.group(2)) == len(HOOKS)
+    assert int(m.group(3)) == len(BUILTIN_TEMPLATES)
+    auto_tests = re.search(r"\*\*Tests:\*\* (\d+) tests", README)
+    assert auto_tests, "AUTO-Block ohne '**Tests:** N tests'"
+    assert int(m.group(4)) == int(auto_tests.group(1))
+    assert m.group(5) == VERSION
+    assert f"version-{VERSION}-blue.svg" in head
+    assert f"tests-{m.group(4)}%20tests-green.svg" in head
+
+
+def _load_generate_readme():
+    import importlib.machinery
+    import importlib.util
+
+    if not (Path.home() / ".hermes" / "scripts" / "generate_readme_base.py").exists():
+        return None
+    path = PLUGIN_DIR / "scripts" / "generate_readme.py"
+    loader = importlib.machinery.SourceFileLoader("plan_follow_generate_readme", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def test_sync_header_aktualisiert_veralteten_kopf(tmp_path):
+    mod = _load_generate_readme()
+    if mod is None:
+        return  # CI ohne lokale generate_readme_base
+    (tmp_path / "README.md").write_text(
+        "# X\n\n> 1 tools · 2 hooks · 3 templates · 99 tests · 0.0.1\n\n"
+        "[![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)]() "
+        "[![Tests](https://img.shields.io/badge/tests-99%20tests-green.svg)]()\n\n"
+        "<!-- README_AUTO -->\n<!-- END README_AUTO -->\n",
+        encoding="utf-8",
+    )
+    gen = mod.PlanFollowReadmeGenerator(tmp_path)
+    gen.get_tools = lambda: [{"name": f"t{i}"} for i in range(43)]
+    gen.get_version = lambda: "9.9.9"
+    gen.get_test_count = lambda: "1234 tests"
+    gen._hook_count = lambda: 6
+    gen._template_count = lambda: 13
+    assert gen._sync_header() is True
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "> 43 tools · 6 hooks · 13 templates · 1234 tests · 9.9.9" in text
+    assert "version-9.9.9-blue.svg" in text
+    assert "tests-1234%20tests-green.svg" in text
+    assert gen._sync_header() is False
+
+
 # Kein "generate_readme.py --check"-Test: der --check vergleicht auch die gezaehlte
 # Testzahl im Badge/Kopf. Damit wuerde jede neue Testfunktion die Suite rot machen,
 # bis jemand die README neu generiert. Die Tool-Tabelle (oben) ist der Vertrag, der
