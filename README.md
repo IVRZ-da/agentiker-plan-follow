@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 43 tools · 6 hooks · 13 templates · 2718 tests · 0.6.19
+> 35 tools · 6 hooks · 13 templates · 2733 tests · 0.6.19
 
-[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2718%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2733%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,13 +110,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2718%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2733%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 **Version:** 0.6.19
 
-**Tests:** 2718 tests
+**Tests:** 2733 tests
 
-**Tools (43):**
+**Tools (35):**
 
 **Profiles:**
 
@@ -140,19 +140,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 | `plan_session` | Show active sessions with their plans, locks, and pending notifications. |
 
 
-### Git Integration — Branch, Commit, PR (9 Tools)
+### Git Integration — Branch, Commit, PR (1 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_git_branch` | Manage git branches in configured repos. |
-| `plan_git_init` | Initialize a Git repository in ~/.hermes/plans/ for plan versioning. |
-| `plan_git_push` | Push committed changes to remote for all configured repos. |
-| `plan_git_stash` | Stash or unstash uncommitted changes in configured repos. |
-| `plan_git_status` | Show comprehensive git status for all configured repos. Returns branch name, dirty flag, ahead/behind count, and last commit message for each repo. |
-| `plan_git_sync` | Pull to add to commit to push in one step for all configured repos. |
-| `plan_git_tag` | Create, list, or delete git tags in configured repos. |
-| `plan_history` | Show git-based plan version history. |
-| `plan_pr_create` | Create a Pull Request via Forgejo API for all configured repos. |
+| `plan_git` | Git operations on the plan store (~/.hermes/plans) and the plan's repos. |
 
 
 ### Plan Lifecycle — Create & Complete (5 Tools)

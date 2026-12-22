@@ -1,6 +1,6 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 43 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 35 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
 version: 1.9.0
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
@@ -13,7 +13,7 @@ related_skills: [requesting-code-review, code-intel-code-review, plan-peer-revie
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
-## Tools (43)
+## Tools (35)
 
 | Tool | Funktion |
 |------|----------|
@@ -43,15 +43,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage m
 | `plan_session()` | Cross-Session Status + History anzeigen |
 | `plan_lock(action, path, session_id)` | File-Lock-Management (acquire/release/list/check) |
 | `plan_notify(action, to, message)` | Notifications senden/empfangen/listen |
-| `plan_history(plan_id, lines)` | Git-History eines Plans anzeigen |
-| `plan_git_init(message)` | Git-Repo für PLANS_DIR initialisieren |
-| `plan_git_push(remote, branch)` | Push committed changes to remote |
-| `plan_git_status()` | Git-Status: Branch, Dirty, Ahead/Behind |
-| `plan_git_sync(remote, branch, push)` | Pull → Add → Commit → Push |
-| `plan_git_stash(action, message)` | Stash push/pop/list |
-| `plan_git_branch(action, name)` | Branch current/list/create/switch/delete |
-| `plan_git_tag(action, tag_name, message)` | Tag create/list/delete |
-| `plan_pr_create(title, body, head, base, owner, repo_name)` | PR via Forgejo API erstellen |
+| `plan_git(op, ...)` | **Ein Dispatcher für alle Git-Ops (seit 0.7.0):** `init` (commit_message), `push` (remote, branch), `status`, `sync` (remote, branch, push), `stash` (action push/pop/list, message), `branch` (action current/list/create/switch/delete, name, start_point), `tag` (action create/list/delete, tag_name, message), `pr` (title, body, head, base, owner, repo_name — Forgejo-API), `history` (plan_id, lines) |
 | `stage(op, task_id, plan_id, grade, goal, files, globs, verify, repo, reason, target, worktree, force_reason, status)` | Stage-Gate (deferred, 14 Ops; seit 0.6.0 eingebaut) — Stufen-State, Gates, Briefing; `start`, `current`, `next`, `brief`, `gate`, `advance`, `back`, `review`, `lesson`, `status`, `abort`, `handoff`, `cleanup`, `restart` |
 
 ## Stage-Gate (seit 0.6.0)

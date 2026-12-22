@@ -762,3 +762,59 @@ class TestPlanPrCreateTool:
                         }))
         assert len(result["results"]) == 2
         assert all(r["status"] == "created" for r in result["results"])
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  plan_git_tool — Dispatcher (0.7.0: 9 Git-Tools -> 1 Tool mit op=...)
+# ═════════════════════════════════════════════════════════════════════════════
+
+from plan_follow.tools.git import GIT_HANDLERS, plan_git_tool  # noqa: E402
+
+
+class TestPlanGitDispatcher:
+    def test_alle_neun_ops_sind_gemappt(self):
+        assert set(GIT_HANDLERS) == {
+            "init", "push", "status", "sync", "stash", "branch", "tag", "pr", "history",
+        }
+        assert all(callable(h) for h in GIT_HANDLERS.values())
+
+    @pytest.mark.parametrize("op", sorted(GIT_HANDLERS))
+    def test_op_routet_zum_subhandler_ohne_op_im_args(self, op, monkeypatch):
+        calls = []
+
+        def fake(args, **kw):
+            calls.append((args, kw))
+            return "ok"
+
+        monkeypatch.setitem(GIT_HANDLERS, op, fake)
+        assert plan_git_tool({"op": op, "x": 1}) == "ok"
+        assert calls == [({"x": 1}, {})]
+
+    def test_unbekannter_op_ist_fehler(self):
+        out = _parse(plan_git_tool({"op": "bogus"}))
+        assert "error" in out
+        assert "bogus" in out["error"]
+        assert "init" in out["error"]
+
+    def test_fehlender_op_ist_fehler(self):
+        assert "error" in _parse(plan_git_tool({}))
+
+    def test_nicht_dict_args_ist_fehler(self):
+        assert "error" in _parse(plan_git_tool(None))
+
+    def test_kwargs_werden_durchgereicht(self, monkeypatch):
+        got = {}
+
+        def fake(args, **kw):
+            got.update(kw)
+            return "ok"
+
+        monkeypatch.setitem(GIT_HANDLERS, "status", fake)
+        assert plan_git_tool({"op": "status"}, session_id="s1") == "ok"
+        assert got == {"session_id": "s1"}
+
+    def test_status_echter_aufruf(self, mock_plan_core):
+        """Ende-zu-Ende: plan_git(op=status) ruft den echten Sub-Handler."""
+        result = _parse(plan_git_tool({"op": "status"}))
+        assert result.get("status") == "ok"
+        assert len(result.get("repos", [])) == 1

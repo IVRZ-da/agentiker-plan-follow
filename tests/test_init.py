@@ -48,8 +48,8 @@ class TestRegisterTools:
         assert "plan_complete" in ctx.tools
         assert "plan_todo" in ctx.tools
         assert "plan_roadmap" in ctx.tools
-        assert "plan_git_init" in ctx.tools
-        assert "plan_history" in ctx.tools
+        assert "plan_git" in ctx.tools
+        assert "plan_git_init" not in ctx.tools
 
     def test_each_tool_has_schema(self):
         """Every registered tool has a non-empty schema with parameters."""

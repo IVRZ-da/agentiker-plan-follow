@@ -33,7 +33,7 @@ def plan_history_tool(args: dict, **kwargs) -> str:
     if not git_dir.exists():
         return fmt_info(
             "Keine Git-Versionierung aktiv.\n"
-            "  Verwende plan_git_init() um Git zu aktivieren.\n"
+            "  Verwende plan_git(op='init') um Git zu aktivieren.\n"
             "  Oder: cd ~/.hermes/plans && git init && git add . && git commit -m 'initial'\n"
             "  Aktuell ist nur der letzte Plan-Stand gespeichert."
         )
@@ -484,3 +484,32 @@ def plan_pr_create_tool(args: dict, **kwargs) -> str:
                             "message": msg})
 
     return fmt_ok({"results": results})
+
+
+# ── Dispatcher (0.7.0): die 9 Git-Tools sind EIN Tool plan_git(op=...) ─────────
+
+GIT_HANDLERS = {
+    "init": plan_git_init_tool,
+    "push": plan_git_push_tool,
+    "status": plan_git_status_tool,
+    "sync": plan_git_sync_tool,
+    "stash": plan_git_stash_tool,
+    "branch": plan_git_branch_tool,
+    "tag": plan_git_tag_tool,
+    "pr": plan_pr_create_tool,
+    "history": plan_history_tool,
+}
+
+
+def plan_git_tool(args: dict, **kwargs) -> str:
+    """Git-Dispatcher: op=init|push|status|sync|stash|branch|tag|pr|history.
+
+    Die Sub-Handler bleiben unveraendert; ``args`` ohne ``op`` wird durchgereicht.
+    """
+    args = args if isinstance(args, dict) else {}
+    op = args.get("op", "")
+    handler = GIT_HANDLERS.get(op)
+    if handler is None:
+        erlaubt = ", ".join(GIT_HANDLERS)
+        return fmt_err(f"plan_git: unbekannter op {op!r}. Erlaubt: {erlaubt}")
+    return handler({k: v for k, v in args.items() if k != "op"}, **kwargs)

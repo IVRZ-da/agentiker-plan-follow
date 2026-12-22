@@ -718,9 +718,9 @@ def plan_session_tool(args: dict, **kwargs) -> str:
         if include_history:
             plans_dir_git = SHARED_DIR.parent / "plans" / ".git"
             entry["git_hint"] = (
-                "Git nicht aktiv — verwende plan_git_init() für Versionierung"
+                "Git nicht aktiv — verwende plan_git(op='init') für Versionierung"
                 if not plans_dir_git.exists()
-                else "Git aktiv — History via plan_history()"
+                else "Git aktiv — History via plan_git(op='history')"
             )
         sessions_out[sid] = entry
 

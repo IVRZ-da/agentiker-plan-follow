@@ -233,6 +233,17 @@ def reset_shared_state():
     plans_dir.mkdir(parents=True, exist_ok=True)
     (plans_dir / "plans_index.json").write_text("{}")
 
+    # In-Memory-Roadmap (plan_roadmap._active_roadmap) leakt sonst zwischen
+    # Tests: test_r14_fixes legt per Handler eine Roadmap an, und
+    # TestBuildRoadmapBanner.test_no_roadmap sah sie unter xdist je nach
+    # Worker-Reihenfolge (Flake 2026-12-22).
+    try:
+        from plan_follow import plan_roadmap
+
+        plan_roadmap.reset_active_roadmap()
+    except Exception:  # pragma: no cover - defensiv
+        pass
+
     # Stage-Bruecke: States aus vorherigen Tests entfernen. Der Pfad kommt aus
     # der Env (nicht aus _TEST_ROOT): pytest laedt conftest.py in zwei
     # Modulinstanzen, die je ein eigenes mkdtemp-Root ziehen — die Env zeigt

@@ -69,15 +69,7 @@ TOOL_CATEGORY_MAP = {
     "plan_decompose": "plan_roadmap",
     "plan_sync": "plan_roadmap",
     # Git
-    "plan_git_init": "plan_git",
-    "plan_git_push": "plan_git",
-    "plan_git_status": "plan_git",
-    "plan_git_sync": "plan_git",
-    "plan_git_stash": "plan_git",
-    "plan_git_branch": "plan_git",
-    "plan_git_tag": "plan_git",
-    "plan_pr_create": "plan_git",
-    "plan_history": "plan_git",
+    "plan_git": "plan_git",
     # Cross-Session
     "plan_session": "plan_cross_session",
     "plan_lock": "plan_cross_session",

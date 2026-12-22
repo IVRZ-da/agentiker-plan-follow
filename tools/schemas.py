@@ -379,87 +379,43 @@ PER_TOOL_SCHEMAS = {
         },
         "required": ["action"],
     },
-    "plan_history": {
+    "plan_git": {
         "type": "object",
         "properties": {
-            "plan_id": {"type": "string", "description": "Plan-ID (optional — default: aktueller Plan)"},
-            "lines": {"type": "integer", "description": "Anzahl Log-Einträge (default: 10)", "default": 10},
-        },
-    },
-    "plan_git_init": {
-        "type": "object",
-        "properties": {
-            "commit_message": {"type": "string", "description": "Initiale Commit-Nachricht (optional)"},
-        },
-    },
-    "plan_git_push": {
-        "type": "object",
-        "properties": {
-            "remote": {"type": "string", "description": "Remote-Name (default: origin)"},
-            "branch": {"type": "string", "description": "Branch zum Pushen (default: aktueller Branch)"},
-        },
-    },
-    "plan_git_status": {
-        "type": "object",
-        "properties": {},
-    },
-    "plan_git_sync": {
-        "type": "object",
-        "properties": {
+            "op": {
+                "type": "string",
+                "enum": ["init", "push", "status", "sync", "stash", "branch", "tag", "pr", "history"],
+                "description": (
+                    "init: Repo in ~/.hermes/plans anlegen (commit_message); "
+                    "push: alle Plan-Repos pushen (remote, branch); "
+                    "status: Stand je Repo; "
+                    "sync: pull->commit->push (remote, branch, push); "
+                    "stash: action push|pop|list (message); "
+                    "branch: action current|list|create|switch|delete (name, start_point); "
+                    "tag: action create|list|delete (tag_name, message); "
+                    "pr: Forgejo-PR (title, body, head, base, owner, repo_name); "
+                    "history: git log des Plan-Stores (plan_id, lines)"
+                ),
+            },
             "remote": {"type": "string", "description": "Remote-Name (default: origin)"},
             "branch": {"type": "string", "description": "Branch (default: aktueller)"},
-            "push": {"type": "boolean", "description": "Nach Commit pushen (default: true)"},
+            "push": {"type": "boolean", "description": "sync: nach Commit pushen (default: true)"},
+            "action": {"type": "string", "description": "stash: push|pop|list; branch: current|list|create|switch|delete; tag: create|list|delete"},
+            "name": {"type": "string", "description": "branch: Branch-Name (create/switch/delete)"},
+            "start_point": {"type": "string", "description": "branch create: Startpunkt"},
+            "tag_name": {"type": "string", "description": "tag: Tag-Name (create/delete)"},
+            "message": {"type": "string", "description": "stash/tag: Beschreibung"},
+            "commit_message": {"type": "string", "description": "init: initiale Commit-Nachricht"},
+            "title": {"type": "string", "description": "pr: PR-Titel (erforderlich)"},
+            "body": {"type": "string", "description": "pr: PR-Beschreibung"},
+            "head": {"type": "string", "description": "pr: Quell-Branch (default: aktueller)"},
+            "base": {"type": "string", "description": "pr: Ziel-Branch (default: main)"},
+            "owner": {"type": "string", "description": "pr: Repo-Owner (default aus Remote)"},
+            "repo_name": {"type": "string", "description": "pr: Repo-Name (default aus Remote)"},
+            "plan_id": {"type": "string", "description": "history: Plan-ID (default: aktueller Plan)"},
+            "lines": {"type": "integer", "description": "history: Anzahl Log-Eintraege (default: 10)"},
         },
-    },
-    "plan_git_stash": {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": ["push", "pop", "list"],
-                "description": "Aktion: push (stashen), pop (wiederherstellen), list (anzeigen)",
-            },
-            "message": {"type": "string", "description": "Stash-Beschreibung (push only)"},
-        },
-        "required": ["action"],
-    },
-    "plan_git_branch": {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": ["current", "list", "create", "switch", "delete"],
-                "description": "Aktion: current, list, create, switch, delete",
-            },
-            "name": {"type": "string", "description": "Branch-Name (create/switch/delete)"},
-            "start_point": {"type": "string", "description": "Start-Punkt (create only)"},
-        },
-        "required": ["action"],
-    },
-    "plan_git_tag": {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": ["create", "list", "delete"],
-                "description": "Aktion: create, list, delete",
-            },
-            "tag_name": {"type": "string", "description": "Tag-Name (create/delete)"},
-            "message": {"type": "string", "description": "Tag-Beschreibung (create only, annotierter Tag)"},
-        },
-        "required": ["action"],
-    },
-    "plan_pr_create": {
-        "type": "object",
-        "properties": {
-            "title": {"type": "string", "description": "PR-Titel (erforderlich)"},
-            "body": {"type": "string", "description": "PR-Beschreibung"},
-            "head": {"type": "string", "description": "Quell-Branch (default: aktueller Branch)"},
-            "base": {"type": "string", "description": "Ziel-Branch (default: main)"},
-            "owner": {"type": "string", "description": "Repo-Owner (default: aus Git-Remote)"},
-            "repo_name": {"type": "string", "description": "Repo-Name (default: aus Git-Remote)"},
-        },
-        "required": ["title"],
+        "required": ["op"],
     },
     "plan_coord_cleanup": {
         "type": "object",

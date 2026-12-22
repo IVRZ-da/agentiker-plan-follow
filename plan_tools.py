@@ -39,6 +39,7 @@ from .tools.git import (  # noqa: F401
     plan_git_status_tool,
     plan_git_sync_tool,
     plan_git_tag_tool,
+    plan_git_tool,
     plan_history_tool,
     plan_pr_create_tool,
 )
@@ -97,6 +98,7 @@ __all__ = [
     "plan_git_stash_tool",
     "plan_git_sync_tool",
     "plan_git_tag_tool",
+    "plan_git_tool",
     "plan_history_tool",
     "plan_list_tool",
     "plan_lock_tool",

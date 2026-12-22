@@ -502,10 +502,17 @@ class TestPlanDecomposeToolErrorPaths:
         task = {"id": "d1", "name": "Delegate", "files": ["a.py"],
                 "verify": "echo ok", "review_profile": "none"}
         plan = make_plan(tasks={"d1": task})
-        # Patch _get_active_plan at both sites where it's used:
-        # - plan_core._get_active_plan() in plan_decompose_tool (via __getattr__ → tools.base)
+        # Patch _get_active_plan at every site where it's used:
+        # - plan_core._get_active_plan() in plan_decompose_tool (eigener Aufruf)
+        # - plan_follow.tools.base._get_active_plan (via plan_core.__getattr__)
         # - plan_decompose._get_active_plan() in prepare_delegation (module-level import)
+        # plan_core selbst mitpatchen: ein frueherer monkeypatch.setattr(plan_core,
+        # "_get_active_plan", ...) hinterlaesst beim Undo ein echtes Modul-Attribut
+        # (monkeypatch setzt den alten Wert zurueck statt zu loeschen) — danach ist
+        # plan_core._get_active_plan eine feste Referenz und die tools.base-Patch
+        # greift nicht mehr (xdist-Flake 2026-12-22).
         with patch("plan_follow.tools.base._get_active_plan", return_value=plan), \
+             patch("plan_follow.plan_core._get_active_plan", return_value=plan), \
              patch("plan_follow.plan_decompose._get_active_plan", return_value=plan):
             result = plan_decompose_tool({"action": "delegate", "task_id": "d1"})
         # fmt_ok wraps the delegation dict in JSON; should contain "status": "ready"
