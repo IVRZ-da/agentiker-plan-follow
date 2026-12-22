@@ -367,14 +367,15 @@ def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
     return len(stale)
 
 
-def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 7) -> int:
+def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 1) -> int:
     """Notifications entfernter Sessions und alte Eintraege verfallen lassen.
 
     Die TTL gilt fuer ALLE Eintraege, auch ungelesene: get_notifications
     (mark_read=False) — der Turn-Banner — setzt nie read=True, ein
     read-Filter liess sie deshalb unbegrenzt wachsen. Nach max_age_days ist
     eine Nachricht an eine andere (oder tote) Session ohnehin nicht mehr
-    zustellbar.
+    zustellbar. Seit 0.8.9 ist die TTL 1 Tag (vorher 7): die 0.8.1-Dedupe
+    stoppte nur exakte Textwiederholungen, der Bestand wuchs weiter.
     """
     notifs = _atomic_read(NOTIFICATIONS_FILE)
     if not notifs:

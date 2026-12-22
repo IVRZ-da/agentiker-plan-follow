@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.9] — 2026-12-22
+
+### Cross-Session-Auto-Notify opt-in, Notify-TTL 1 Tag
+
+- **Auto-Warnung an fremde Sessions ist opt-in** (`PLAN_FOLLOW_CROSS_NOTIFY=1`, Default
+  aus): `plan_hooks._cross_notify_enabled()` gated die Schleife in `on_post_tool_call`;
+  die lokale Drift-Warnung der eigenen Session und manuelles `plan_notify` bleiben.
+  Befund 22.12.: 1.408 ungelesene Warnungen / 711 KB / 41 Empfaenger; der Banner liest
+  `mark_read=False` und setzt nie `read=true`, der Cooldown lebt nur im Prozess.
+- **Notify-TTL 1 Tag** statt 7 (`coord_state._prune_notifications_locked(max_age_days=1)`):
+  ungelesene Warnungen verfallen nach 24 h, statt 7 Tage liegen zu bleiben.
+- Tests: `tests/test_notify_flood.py` (+3: Default aus inkl. lokaler Warnung, Opt-in-Werte,
+  TTL 25 h/20 h; Hook-Tests mit Env-Opt-in), `tests/test_hooks_coverage.py` (2 Tests mit
+  Opt-in).
+- Doku: `skills/SKILL.md` Cross-Session-Zeile. SKILL v1.11.8.
+
 ## [0.8.8] — 2026-12-22
 
 ### Review-Audit: Waiver und Invalidierung sichtbar

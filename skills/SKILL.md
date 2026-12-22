@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.7
+version: 1.11.8
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.7
+# Plan-Follow Skill v1.11.8
 
-**Plugin-provided skill (plan_follow plugin, v0.8.8).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.9).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
@@ -149,14 +149,14 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 
 ## Verhalten
 
-- **Flexibles Plan-Erstellen:** `plan_create()` akzeptiert entweder ein `template` (Vorlage, z.B. fix/deploy/bugfix) ODER eine `tasks`-Liste mit eigenen Task-Definitionen. Ohne beides: Fehler.
+- **Flexibles Plan-Erstellen:** `plan_create()` nimmt `template` (fix/deploy/bugfix) ODER `tasks` (eigene Definitionen); ohne beides Fehler.
 - **p0 Auto-Peer-Review:** `expand_template()` stellt automatisch einen p0-Task (Peer Review) vor alle Template-Tasks. Der erste Code-Task hängt von p0 ab. Abschaltbar mit `p0_review=false` (Template-Parameter oder `plan_create`-Argument). Der Direkt-Tasks-Zweig (ohne Template) erzeugt kein p0.
 - **Write-Guard (v0.5.32):** `tools/paths.py` blockt Schreibzugriffe auf `~/.hermes/plans|roadmaps|shared`, wenn `PLAN_FOLLOW_TEST_GUARD=1` gesetzt ist. `_save_plan` verweigert Pläne ohne `plan_id`/`tasks` und legt vor dem Überschreiben ein `.json.bak` an. Env-Overrides: `PLAN_FOLLOW_PLANS_DIR`, `PLAN_FOLLOW_ROADMAPS_DIR`, `PLAN_FOLLOW_SHARED_DIR`.
 - **TDD in Code-Templates:** `fix`, `bugfix`, `feature` haben RED→GREEN (→REFACTOR). Tests werden VOR Implementation geschrieben.
 - **pre_llm_call Hook** injiziert den Task-Banner alle 4 Turns bzw. sofort bei Task-Wechsel oder geänderter Zustands-Signatur. Beim ersten Turn einer Session wird der Plan einmalig von Disk adoptiert — nur wenn die Session ihn besitzt (kein Cross-Session-Leak). Danach gewinnt immer der Disk-Stand (Signatur-Check).
 - **Schreibpfad geschützt (v0.5.33):** `_save_plan` prüft die Disk-Signatur (`PlanConflictError` + Konfliktkopie), schreibt atomar (`mkstemp` + `os.replace`) und verweigert archivierte Pläne (`PlanGoneError`). Mutierende Tools laden über `plan_for_write()` frisch von der Platte.
 - **Locks sind opt-in:** `PLAN_FOLLOW_LOCKS=1` aktiviert Auto-Lock/Release; Default aus. Freigabe nur, wenn die Besitzer-Session fehlt oder selbst stale ist.
-- **Disk-Recovery:** via `plans_index.json`/neuester Plan-Datei — im Hook beim ersten Turn der Session, sonst beim ersten `plan_`-Tool-Aufruf. **Seit v0.5.47** übernimmt ein lokaler fts5-Memory-Spiegel diese Rolle (origin `plan_follow/<plan_id>`; `PLAN_FOLLOW_MEMORY_SYNC=0` schaltet ab, `PLAN_FOLLOW_MEMORY_DB` zeigt auf eine andere DB): dritter Recovery-Schritt, aber nur bei Status `active`/`in_progress`, existierender Plan-Datei **und** offenem `current_task`. Die Plan-Datei bleibt die einzige Wahrheit; ein Fehler im Spiegel blockiert weder `plan_create` noch `plan_complete`.
+- **Disk-Recovery:** `plans_index.json`/neuester Plan-Datei, im Hook beim ersten Turn oder beim ersten `plan_`-Tool. **Seit v0.5.47** übernimmt ein lokaler fts5-Memory-Spiegel diese Rolle (origin `plan_follow/<plan_id>`; `PLAN_FOLLOW_MEMORY_SYNC=0` schaltet ab, `PLAN_FOLLOW_MEMORY_DB` zeigt auf eine andere DB): dritter Recovery-Schritt, aber nur bei Status `active`/`in_progress`, existierender Plan-Datei **und** offenem `current_task`. Plan-Datei bleibt Wahrheit; Spiegelfehler blockiert nie.
 - **Parallele Gruppen:** `plan_create(parallel_groups={"g1": {"tasks": ["a","b"]}})`
 - **Auto-Verify:** `plan_complete(task_id, auto_verify=true)` führt verify-Command aus
 - **Auto-Commit:** `plan_complete(task_id, auto_commit=true)` committed Task-Files via Git
@@ -174,7 +174,9 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
     gewünschte Gate; nur wenn Fehlen grün sein soll, gehört `! grep -q …` hin. Ein Auto-Fix,
     der `&& echo '✅ found'` anhängt, ändert die Semantik nicht und schreibt in fremde Befehle.
 - **TTS Marker:** `[TTS:event=plan_created]` bei create, `[TTS:event=task_completed]` bei complete
-- **Cross-Session Koordination:** Sessions, Locks, Notifications via `coord_state.py` (atomic JSON)
+- **Cross-Session:** Sessions/Locks (opt-in `PLAN_FOLLOW_LOCKS=1`), Notifications via
+  `coord_state.py`; Auto-Warnung an fremde Sessions opt-in `PLAN_FOLLOW_CROSS_NOTIFY=1`
+  (Default aus, Notify-TTL 1 Tag).
 - **Roadmap-Management:** YAML-basierte Phasen mit Abhängigkeiten und Prioritäten
 - **Kein Eingriff in Builtin-Tools:** das Builtin heisst `todo_list` (Toolset `todo`); `plan_todo` wurde in 0.8.4 entfernt.
 - **Coverage Enforcement:** `plan_coverage.py` misst pytest-cov Coverage + Mutation Testing (mutmut),

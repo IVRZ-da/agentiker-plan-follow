@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 28 tools · 6 hooks · 13 templates · 2558 tests · 0.8.8
+> 28 tools · 6 hooks · 13 templates · 2561 tests · 0.8.9
 
-[![Version](https://img.shields.io/badge/version-0.8.8-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2558%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.9-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2561%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.8-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2558%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.9-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2561%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.8
+**Version:** 0.8.9
 
-**Tests:** 2558 tests
+**Tests:** 2561 tests
 
 **Tools (28):**
 
@@ -216,6 +216,22 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.9] — 2026-12-22
+
+### Cross-Session-Auto-Notify opt-in, Notify-TTL 1 Tag
+
+- **Auto-Warnung an fremde Sessions ist opt-in** (`PLAN_FOLLOW_CROSS_NOTIFY=1`, Default
+  aus): `plan_hooks._cross_notify_enabled()` gated die Schleife in `on_post_tool_call`;
+  die lokale Drift-Warnung der eigenen Session und manuelles `plan_notify` bleiben.
+  Befund 22.12.: 1.408 ungelesene Warnungen / 711 KB / 41 Empfaenger; der Banner liest
+  `mark_read=False` und setzt nie `read=true`, der Cooldown lebt nur im Prozess.
+- **Notify-TTL 1 Tag** statt 7 (`coord_state._prune_notifications_locked(max_age_days=1)`):
+  ungelesene Warnungen verfallen nach 24 h, statt 7 Tage liegen zu bleiben.
+- Tests: `tests/test_notify_flood.py` (+3: Default aus inkl. lokaler Warnung, Opt-in-Werte,
+  TTL 25 h/20 h; Hook-Tests mit Env-Opt-in), `tests/test_hooks_coverage.py` (2 Tests mit
+  Opt-in).
+- Doku: `skills/SKILL.md` Cross-Session-Zeile. SKILL v1.11.8.
+
 ## [0.8.8] — 2026-12-22
 
 ### Review-Audit: Waiver und Invalidierung sichtbar
@@ -230,14 +246,6 @@ Supply tasks via template=<name> (incl. fr... |
 - Generator (`scripts/generate_readme.py`) pflegt den Block idempotent ueber
   `<!-- PLAN_FOLLOW_MCP -->`-Marker, damit er beim Regenerieren bleibt.
 - Tests: `test_readme_mcp_abschnitt` + Idempotenz-Test. SKILL v1.11.6.
-
-## [0.8.6] — 2026-12-22
-
-### Doku: kind-Semantik im Stage-Gate
-
-- SKILL.md (v1.11.5): `kind` ist optional — leer + vorhandenes `verify` gilt als
-  Code-Task mit Grade S; `review_profile` (z. B. unit-test) oder release-Kinds
-  heben auf M bzw. L. Kein Default im Code (Stage-Grade bleibt wie bisher).
 
 <!-- END README_AUTO -->
 

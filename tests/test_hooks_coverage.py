@@ -336,8 +336,9 @@ class TestOnPostToolCallCrossSession:
     """Target lines 639–681: terminal() with other sessions active."""
 
     def test_terminal_cross_session_warning(self, monkeypatch, mock_time):
-        """terminal() with pytest should warn about other sessions."""
+        """terminal() with pytest should warn about other sessions (Auto-Notify opt-in)."""
         from plan_follow.plan_hooks import on_post_tool_call
+        monkeypatch.setenv("PLAN_FOLLOW_CROSS_NOTIFY", "1")
         drift_warnings = []
         notifications = []
 
@@ -397,6 +398,7 @@ class TestOnPostToolCallCrossSession:
     def test_terminal_cross_session_notify_failure(self, monkeypatch, mock_time):
         """send_notification failure should be caught."""
         from plan_follow.plan_hooks import on_post_tool_call
+        monkeypatch.setenv("PLAN_FOLLOW_CROSS_NOTIFY", "1")
         drift_warnings = []
 
         current = _make_current()

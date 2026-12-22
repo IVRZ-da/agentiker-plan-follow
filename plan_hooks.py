@@ -201,6 +201,18 @@ def _hook_active_plan():
         return plan_core._get_active_plan()
 
 
+def _cross_notify_enabled() -> bool:
+    """Auto-Warnungen an andere Sessions sind opt-in (PLAN_FOLLOW_CROSS_NOTIFY=1).
+
+    Default AUS seit 0.8.9: Befund 22.12. — 1.408 ungelesene Warnungen / 711 KB in
+    6 Tagen; der Banner liest mit mark_read=False und setzt nie read=True, der
+    Cooldown lebt nur im Prozess. Manuelles plan_notify bleibt unberuehrt.
+    """
+    return os.environ.get("PLAN_FOLLOW_CROSS_NOTIFY", "").strip().lower() in (
+        "1", "true", "yes", "on"
+    )
+
+
 def _locks_enabled() -> bool:
     """Cross-Session-Locks sind opt-in (PLAN_FOLLOW_LOCKS=1), Default aus."""
     return os.environ.get("PLAN_FOLLOW_LOCKS", "").strip().lower() in ("1", "true", "yes", "on")
@@ -1526,21 +1538,24 @@ def _on_post_tool_call_impl(**kwargs: Any) -> None:
                     )
                     record_drift_warning(msg)
 
-                    # Auto-notify the other sessions (mit Cooldown gegen Flut)
-                    for sid in other_sessions:
-                        if not _cross_notify_allowed(sid, cmd[:60]):
-                            continue
-                        try:
-                            coord_state.send_notification(
-                                from_session=my_sid,
-                                to_session=sid,
-                                message=f"⚠️ Führe '{cmd[:60]}' aus — bin in deinem Projekt aktiv!",
-                                kind="warning",
-                            )
-                        except Exception:
-                            logger.debug(
-                                "cross-session notify to %s failed", sid[:16]
-                            )
+                    # Auto-notify the other sessions: opt-in, Default aus (0.8.9).
+                    # Die eigene Warnung above bleibt; fremde Postfaecher waren
+                    # nie gelesen (1408 unread in 6 Tagen am 22.12.).
+                    if _cross_notify_enabled():
+                        for sid in other_sessions:
+                            if not _cross_notify_allowed(sid, cmd[:60]):
+                                continue
+                            try:
+                                coord_state.send_notification(
+                                    from_session=my_sid,
+                                    to_session=sid,
+                                    message=f"⚠️ Führe '{cmd[:60]}' aus — bin in deinem Projekt aktiv!",
+                                    kind="warning",
+                                )
+                            except Exception:
+                                logger.debug(
+                                    "cross-session notify to %s failed", sid[:16]
+                                )
             except Exception:
                 logger.debug(
                     "cross-session terminal check failed", exc_info=True
