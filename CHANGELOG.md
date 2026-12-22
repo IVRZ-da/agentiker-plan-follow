@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.6.16] — 2026-12-21
+
+### Latenz-Budget fuer den Turn-Banner
+
+- Neu: `tests/test_hook_latency.py` (3 Tests) — synthetische Fixture in
+  tmp_path (200-Task-Plan; 500-Dateien-tmp-Repo mit git-init gilt dem
+  Observer-Refresh, der Banner-Pfad liest nur Snapshots; nie das echte Repo):
+  - `plan_hooks.on_pre_llm_call` (voller Banner, inkl. Sektions-Checks 🛠️/Stand):
+    avg <= 100 ms, p95 <= 150 ms, erster Lauf <= 150 ms (`COLD_BUDGET_MS`).
+    Gemessen: avg ~2,3 ms, p95 ~3 ms, erster ~12,5 ms.
+  - `plan_hooks._refresh_snapshots(force=True)` (Observer: git status + Drift
+    ueber 500 Dateien): avg <= 250 ms. Gemessen ~16–22 ms.
+  - Invariante: `pre_llm_call` startet keine Subprozesse (subprocess.run/Popen
+    geblockt -> Banner wird trotzdem gebaut; git/drift nur aus Snapshots).
+- Abgrenzung: `tests/plan_stage/test_plan_stage_hooks.py` misst den Stage-Hook
+  (`plan_stage.hooks.on_pre_llm_call`, 5 ms, kleiner State) — anderer Pfad,
+  eigenes Budget, daher eigene Datei.
+- Befund: Budget deutlich eingehalten; keine Aenderung an `plan_hooks.py`
+  notwendig (kein Engpass, kein Cache-Eingriff).
+- Review-Fixes (deleg_08401569, verdict pass, 6 low): Kommentar N=4 statt
+  „jeden 2. Lauf“, `COLD_BUDGET_MS`, `_p95` mit `math.ceil`, Sektions-Asserts,
+  Subprozess-Invariante, CHANGELOG-Formulierung (Repo nur fuer Refresh-Test).
+
 ## [0.6.15] — 2026-12-21
 
 ### Mini-Ops: plan_search, plan_diff, plan_export

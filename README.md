@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.15-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2674%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.16-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2677%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.15
+**Version:** 0.6.16
 
-**Tests:** 2674 tests
+**Tests:** 2677 tests
 
 **Tools (42):**
 
@@ -196,6 +196,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.16] — 2026-12-21
+
+### Latenz-Budget fuer den Turn-Banner
+
+
 ## [0.6.15] — 2026-12-21
 
 ### Mini-Ops: plan_search, plan_diff, plan_export
@@ -216,23 +221,6 @@ Supply the tasks either as template=<name>... |
   Zeilenangabe gegen die Datei, Negativ-Checks alter Aussagen, API-Tabelle
   nennt nur echte Bridge-Attribute, keine duplizierte Logik in der Bridge,
   Referenz nicht veraltet).
-
-## [0.6.13] — 2026-12-21
-
-### Doku-Gewicht
-
-- `skills/SKILL.md`: 56,5 KB -> 18,2 KB. Drei grosse Bloecke nach
-  `skills/references/` ausgelagert (lazy via skill_view):
-  `ops-infra-plaene-ohne-code.md` (29,9 KB), `review-workflow.md` (5,8 KB),
-  `peer-review.md` (4,5 KB); im Skill bleibt je ein Kurzabschnitt mit Verweis.
-- Bug-Hunt-Reports: 8 alte Berichte (2026-11-22 x5, 2026-12-02 x2,
-  2026-12-13-bestand) nach `docs/archive/` verschoben, `docs/archive/README.md`
-  als Index; der neueste Report (2026-12-13-report) bleibt in `references/`.
-  Interne Links und die vier CHANGELOG-Verweise zeigen auf die neuen Pfade.
-- `plan_roadmap`-Schema: 1584 Zeichen (Budget 2500, unveraendert).
-- Tests: `tests/test_docs_weight.py` (9 Tests: Skill-Budget <= 20 KB,
-  Verweise/Links, Archiv-Vollstaendigkeit, README-Index, keine toten
-  Doku-Links, Schema-Budget).
 
 <!-- END README_AUTO -->
 
