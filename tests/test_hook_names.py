@@ -18,7 +18,35 @@ import yaml
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 PLUGIN_YAML = PLUGIN_DIR / "plugin.yaml"
-HERMES_ROOT = Path(__file__).resolve().parents[3] / "hermes-agent"
+
+
+def _find_hermes_root() -> "Path | None":
+    """Hermes-Quellbaum finden — Dev-Repo und Installation liegen unterschiedlich tief.
+
+    Vorher stand hier parents[3]/"hermes-agent": im Dev-Repo
+    (/home/jo/dev/plugins/plan_follow) zeigt das auf /home/jo/dev/hermes-agent
+    (existiert nicht) → _valid_hooks() konnte VALID_HOOKS nicht laden und die
+    drei Manifest-Tests skippten still. Die Unterdeklaration in plugin.yaml
+    (4 statt 6 Hooks, pre_verify + subagent_stop fehlten) blieb so unbemerkt.
+    """
+    import os
+
+    candidates = []
+    env_src = os.environ.get("HERMES_SRC")
+    if env_src:
+        candidates.append(Path(env_src))
+    candidates += [
+        Path(sys.executable).resolve().parent.parent.parent,  # <hermes-agent>/venv/bin/python
+        Path.home() / ".hermes" / "hermes-agent",
+        Path(__file__).resolve().parents[3] / "hermes-agent",  # alt (Dev-Repo-Tiefe)
+    ]
+    for cand in candidates:
+        if (cand / "hermes_cli" / "plugins.py").is_file():
+            return cand
+    return None
+
+
+HERMES_ROOT = _find_hermes_root() or (Path(__file__).resolve().parents[3] / "hermes-agent")
 
 
 def _valid_hooks() -> set:

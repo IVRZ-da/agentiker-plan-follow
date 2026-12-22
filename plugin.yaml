@@ -18,6 +18,8 @@ hooks:
   - post_tool_call
   - on_session_end
   - on_session_finalize
+  - pre_verify
+  - subagent_stop
 
 manifest_version: 2
 provides_tools:
