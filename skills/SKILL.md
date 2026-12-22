@@ -1,6 +1,6 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 35 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 32 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
 version: 1.9.0
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
@@ -13,7 +13,7 @@ related_skills: [requesting-code-review, code-intel-code-review, plan-peer-revie
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
-## Tools (35)
+## Tools (32)
 
 | Tool | Funktion |
 |------|----------|

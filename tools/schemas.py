@@ -207,41 +207,6 @@ PER_TOOL_SCHEMAS = {
         },
         "required": ["goal"],
     },
-    "plan_time": {
-        "type": "object",
-        "properties": {
-            "action": {"type": "string", "description": "start, stop, status, or history"},
-            "task_id": {"type": "string", "description": "Task ID"},
-            "plan_id": {"type": "string", "description": "Plan ID"},
-        },
-        "required": ["action"],
-    },
-    "plan_simulate": {
-        "type": "object",
-        "properties": {
-            "plan_id": {"type": "string", "description": "Plan ID (optional — defaults to active plan)"},
-        },
-    },
-    "plan_sync": {
-        "type": "object",
-        "properties": {
-            "action": {"type": "string", "description": "github, export, or import"},
-            "plan_id": {"type": "string", "description": "Plan ID"},
-            "repo": {"type": "string", "description": "GitHub repo (owner/repo)"},
-            "markdown": {"type": "string", "description": "Markdown content for import"},
-        },
-        "required": ["action"],
-    },
-    "plan_decompose": {
-        "type": "object",
-        "properties": {
-            "action": {"type": "string", "description": "expand, collapse, status, create, or delegate"},
-            "task_id": {"type": "string", "description": "Task ID"},
-            "name": {"type": "string", "description": "Compound task name for create"},
-            "subtasks": {"type": "array", "description": "Sub-task definitions for create"},
-        },
-        "required": ["action"],
-    },
     "plan_list": {
         "type": "object",
         "properties": {},
@@ -265,6 +230,12 @@ PER_TOOL_SCHEMAS = {
             "plan_id": {"type": "string", "description": "ID des zu aktivierenden Plans"},
         },
         "required": ["plan_id"],
+    },
+    "plan_simulate": {
+        "type": "object",
+        "properties": {
+            "plan_id": {"type": "string", "description": "Plan ID (optional — defaults to active plan)"},
+        },
     },
     "plan_validate": {
         "type": "object",

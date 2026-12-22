@@ -65,7 +65,7 @@ _PLAN_CORE_PATHS = ("PLANS_DIR", "PLANS_INDEX", "ARCHIVE_DIR", "ROADMAPS_DIR")
 
 def isolate_paths() -> dict:
     """Alle Import-Zeit-Pfadkonstanten auf das Test-Root umbiegen."""
-    from plan_follow import coord_state, plan_core, plan_suggest, plan_templates
+    from plan_follow import coord_state, plan_core, plan_templates
 
     plan_core.PLANS_DIR = _TEST_PLANS
     plan_core.PLANS_INDEX = _TEST_PLANS / "plans_index.json"
@@ -73,7 +73,6 @@ def isolate_paths() -> dict:
     plan_core.ROADMAPS_DIR = _TEST_ROADMAPS
 
     plan_templates.TEMPLATES_DIR = _TEST_PLANS / "templates"
-    plan_suggest._TRACKING_FILE = _TEST_PLANS / "time_tracking.json"
 
     coord_state.set_shared_dir(_TEST_SHARED)
     return assert_isolated()
@@ -81,11 +80,10 @@ def isolate_paths() -> dict:
 
 def assert_isolated() -> dict:
     """Fail-fast: kein relevanter Pfad darf unter dem echten ~/.hermes liegen."""
-    from plan_follow import coord_state, plan_core, plan_suggest, plan_templates
+    from plan_follow import coord_state, plan_core, plan_templates
 
     paths = {name: getattr(plan_core, name) for name in _PLAN_CORE_PATHS}
     paths["plan_templates.TEMPLATES_DIR"] = plan_templates.TEMPLATES_DIR
-    paths["plan_suggest._TRACKING_FILE"] = plan_suggest._TRACKING_FILE
     paths["coord_state.SHARED_DIR"] = coord_state.SHARED_DIR
 
     leaked = {}

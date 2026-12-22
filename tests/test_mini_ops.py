@@ -281,7 +281,7 @@ def test_mini_ops_sind_registriert():
     for name in ("plan_search", "plan_diff", "plan_export"):
         assert name in namen
         assert name in PER_TOOL_SCHEMAS and name in TOOL_DESCRIPTIONS
-    assert len(PLAN_TOOLS) == 34  # seit 0.7.0: 9 Git-Tools -> 1 plan_git; +1 stage = 35
+    assert len(PLAN_TOOLS) == 31  # 0.7.0: 9 Git-Tools -> plan_git; 0.8.0: -plan_time/-plan_decompose/-plan_sync; +1 stage = 32
 
 
 def test_session_finalize_schreibt_snapshot(monkeypatch, tmp_path):

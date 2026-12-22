@@ -142,19 +142,6 @@ def test_gruppen_natuerlich_sortiert():
 
 # ── B13: Compound-verify kann nicht grün lügen ─────────────────────────────
 
-def test_compound_task_hat_kein_echo_verify():
-    from plan_follow import plan_decompose
-
-    created = _create("compound probe", [TASK])
-    result = plan_decompose.create_compound_task(
-        "Container", [{"id": "s1", "name": "Sub", "files": [], "verify": ""}]
-    )
-    assert result.get("status") == "created", result
-    plan = base_mod._load_plan(created["plan_id"])
-    compound = plan["tasks"][result["task_id"]]
-    assert compound["verify"] == "", compound["verify"]
-
-
 # ── B14: PlanConflictError erreicht den Tool-Rand nicht ────────────────────
 
 def test_plan_konflikt_wird_als_fehlerbox_gemeldet(monkeypatch):

@@ -104,44 +104,6 @@ TOOL_DESCRIPTIONS = {
         "Scans project type, frameworks, and matching patterns to suggest "
         "an appropriate template and task list. Use the output with plan_create()."
     ),
-    "plan_time": (
-        "Track time spent on tasks. "
-        "Parameters:\n"
-        "- action (str, required): 'start', 'stop', 'status', or 'history'\n"
-        "- task_id (str, optional): Task ID\n"
-        "- plan_id (str, optional): Plan ID\n"
-        "Use start when beginning a task, stop when completing. "
-        "History shows all tracked time entries."
-    ),
-    "plan_simulate": (
-        "Simulate an EXISTING plan to find the critical path and parallelization opportunities. "
-        "Parameters:\n"
-        "- plan_id (str, optional): Plan ID to simulate (defaults to active plan).\n"
-        "Analyzes the dependency graph, finds the critical path (longest chain) and suggests "
-        "parallel_groups. Run it after plan_create, before starting tasks with depends_on chains "
-        "or before hand-building parallel_groups."
-    ),
-    "plan_sync": (
-        "Sync plans with external systems. "
-        "Parameters:\n"
-        "- action (str, required): 'github', 'export', or 'import'\n"
-        "- plan_id (str, optional): Plan ID (defaults to active plan)\n"
-        "- repo (str, optional): GitHub repo (owner/repo, for github action)\n"
-        "- markdown (str, optional): Markdown content (for import action)\n"
-        "Sync creates GitHub Issues from plan tasks. "
-        "Export produces Markdown. Import parses Markdown back to a plan."
-    ),
-    "plan_decompose": (
-        "Manage hierarchical task decomposition (compound tasks with sub-tasks). "
-        "Parameters:\n"
-        "- action (str, required): 'expand', 'collapse', 'status', 'create', or 'delegate'\n"
-        "- task_id (str, optional): Task ID for expand/collapse/status/delegate\n"
-        "- name (str, optional): Compound task name for create\n"
-        "- subtasks (list, optional): Sub-task definitions for create\n"
-        "- delegate: Prepares a task for execution by a subagent via delegate_task.\n"
-        "Compound tasks aggregate sub-task status. "
-        "Expanded sub-tasks become top-level tasks with '_parent_task' marker."
-    ),
     "plan_list": (
         "List all plans (including completed and aborted ones), newest first. "
         "Returns plan_id, goal, progress, and whether each plan is currently active. "
@@ -167,6 +129,14 @@ TOOL_DESCRIPTIONS = {
         "- plan_id (str, required): The plan ID to activate.\n"
         "After selecting, call plan_current() to see the current task. "
         "Use plan_list() first to see available plans."
+    ),
+    "plan_simulate": (
+        "Simulate an EXISTING plan to find the critical path and parallelization opportunities. "
+        "Parameters:\n"
+        "- plan_id (str, optional): Plan ID to simulate (defaults to active plan).\n"
+        "Analyzes the dependency graph, finds the critical path (longest chain) and suggests "
+        "parallel_groups. Run it after plan_create, before starting tasks with depends_on chains "
+        "or before hand-building parallel_groups."
     ),
     "plan_validate": (
         "Validate the integrity of a plan. "

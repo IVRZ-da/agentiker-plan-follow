@@ -131,11 +131,3 @@ def test_template_save_blocks_production_dir(monkeypatch):
     monkeypatch.setattr(plan_templates, "TEMPLATES_DIR", HOME_PLANS / "templates")
     with pytest.raises(RuntimeError, match="Write-Guard"):
         plan_templates.save_user_template("guard-tpl", [{"id": "a", "name": "A"}])
-
-
-def test_tracking_blocks_production_file(monkeypatch):
-    from plan_follow import plan_suggest
-
-    monkeypatch.setattr(plan_suggest, "_TRACKING_FILE", HOME_PLANS / "time_tracking.json")
-    with pytest.raises(RuntimeError, match="Write-Guard"):
-        plan_suggest._ensure_tracking_file()

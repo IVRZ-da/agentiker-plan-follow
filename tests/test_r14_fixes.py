@@ -286,25 +286,6 @@ def test_save_user_template_rejects_task_string():
     assert out["status"] == "error"
 
 
-# ─── P2: plan_sync import schreibt ──────────────────────────────────────────
-
-def test_sync_import_persists_plan():
-    from plan_follow import plan_core, plan_sync
-
-    md = """# Importierter Plan
-
-| ID | Name | Status |
-|----|------|--------|
-| t1 | Erster Task | ⏳ pending |
-| t2 | Zweiter Task | ⏳ pending |
-"""
-    out = plan_sync.plan_sync_tool({"action": "import", "markdown": md})
-    assert "imported" in out, out
-    plan_id = json.loads(out)["plan_id"] if out.strip().startswith("{") else ""
-    assert plan_id, out
-    assert (plan_core.PLANS_DIR / f"{plan_id}.json").exists(), f"keine Plan-Datei: {out}"
-
-
 # ─── P3: tts_queue seq ──────────────────────────────────────────────────────
 
 def test_tts_read_events_tolerates_string_seq():

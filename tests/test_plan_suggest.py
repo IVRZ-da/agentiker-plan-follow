@@ -16,19 +16,9 @@ from plan_follow.plan_suggest import (
     _suggest_tasks_for_goal,
     simulate_plan,
     suggest_plan,
-    time_track,
 )
 
 # ─── Fixtures ─────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture(autouse=True)
-def cleanup_tracking_file():
-    """Remove any leftover tracking file before and after each time_track test."""
-    tracking = Path.home() / ".hermes" / "plans" / "time_tracking.json"
-    tracking.unlink(missing_ok=True)
-    yield
-    tracking.unlink(missing_ok=True)
 
 
 @pytest.fixture
@@ -349,102 +339,6 @@ class TestSuggestPlan:
         """Verify the internal function calls work end-to-end."""
         result = suggest_plan("add test")
         assert result["project_root"] == "/tmp"
-
-
-# ─── time_track ───────────────────────────────────────────────────────────────
-
-
-class TestTimeTrack:
-    def test_start_tracking(self):
-        """Starting tracking creates an entry with status 'running'."""
-        result = time_track("start", task_id="t1", plan_id="plan1")
-        assert result["status"] == "started"
-        assert result["task_id"] == "t1"
-        assert "started_at" in result
-
-    def test_start_tracking_without_plan_id(self):
-        """Starting tracking works without plan_id."""
-        result = time_track("start", task_id="t1")
-        assert result["status"] == "started"
-
-    def test_status_not_found(self):
-        """Status for non-existent task returns 'not_found'."""
-        result = time_track("status", task_id="nonexistent")
-        assert result["status"] == "not_found"
-
-    def test_status_found_after_start(self):
-        """Status after start returns the entry."""
-        time_track("start", task_id="t1", plan_id="p1")
-        result = time_track("status", task_id="t1", plan_id="p1")
-        assert result["status"] == "found"
-        assert result["entry"]["status"] == "running"
-        assert result["entry"]["task_id"] == "t1"
-
-    def test_stop_tracking(self):
-        """Stopping a tracked task returns duration."""
-        time_track("start", task_id="t1", plan_id="p1")
-        result = time_track("stop", task_id="t1", plan_id="p1")
-        assert result["status"] == "stopped"
-        assert result["task_id"] == "t1"
-        assert isinstance(result["duration_min"], (int, float))
-        assert result["duration_min"] >= 0
-
-    def test_stop_non_existent(self):
-        """Stopping a non-existent task returns error."""
-        result = time_track("stop", task_id="ghost")
-        assert result["status"] == "error"
-        assert "No tracking entry" in result["message"]
-
-    def test_stop_without_plan_id(self):
-        """Stop works with just task_id if no plan_id was used at start."""
-        time_track("start", task_id="t1")
-        result = time_track("stop", task_id="t1")
-        assert result["status"] == "stopped"
-
-    def test_history_empty(self):
-        """History returns empty list when no tracking data exists."""
-        result = time_track("history")
-        assert result["status"] == "ok"
-        assert result["entries"] == []
-
-    def test_history_with_entries(self):
-        """History returns tracked entries in reverse chronological order."""
-        time_track("start", task_id="t1", plan_id="p1")
-        time_track("stop", task_id="t1", plan_id="p1")
-        result = time_track("history")
-        assert result["status"] == "ok"
-        assert len(result["entries"]) >= 1
-
-    def test_history_filter_by_task_id(self):
-        """History filters by task_id when provided."""
-        time_track("start", task_id="t1", plan_id="p1")
-        time_track("start", task_id="t2", plan_id="p1")
-        time_track("stop", task_id="t1", plan_id="p1")
-        result = time_track("history", task_id="t1")
-        assert all("t1" in e["key"] for e in result["entries"])
-
-    def test_unknown_action(self):
-        """Unknown action returns error."""
-        result = time_track("invalid_action")
-        assert result["status"] == "error"
-        assert "Unknown action" in result["message"]
-
-    def test_multiple_starts_same_key(self):
-        """Starting the same task again overwrites the previous entry."""
-        time_track("start", task_id="t1", plan_id="p1")
-        r1 = time_track("start", task_id="t1", plan_id="p1")
-        assert r1["status"] == "started"
-        result = time_track("status", task_id="t1", plan_id="p1")
-        assert result["entry"]["status"] == "running"
-
-    def test_stop_updates_entry(self):
-        """After stop, the entry has stopped time, duration, and completed status."""
-        time_track("start", task_id="t1", plan_id="p1")
-        time_track("stop", task_id="t1", plan_id="p1")
-        result = time_track("status", task_id="t1", plan_id="p1")
-        assert result["entry"]["status"] == "completed"
-        assert "stopped" in result["entry"]
-        assert "duration_min" in result["entry"]
 
 
 # ─── simulate_plan ────────────────────────────────────────────────────────────

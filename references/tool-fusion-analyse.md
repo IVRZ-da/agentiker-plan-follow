@@ -3,6 +3,7 @@
 > **Stand 0.7.0: umgesetzt.** `plan_git(op=...)` ersetzt die 9 Git-Tools;
 > Tool-Fläche 43 → 35, `plan_git`-Schema 3.875 Zeichen (Audit-Payload, Budget 4.000),
 > Katalog eine Zeile statt 9. Die Analyse unten bleibt als Begruendung stehen.
+> **0.8.0:** zusaetzlich entfernt: plan_time, plan_decompose, plan_sync (32 Tools).
 
 Frage: lohnt sich eine Fusion der Git-Tools (`plan_git_*`, 9 Tools) zu einem Dispatcher
 (`plan_git(op=...)`) und was passiert mit den nie genutzten Plan-Tools?

@@ -3,6 +3,10 @@
 Stand 2026-12-22 (nach 0.7.0-Fusion). Frage von Johannes: „macht es nicht mehr Sinn,
 dafür zu sorgen, dass der Agent sie auch wirklich nutzt" statt sie zu entfernen?
 
+> **Stand 0.8.0: umgesetzt.** plan_time, plan_decompose und plan_sync sind entfernt
+> (Tool-Fläche 35 → 32); plan_duedate + plan_simulate haben ihre Trigger in 0.7.1
+> bekommen, plan_create nimmt `due` pro Task an.
+
 ## 1. Datengrundlage
 
 ### Nutzung (einzige Quelle: `~/.hermes/plans/.session-logs/tool-calls.log`)

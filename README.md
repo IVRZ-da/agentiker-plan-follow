@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 35 tools · 6 hooks · 13 templates · 2743 tests · 0.7.1
+> 32 tools · 6 hooks · 13 templates · 2585 tests · 0.7.1
 
-[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,13 +110,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 **Version:** 0.7.1
 
-**Tests:** 2743 tests
+**Tests:** 2585 tests
 
-**Tools (35):**
+**Tools (32):**
 
 **Profiles:**
 
@@ -181,13 +181,18 @@ Supply the tasks either as template=<name>... |
 | `stage` | Stage-Gate fuer Code-Aufgaben: Stufen-State-Machine mit ausfuehrbaren Gates (verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/next/b... |
 
 
-### Roadmap & Decomposition (3 Tools)
+### Roadmap — Strategic Phases (1 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_decompose` | Manage hierarchical task decomposition (compound tasks with sub-tasks). |
 | `plan_roadmap` | Manage roadmaps — strategic phase overviews. |
-| `plan_sync` | Sync plans with external systems. |
+
+
+### Simulation — Critical Path & Parallel Groups (1 Tools)
+
+| Tool | Description |
+|------|-------------|
+| `plan_simulate` | Simulate an EXISTING plan to find the critical path and parallelization opportunities. |
 
 
 ### Status & Review — Track & Verify (8 Tools)
@@ -202,14 +207,6 @@ Supply the tasks either as template=<name>... |
 | `plan_status` | Show all tasks with their current status (pending/in_progress/completed/blocked). Returns a progress overview with counts and blocked-by reasons. |
 | `plan_update` | Update a task's properties without aborting the plan. task_id (str, optional); changes: files, globs, verify, depends_on, name, kind, stage, status... |
 | `plan_verify` | Check for drift: compare current git changes against the plan's task scope. Returns list of unplanned files if drift detected. Call this before pla... |
-
-
-### Time Tracking & Simulation (2 Tools)
-
-| Tool | Description |
-|------|-------------|
-| `plan_simulate` | Simulate an EXISTING plan to find the critical path and parallelization opportunities. |
-| `plan_time` | Track time spent on tasks. |
 
 
 ### Validation & Deadlines (2 Tools)

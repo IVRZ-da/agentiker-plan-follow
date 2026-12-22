@@ -270,10 +270,6 @@ def test_plan_suggest_tool_requires_goal():
     assert "goal is required" in plan_suggest.plan_suggest_tool({})
 
 
-def test_plan_time_tool_requires_action():
-    assert "action is required" in plan_suggest.plan_time_tool({})
-
-
 def test_duedate_without_task_id_uses_current_task():
     pid = _simple_plan("due")
     assert plan_core.set_active_plan(pid)

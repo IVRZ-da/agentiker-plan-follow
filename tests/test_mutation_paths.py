@@ -63,43 +63,6 @@ def test_plan_todo_cancelled_synct_den_stage_state():
     assert bridge.stage_state_path(pid, "t1").exists()
 
 
-def test_expand_task_legt_stage_state_fuer_promotete_subtasks_an():
-    pid = plan_core.create_plan("Decompose", [
-        {"id": "c1", "name": "Compound", "kind": "fix",
-         "subtasks": [
-             {"id": "s1", "name": "sub eins", "verify": "true", "files": ["x.py"]},
-             {"id": "s2", "name": "sub zwei", "verify": "true", "files": ["y.py"]},
-         ]},
-    ], repo=str(plan_core.PLANS_DIR))
-    assert pid
-    from plan_follow import plan_decompose
-
-    res = plan_decompose.expand_task("c1")
-
-    assert res["status"] == "expanded"
-    # BEIDE promoteten Sub-Tasks bekommen ihren State (nicht nur der current_task)
-    assert bridge.stage_state_path(pid, "s1").exists()
-    assert bridge.stage_state_path(pid, "s2").exists()
-
-
-def test_collapse_task_uebernimmt_depends_on_cleanup():
-    pid = plan_core.create_plan("Collapse", [
-        {"id": "c1", "name": "Compound", "kind": "fix",
-         "subtasks": [{"id": "s1", "name": "sub", "verify": "true", "files": ["x.py"]}]},
-        {"id": "t9", "name": "danach", "kind": "fix", "depends_on": ["c1"]},
-    ], repo=str(plan_core.PLANS_DIR))
-    assert pid
-    from plan_follow import plan_decompose
-
-    plan_decompose.expand_task("c1")
-    res = plan_decompose.collapse_task("c1")
-
-    assert res["status"] == "collapsed"
-    plan = plan_core._load_plan(pid)
-    assert "s1" not in plan["tasks"]
-    assert plan["tasks"]["c1"]["subtasks_expanded"] is False
-
-
 def test_plan_todo_in_progress_synct_den_stage_state():
     pid = _create()
     from plan_follow import plan_todo
@@ -241,24 +204,6 @@ def test_plan_update_tool_unbekannter_key_neben_gueltigem_bleibt_fehler():
     assert "Unbekannte Keys" in out
 
 
-def test_plan_decompose_tool_meldet_konflikt_als_fehlerbox(monkeypatch):
-    plan_core.create_plan("Decompose", [
-        {"id": "c1", "name": "Compound", "kind": "fix",
-         "subtasks": [{"id": "s1", "name": "sub", "verify": "true", "files": ["x.py"]}]},
-    ], repo=str(plan_core.PLANS_DIR))
-    from plan_follow import plan_decompose
-    from plan_follow.tools.base import PlanConflictError
-
-    def boom(task_id, **kwargs):
-        raise PlanConflictError("Plan 'x' wurde von einem anderen Prozess geaendert.")
-
-    monkeypatch.setattr(plan_decompose, "expand_task", boom)
-    out = plan_decompose.plan_decompose_tool({"action": "expand", "task_id": "c1"})
-
-    assert "anderen Prozess" in out
-    assert "Traceback" not in out
-
-
 def test_plan_update_tool_wertgleiche_parallel_groups_meldet_unchanged():
     pid = _create()
     from plan_follow.tools.task import plan_update_tool
@@ -273,29 +218,6 @@ def test_plan_update_tool_wertgleiche_parallel_groups_meldet_unchanged():
 
     assert '"unchanged"' in second
     assert "error" not in second.lower()
-
-
-def test_bridge_fehler_eines_tasks_stoppt_die_anderen_nicht(monkeypatch):
-    pid = plan_core.create_plan("Decompose", [
-        {"id": "c1", "name": "Compound", "kind": "fix",
-         "subtasks": [{"id": "s1", "name": "sub", "verify": "true", "files": ["x.py"]}]},
-    ], repo=str(plan_core.PLANS_DIR))
-    assert pid
-    real = bridge.ensure_stage_state
-
-    def ensure(pid_, task, repo=""):
-        if task.get("id") == "c1":
-            raise RuntimeError("kaputt")
-        return real(pid_, task, repo=repo)
-
-    monkeypatch.setattr(bridge, "ensure_stage_state", ensure)
-    from plan_follow import plan_decompose
-
-    res = plan_decompose.expand_task("c1")
-
-    assert res["status"] == "expanded"
-    # Fehler beim Compound darf den promoteten Sub-Task-State nicht verhindern
-    assert bridge.stage_state_path(pid, "s1").exists()
 
 
 def test_scope_aenderung_invalidiert_review():

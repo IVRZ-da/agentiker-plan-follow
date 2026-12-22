@@ -19,14 +19,11 @@ from .coord_state import (  # noqa: F401
 )
 
 # Plan utilities
-from .plan_decompose import plan_decompose_tool  # noqa: F401
 from .plan_roadmap import plan_roadmap_handler  # noqa: F401
 from .plan_suggest import (  # noqa: F401
     plan_simulate_tool,
     plan_suggest_tool,
-    plan_time_tool,
 )
-from .plan_sync import plan_sync_tool  # noqa: F401
 from .plan_templates import plan_template_tool  # noqa: F401
 from .tools.auto import plan_verify_tool  # noqa: F401
 
@@ -86,7 +83,6 @@ __all__ = [
     "plan_coord_cleanup_tool",
     "plan_create_tool",
     "plan_current_tool",
-    "plan_decompose_tool",
     "plan_delete_tool",
     "plan_diff_tool",
     "plan_duedate_tool",
@@ -111,13 +107,11 @@ __all__ = [
     "plan_roadmap_handler",
     "plan_search_tool",
     "plan_select_tool",
-    "plan_session_tool",
     "plan_simulate_tool",
+    "plan_session_tool",
     "plan_status_tool",
     "plan_suggest_tool",
-    "plan_sync_tool",
     "plan_template_tool",
-    "plan_time_tool",
     "plan_update_tool",
     "plan_validate_tool",
     "plan_verify_tool",

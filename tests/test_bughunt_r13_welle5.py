@@ -19,7 +19,7 @@ R13-30  tts_queue warf bei falschen Typen in tts_queue.json.
 import json
 from unittest.mock import MagicMock, patch
 
-from plan_follow import plan_core, plan_decompose, plan_peer_review, plan_suggest, plan_templates, plan_todo
+from plan_follow import plan_core, plan_peer_review, plan_suggest, plan_templates, plan_todo
 from plan_follow.tools import base as base_mod
 from plan_follow.tools import status as status_mod
 from plan_follow.tools import tts_queue
@@ -46,44 +46,9 @@ def test_create_plan_keeps_subtasks_and_flag():
     assert task["subtasks_expanded"] is False
 
 
-def test_expand_task_without_flag_does_not_raise():
-    pid = _make_compound_plan("compound expand")
-    result = plan_decompose.expand_task("C1")
-    assert result["status"] == "expanded", result
-    plan = base_mod._load_plan(pid)
-    assert "s1" in plan["tasks"]
-    assert plan["tasks"]["C1"]["subtasks_expanded"] is True
-
-
 # ─── R13-04 ──────────────────────────────────────────────────────────────────
 
-def test_collapse_without_expand_refuses():
-    pid = _make_compound_plan("compound noexpand")
-    result = plan_decompose.collapse_task("C1")
-    assert result["status"] == "error"
-    assert "nicht expandiert" in result["message"]
-    assert base_mod._load_plan(pid)["tasks"]["C1"]["status"] != "completed"
-
-
 # ─── R13-05 ──────────────────────────────────────────────────────────────────
-
-def test_collapse_cleans_depends_on_of_deleted_subtasks():
-    pid = plan_core.create_plan("dep cleanup", [
-        {"id": "C1", "name": "compound", "files": [], "verify": "test -f c",
-         "subtasks": [{"id": "s1", "name": "sub"}]},
-        {"id": "T9", "name": "after", "files": [], "verify": "test -f t",
-         "depends_on": ["s1"]},
-    ])
-    assert plan_core.set_active_plan(pid)
-    assert plan_decompose.expand_task("C1")["status"] == "expanded"
-    assert plan_decompose.collapse_task("C1")["status"] == "collapsed"
-
-    plan = base_mod._load_plan(pid)
-    assert "s1" not in plan["tasks"]
-    assert plan["tasks"]["T9"]["depends_on"] == [], (
-        "depends_on zeigt weiter auf den geloeschten Subtask — T9 wuerde nie current"
-    )
-
 
 # ─── R13-11 (+ R13-10 im Vorbeigehen) ────────────────────────────────────────
 
@@ -163,32 +128,6 @@ def test_validate_accepts_code_intel_profile():
 
 
 # ─── R13-18 ──────────────────────────────────────────────────────────────────
-
-def test_time_track_survives_broken_start_timestamp():
-    from plan_follow import plan_suggest as ps
-
-    ps._ensure_tracking_file()
-    ps._TRACKING_FILE.write_text(
-        json.dumps({"T1": {"started": "kaputt", "status": "running"}}), encoding="utf-8"
-    )
-    result = ps.time_track("stop", "T1")
-    assert result["status"] == "stopped"
-    assert result["duration_min"] is None
-    assert "warning" in result
-    assert isinstance(json.loads(ps._TRACKING_FILE.read_text()), dict)
-    assert not list(ps._TRACKING_FILE.parent.glob(".time_tracking.*.tmp"))
-
-
-def test_time_track_roundtrip():
-    from plan_follow import plan_suggest as ps
-
-    ps._ensure_tracking_file()
-    ps._TRACKING_FILE.write_text("{}", encoding="utf-8")
-    assert ps.time_track("start", "T-rt")["status"] == "started"
-    stopped = ps.time_track("stop", "T-rt")
-    assert stopped["status"] == "stopped"
-    assert stopped["duration_min"] is not None
-
 
 # ─── R13-19 ──────────────────────────────────────────────────────────────────
 

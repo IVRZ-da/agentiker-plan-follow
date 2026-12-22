@@ -16,7 +16,7 @@ R13-22  abort_plan auf dem aktuellen Task liess current_task=None ohne Advance
 """
 
 import pytest
-from plan_follow import plan_core, plan_coverage, plan_sync
+from plan_follow import plan_core, plan_coverage
 from plan_follow.tools import auto  # noqa: F401  (Import-Seiteneffekte wie im Plugin)
 from plan_follow.tools.state import STATE
 
@@ -85,33 +85,6 @@ def _roundtrip_plan():
     }
 
 
-def test_markdown_roundtrip_keeps_all_tasks_and_columns():
-    plan = _roundtrip_plan()
-    md = plan_sync.export_to_markdown(plan)
-    back = plan_sync.import_from_markdown(md)
-    assert back is not None
-    assert sorted(back["tasks"]) == ["T1", "T2", "T3", "T4"]
-    assert back["tasks"]["T2"]["status"] == "blocked"
-    assert back["tasks"]["T2"]["files"] == ["b.py"]
-    assert back["tasks"]["T2"]["verify"] == "make test"
-    assert back["tasks"]["T2"]["depends_on"] == ["T1"]
-    assert back["tasks"]["T1"]["review_profile"] == "unit-test"
-    assert back["tasks"]["T3"]["name"] == "gamma | pipe"
-
-
-def test_import_accepts_legacy_table_without_verify_column():
-    md = "\n".join([
-        "# Alt",
-        "",
-        "| ID | Name | Status | Files | Review |",
-        "|----|------|--------|-------|--------|",
-        "| T1 | alt | 🚫 blocked | `a.py` | none |",
-    ])
-    back = plan_sync.import_from_markdown(md)
-    assert back["tasks"]["T1"]["status"] == "blocked"
-    assert back["tasks"]["T1"]["files"] == ["a.py"]
-
-
 # ─── R13-10 ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("line,expected", [
@@ -147,16 +120,6 @@ def test_other_module_attributes_stay_plain(monkeypatch):
 
 
 # ─── R13-17 ──────────────────────────────────────────────────────────────────
-
-def test_sync_to_github_survives_empty_gh_output(monkeypatch):
-    monkeypatch.setattr(plan_sync, "_check_gh", lambda: True)
-    monkeypatch.setattr(plan_sync, "_run_gh", lambda *a, **k: {"success": True, "data": None})
-    plan = _roundtrip_plan()
-    result = plan_sync.sync_to_github(plan, repo="acme/repo")
-    assert result["success"] is True
-    assert result["created"] == 4
-    assert all(r["url"] == "" for r in result["results"])
-
 
 # ─── R13-22 ──────────────────────────────────────────────────────────────────
 

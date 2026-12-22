@@ -130,24 +130,6 @@ def test_session_status():
     assert r is not None
 
 
-# --- plan_time_tool ---
-
-
-def test_time_start():
-    _create_plan()
-    from plan_follow.plan_tools import plan_time_tool
-    r = plan_time_tool({"action": "start", "task_id": "p1"})
-    assert r is not None
-
-
-def test_time_stop():
-    _create_plan()
-    from plan_follow.plan_tools import plan_time_tool
-    plan_time_tool({"action": "start", "task_id": "p1"})
-    r = plan_time_tool({"action": "stop", "task_id": "p1"})
-    assert r is not None
-
-
 # --- plan_simulate_tool ---
 
 
@@ -158,31 +140,7 @@ def test_simulate():
     assert r is not None
 
 
-# --- plan_decompose_tool ---
-
-
-def test_decompose_status():
-    _create_plan()
-    from plan_follow.plan_tools import plan_decompose_tool
-    r = plan_decompose_tool({"action": "status", "task_id": "p1"})
-    assert r is not None
-
-
-def test_decompose_delegate():
-    _create_plan()
-    from plan_follow.plan_tools import plan_decompose_tool
-    r = plan_decompose_tool({"action": "delegate", "task_id": "p1"})
-    assert r is not None
-
-
 # --- plan_sync_tool ---
-
-
-def test_sync_export():
-    _create_plan()
-    from plan_follow.plan_tools import plan_sync_tool
-    r = plan_sync_tool({"action": "export"})
-    assert r is not None
 
 
 # --- plan_review_save_result_tool ---

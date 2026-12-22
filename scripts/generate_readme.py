@@ -23,10 +23,10 @@ TOOL_CATEGORIES = {
     "plan_status": "Status & Review — Track & Verify",
     "plan_management": "Plan Management — List, Select, Archive",
     "plan_validation": "Validation & Deadlines",
-    "plan_roadmap": "Roadmap & Decomposition",
+    "plan_roadmap": "Roadmap — Strategic Phases",
     "plan_git": "Git Integration — Branch, Commit, PR",
     "plan_cross_session": "Cross-Session — Locks, Notifications",
-    "plan_time": "Time Tracking & Simulation",
+    "plan_sim": "Simulation — Critical Path & Parallel Groups",
     # stage wird nicht in PLAN_TOOLS registriert (plan_stage/tool.py, eigener
     # Handler), fehlte deshalb in der generierten Tabelle -> 42 statt 43.
     "plan_stage": "Plan Stage — Stage-Gate",
@@ -66,8 +66,6 @@ TOOL_CATEGORY_MAP = {
     "plan_duedate": "plan_validation",
     # Roadmap
     "plan_roadmap": "plan_roadmap",
-    "plan_decompose": "plan_roadmap",
-    "plan_sync": "plan_roadmap",
     # Git
     "plan_git": "plan_git",
     # Cross-Session
@@ -76,8 +74,7 @@ TOOL_CATEGORY_MAP = {
     "plan_notify": "plan_cross_session",
     "plan_coord_cleanup": "plan_cross_session",
     # Time & Sim
-    "plan_time": "plan_time",
-    "plan_simulate": "plan_time",
+    "plan_simulate": "plan_sim",
     # Stage
     "stage": "plan_stage",
 }

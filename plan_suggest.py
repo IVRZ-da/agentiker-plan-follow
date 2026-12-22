@@ -10,16 +10,9 @@ Typische Workflows:
 
 from __future__ import annotations
 
-import fcntl
-import json
 import logging
 import os
-import tempfile
-from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
-
-from .tools.paths import assert_writable
 
 logger = logging.getLogger("plan_follow")
 
@@ -221,132 +214,6 @@ def suggest_plan(goal: str, project_root: str = "") -> dict:
     }
 
 
-# ─── Time Tracking ────────────────────────────────────────────────────────────
-
-_TRACKING_ROOT = os.environ.get("PLAN_FOLLOW_PLANS_DIR")
-_TRACKING_FILE = (Path(_TRACKING_ROOT) if _TRACKING_ROOT else Path.home() / ".hermes" / "plans") / "time_tracking.json"
-
-
-def _ensure_tracking_file():
-    assert_writable(_TRACKING_FILE)
-    _TRACKING_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not _TRACKING_FILE.exists():
-        _TRACKING_FILE.write_text("{}\n", encoding="utf-8")
-
-
-@contextmanager
-def _tracking_lock():
-    """Exklusiver Lock um read-modify-write der Tracking-Datei (R13-18)."""
-    lock_path = _TRACKING_FILE.with_suffix(_TRACKING_FILE.suffix + ".lock")
-    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDONLY, 0o644)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
-
-
-def _write_tracking(data: dict) -> None:
-    """Atomar schreiben: tempfile + os.replace statt write_text (R13-18)."""
-    assert_writable(_TRACKING_FILE)
-    _TRACKING_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(_TRACKING_FILE.parent),
-                                    prefix=".time_tracking.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, indent=2, ensure_ascii=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_name, _TRACKING_FILE)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
-
-
-def time_track(action: str, task_id: str = "", plan_id: str = "") -> dict:
-    """Track time for tasks.
-
-    Args:
-        action: 'start', 'stop', 'status', or 'history'.
-        task_id: Task ID.
-        plan_id: Plan ID.
-
-    Returns:
-        Dict with tracking info.
-    """
-    _ensure_tracking_file()
-    from datetime import datetime, timezone
-
-    with _tracking_lock():
-        try:
-            data = json.loads(_TRACKING_FILE.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-
-        now = datetime.now(timezone.utc).isoformat()
-
-        if action == "start":
-            key = f"{plan_id}:{task_id}" if plan_id else task_id
-            data[key] = {"started": now, "status": "running", "task_id": task_id, "plan_id": plan_id}
-            _write_tracking(data)
-            return {"status": "started", "task_id": task_id, "started_at": now}
-
-        elif action == "stop":
-            key = f"{plan_id}:{task_id}" if plan_id else task_id
-            entry = data.get(key)
-            if not entry:
-                return {"status": "error", "message": f"No tracking entry for {key}"}
-            started = entry.get("started", now)
-            from datetime import datetime as dt
-
-            # Kaputte/fehlende Timestamps duerfen den Tool-Call nicht sprengen
-            # (Bughunt 2026-12-02, R13-18).
-            try:
-                start_dt = dt.fromisoformat(str(started))
-            except (TypeError, ValueError):
-                start_dt = None
-            end_dt = dt.fromisoformat(now)
-            if start_dt is None:
-                duration_min = None
-            else:
-                if start_dt.tzinfo is None:  # Legacy: naiv geschrieben = UTC
-                    start_dt = start_dt.replace(tzinfo=timezone.utc)
-                duration_min = round((end_dt - start_dt).total_seconds() / 60, 1)
-            entry["stopped"] = now
-            entry["duration_min"] = duration_min
-            entry["status"] = "completed"
-            _write_tracking(data)
-            result = {"status": "stopped", "task_id": task_id, "duration_min": duration_min}
-            if duration_min is None:
-                result["warning"] = f"Startzeit {started!r} war nicht lesbar — Dauer unbekannt."
-            return result
-
-        elif action == "status":
-            key = f"{plan_id}:{task_id}" if plan_id else task_id
-            entry = data.get(key, {})
-            if not entry:
-                return {"status": "not_found", "task_id": task_id}
-            return {"status": "found", "task_id": task_id, "entry": entry}
-
-        elif action == "history":
-            entries = []
-            for k, v in data.items():
-                if not task_id or task_id in k:
-                    entries.append({"key": k, **v})
-            entries.sort(key=lambda x: x.get("started", ""), reverse=True)
-            return {"status": "ok", "entries": entries[:50]}
-
-    return {"status": "error", "message": f"Unknown action '{action}'"}
-
-
 # ─── What-If Simulation ───────────────────────────────────────────────────────
 
 
@@ -481,21 +348,4 @@ def plan_suggest_tool(args: dict, **kwargs) -> str:
         return fmt_err("goal is required for plan suggestions")
     project_root = args.get("project_root", "")
     result = suggest_plan(goal, project_root)
-    return fmt_ok(result)
-
-
-def plan_time_tool(args: dict, **kwargs) -> str:
-    """Track time for tasks (start/stop/status/history).
-
-    Parameters:
-    - action (str, required): 'start', 'stop', 'status', or 'history'
-    - task_id (str, optional): Task ID
-    - plan_id (str, optional): Plan ID
-    """
-    action = args.get("action", "")
-    if not action:
-        return fmt_err("action is required (start, stop, status, history)")
-    task_id = args.get("task_id", "")
-    plan_id = args.get("plan_id", "")
-    result = time_track(action, task_id, plan_id)
     return fmt_ok(result)
