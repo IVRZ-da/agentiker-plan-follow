@@ -1,17 +1,17 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 32 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.9.0
+version: 1.11.0
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.10.0
+# Plan-Follow Skill v1.11.0
 
-**Plugin-provided skill (plan_follow plugin, v0.5.59).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.1).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
-Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
+Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
 ## Tools (32)
 
@@ -190,14 +190,14 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 
 ```
 plan_follow/
-├── __init__.py          — Plugin-Entry, 24 PER_TOOL_SCHEMAS, Steering Hints, todo-Deregister
+├── __init__.py          — Plugin-Entry, 31 PER_TOOL_SCHEMAS, Steering Hints, todo-Deregister
 ├── plan_core.py         — Re-Export Facade für tools/* (Rückwärtskompatibilität)
-├── plan_tools.py        — 24 Tool-Handler
+├── plan_tools.py        — Re-Export der 31 Tool-Handler (+ stage über plan_stage_bridge)
 ├── plan_hooks.py        — pre_llm_call + post_tool_call
 ├── plan_peer_review.py  — Auto Peer Review (8-Punkt-Checkliste + apply_findings)
 ├── plan_review.py       — Review-Dispatch, Prompt-Builder, Coverage-Check, auto_review()
 ├── plan_roadmap.py      — Roadmap YAML-CLI (11 Subcommands: status/show/to_plan/set/list/create/update/edit-phase/add-phase/remove-phase/delete)
-├── plan_templates.py    — Template-Engine (12 Built-in + User-Templates + YAML-Parser)
+├── plan_templates.py    — Template-Engine (13 Built-in + User-Templates + YAML-Parser)
 ├── plan_todo.py         — Todo-Liste aus Plan-Tasks (ersetzt built-in todo)
 ├── plan_coverage.py     — pytest-cov Wrapper + Mutation Testing (mutmut)
 ├── coord_state.py       — Cross-Session Koordination (Sessions, Locks, Notifications, atomic JSON)

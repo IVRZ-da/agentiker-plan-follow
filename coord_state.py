@@ -632,6 +632,17 @@ def send_notification(
     """
     with _state_lock():
         notifs = _atomic_read(NOTIFICATIONS_FILE)
+        # Dedupe: identische ungelesene Nachricht desselben Absenders nicht
+        # stapeln. Cross-Session-Warnungen ("Fuehre 'pytest' aus ...") wurden
+        # sonst bei jedem Befehl neu angehaengt: 1.532 ungelesene Eintraege /
+        # 769 KB in 6 Tagen, 851 exakte Dubletten (Befund 2026-12-22).
+        for existing in reversed(notifs.get(to_session, [])):
+            if (
+                existing.get("from") == from_session
+                and existing.get("message") == message
+                and not existing.get("read")
+            ):
+                return existing
         # Fortlaufende Nummern (len+1) kollidieren nach einem Drain, weil
         # get_notifications die Liste leert: die naechste Nachricht bekam wieder
         # dieselbe ID (Bughunt R15-A14). Kurze UUID bleibt lesbar.

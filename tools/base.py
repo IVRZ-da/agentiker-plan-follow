@@ -812,6 +812,55 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
                 pass
 
 
+_BAK_MAX_AGE_DAYS = 30
+_BAK_PRUNE_INTERVAL = 3600.0
+_bak_pruned_at = 0.0
+
+
+def prune_plan_backups(
+    max_age_days: int = _BAK_MAX_AGE_DAYS,
+    dir_path: Optional[Path] = None,
+    now: Optional[float] = None,
+) -> int:
+    """Alte ``*.json.bak``-Backups der Plan-Dateien entfernen.
+
+    ``_save_plan_locked`` kopiert vor jedem Ueberschreiben den alten Stand nach
+    ``<plan_id>.json.bak``; gelesen wird die Kopie nur bei beschaedigter JSON
+    (``_load_plan``). Aufgeraeumt wurde sie nie: 463 Dateien / 2,7 MB lagen in
+    ``~/.hermes/plans`` (Befund 2026-12-22). Sehr alte Backups sind fuer die
+    Recovery wertlos — TTL statt Anzahl, damit jeder Plan seine letzte Sicherung
+    behaelt.
+    """
+    directory = Path(dir_path) if dir_path is not None else Path(resolve_plans_dir())
+    cutoff = (time.time() if now is None else now) - max_age_days * 86400
+    removed = 0
+    try:
+        kandidaten = list(directory.glob("*.json.bak"))
+    except OSError:
+        return 0
+    for bak in kandidaten:
+        try:
+            if bak.stat().st_mtime < cutoff:
+                bak.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def _maybe_prune_plan_backups() -> None:
+    """Throttled: hoechstens einmal pro Stunde pro Prozess (Save-Hotpath)."""
+    global _bak_pruned_at
+    now = time.monotonic()
+    if _bak_pruned_at and now - _bak_pruned_at < _BAK_PRUNE_INTERVAL:
+        return
+    _bak_pruned_at = now
+    try:
+        prune_plan_backups()
+    except Exception:  # pragma: no cover - Aufraeumen darf Speichern nie stoeren
+        logger.debug("prune_plan_backups failed", exc_info=True)
+
+
 def _save_plan(plan: dict, expected_sig=None) -> None:
     """Persist a plan unter exklusivem Lock (siehe ``plan_write_lock``).
 
@@ -917,6 +966,7 @@ def _save_plan_locked(plan: dict, expected_sig=None) -> None:
     STATE.active_plan_id = plan["plan_id"]
     STATE.active_plan_sig = (path.stat().st_mtime_ns, len(payload.encode("utf-8")), hashlib.sha256(payload.encode("utf-8")).hexdigest())
     _update_plans_index(plan)
+    _maybe_prune_plan_backups()
 
     # Optional: Git-Commit wenn PLANS_DIR ein Git-Repo ist
     # Nur bei create_plan oder complete_task (nicht bei jedem update)

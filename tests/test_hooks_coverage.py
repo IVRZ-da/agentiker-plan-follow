@@ -361,6 +361,15 @@ class TestOnPostToolCallCrossSession:
 
         # Mock coord_state for other sessions and notifications
         import plan_follow.coord_state as cs
+        monkeypatch.setattr("plan_follow.plan_hooks._cross_notify_last", {})
+        monkeypatch.setattr(
+            "plan_follow.plan_hooks._hook_active_plan",
+            lambda: {"plan_id": "p1", "repo": "/repo/proj"},
+        )
+        monkeypatch.setattr(
+            "plan_follow.plan_hooks._load_plan_json",
+            lambda pid: {"plan_id": pid, "repo": "/repo/proj"} if pid else None,
+        )
         monkeypatch.setattr(cs, "get_sessions", lambda: {
             "my-session": {"plan_id": "p1"},
             "other-1": {"plan_id": "p2"},
@@ -409,6 +418,15 @@ class TestOnPostToolCallCrossSession:
         )
 
         import plan_follow.coord_state as cs
+        monkeypatch.setattr("plan_follow.plan_hooks._cross_notify_last", {})
+        monkeypatch.setattr(
+            "plan_follow.plan_hooks._hook_active_plan",
+            lambda: {"plan_id": "p1", "repo": "/repo/proj"},
+        )
+        monkeypatch.setattr(
+            "plan_follow.plan_hooks._load_plan_json",
+            lambda pid: {"plan_id": pid, "repo": "/repo/proj"} if pid else None,
+        )
         monkeypatch.setattr(cs, "get_sessions", lambda: {
             "my-session": {"plan_id": "p1"},
             "other-1": {"plan_id": "p2"},

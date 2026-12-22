@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.8.1] — 2026-12-22
+
+### Verbesserungs-Audit P1: Notify-Flut, .bak-Wildwuchs, SKILL-Drift
+
+- **Cross-Session-Notify projektbezogen + dedupliziert.** Frueher bekam jede andere
+  Session bei jedem terminal-Befehl (pytest/build/git commit) eine Warnung — ohne
+  Projektbezug ("bin in deinem Projekt aktiv"). Messung 2026-12-22: 1.532 ungelesene
+  Warnungen / 769 KB in 6 Tagen, 93 Sender, 43 Empfaenger, 851 exakte Dubletten.
+  Jetzt: `_project_roots` (deklarierte Repos + Session-cwd) und `_projects_overlap`
+  (gleich oder verschachtelt, kein Prefix-Trick `/a` vs `/ab`); ohne eigenes Projekt
+  wird niemand gewarnt, ohne gemeinsames Projekt keine Warnung. In-Process-Cooldown
+  `_cross_notify_allowed` (10 min pro Ziel+Befehl). `coord_state.send_notification`
+  dedupliziert identische ungelesene Nachrichten desselben Absenders (returned den
+  bestehenden Eintrag, kein Anhang).
+- **Plan-`.json.bak`-Cleanup.** `prune_plan_backups()` (TTL 30 Tage, nur `*.json.bak`,
+  normale Plan-/Konfliktdateien unberuehrt) laeuft throttled (1x/Stunde/Prozess) aus
+  `_save_plan_locked`. Befund: 463 Dateien / 2,7 MB in `~/.hermes/plans`.
+- **SKILL.md-Drift + Drift-Waechter.** Frontmatter/Header jetzt 1.11.0; Plugin-Version
+  v0.8.1 statt v0.5.59; Architektur 31 PER_TOOL_SCHEMAS / 31 Tool-Handler / 13 Built-in.
+  `test_doc_tool_drift` prueft neu: Frontmatter == Header, SKILL-Plugin-Version ==
+  `VERSION`, Architektur-Zahlen gegen `PER_TOOL_SCHEMAS`/`BUILTIN_TEMPLATES`.
+- **Tests:** neue `tests/test_notify_flood.py` (Dedupe, Projekt-Roots, Overlap,
+  Hook-Scoping, Cooldown, ohne Projekt keine Warnung) und `tests/test_bak_prune.py`
+  (TTL-Grenze, Save-Pfad, Throttle, Fehler schlucken); `test_hooks_coverage` fuer
+  Projekt-Scope nachgezogen (Repo-Mocks). README regeneriert.
+
+### Limitations
+
+- Keine. Release-Stand: 2600 passed, 4 skipped, Coverage 91.48 % (Pre-Commit-Gate).
+
 ## [0.8.0] — 2026-12-22
 
 ### BREAKING: plan_time, plan_decompose, plan_sync entfernt

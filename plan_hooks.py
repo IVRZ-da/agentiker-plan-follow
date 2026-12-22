@@ -7,8 +7,10 @@ Injects into EVERY user message before the LLM processes it:
 4. Health check warnings (at the END, never blocks the banner)
 """
 
+import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -16,6 +18,80 @@ from typing import Any, Optional
 from . import coord_state, plan_core
 
 logger = logging.getLogger("plan_follow")
+
+# ─── Cross-Session-Projekt-Scope ──────────────────────────────────────────────
+# Frueher bekam JEDE andere Session eine Warnung, sobald irgendwer pytest /
+# git commit ausfuehrte — ohne Projektbezug ("bin in deinem Projekt aktiv").
+# Messung 2026-12-22: 1.532 ungelesene Warnungen / 769 KB in 6 Tagen, 93 Sender,
+# 43 Empfaenger, 851 exakte Dubletten. Jetzt warnen wir nur Sessions mit
+# nachweisbar ueberlappendem Repo/cwd und hoechstens einmal pro Cooldown.
+_CROSS_NOTIFY_COOLDOWN = 600.0  # Sekunden pro (Ziel-Session, Befehl)
+_cross_notify_last: dict[tuple, float] = {}
+_SAFE_PLAN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _declared_repos(plan: Any) -> list[str]:
+    """Repo-Pfade, die ein Plan deklariert (``repos``/``repo``) — ohne cwd-Fallback."""
+    if not isinstance(plan, dict):
+        return []
+    roots: list[str] = []
+    repos = plan.get("repos")
+    if isinstance(repos, list):
+        roots.extend(r for r in repos if isinstance(r, str) and r.strip())
+    single = plan.get("repo")
+    if isinstance(single, str) and single.strip():
+        roots.append(single)
+    return roots
+
+
+def _project_roots(plan: Any, session_entry: Any = None) -> list[str]:
+    """Normalisierte Projekt-Wurzeln einer Session (Plan-Repos + cwd)."""
+    roots = _declared_repos(plan)
+    if isinstance(session_entry, dict):
+        cwd = session_entry.get("cwd")
+        if isinstance(cwd, str) and cwd.strip():
+            roots.append(cwd)
+    out: list[str] = []
+    for raw in roots:
+        norm = os.path.normpath(raw)
+        if norm and norm not in out:
+            out.append(norm)
+    return out
+
+
+def _load_plan_json(plan_id: str) -> Optional[dict]:
+    """Plan-JSON einer fremden Session lesen (None bei ungueltiger ID/Fehler)."""
+    if not plan_id or not _SAFE_PLAN_ID.match(plan_id):
+        return None
+    try:
+        data = json.loads((plan_core.PLANS_DIR / f"{plan_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _path_overlap(a: str, b: str) -> bool:
+    """Gleich oder ineinander verschachtelt (``/repo`` deckt ``/repo/sub``)."""
+    if a == b:
+        return True
+    return a.startswith(b + os.sep) or b.startswith(a + os.sep)
+
+
+def _projects_overlap(a_roots: list[str], b_roots: list[str]) -> bool:
+    return any(_path_overlap(a, b) for a in a_roots for b in b_roots)
+
+
+def _cross_notify_allowed(session_id: str, cmd_key: str) -> bool:
+    """False, wenn dasselbe Ziel fuer denselben Befehl noch im Cooldown steht."""
+    now = time.monotonic()
+    key = (session_id, cmd_key)
+    last = _cross_notify_last.get(key)
+    if last is not None and now - last < _CROSS_NOTIFY_COOLDOWN:
+        return False
+    if len(_cross_notify_last) > 256:
+        _cross_notify_last.clear()
+    _cross_notify_last[key] = now
+    return True
 
 # ─── TTL Cache ─────────────────────────────────────────────────────────────────
 # Cache health_check and drift results so they don't fire on EVERY LLM turn.
@@ -1420,10 +1496,16 @@ def _on_post_tool_call_impl(**kwargs: Any) -> None:
 
                 my_sid = plan_core.get_session_id()
                 sessions = coord_state.get_sessions()
-                other_sessions = {
-                    sid: s for sid, s in sessions.items()
-                    if sid != my_sid
-                }
+                my_roots = _project_roots(_hook_active_plan(), sessions.get(my_sid) or {})
+                other_sessions = {}
+                if my_roots:
+                    # Nur Sessions mit nachweisbar ueberlappendem Projekt warnen.
+                    for sid, s in sessions.items():
+                        if sid == my_sid:
+                            continue
+                        other_plan = _load_plan_json(str((s or {}).get("plan_id") or ""))
+                        if _projects_overlap(my_roots, _project_roots(other_plan, s)):
+                            other_sessions[sid] = s
                 if other_sessions:
                     other_names = []
                     for sid, s in list(other_sessions.items())[:3]:
@@ -1436,8 +1518,10 @@ def _on_post_tool_call_impl(**kwargs: Any) -> None:
                     )
                     record_drift_warning(msg)
 
-                    # Auto-notify the other sessions
+                    # Auto-notify the other sessions (mit Cooldown gegen Flut)
                     for sid in other_sessions:
+                        if not _cross_notify_allowed(sid, cmd[:60]):
+                            continue
                         try:
                             coord_state.send_notification(
                                 from_session=my_sid,

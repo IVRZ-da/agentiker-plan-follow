@@ -126,6 +126,38 @@ def test_skill_description_zahlen_stimmen():
     )
 
 
+def test_skill_frontmatter_version_gleich_kopf():
+    """Frontmatter `version:` und Header `# Plan-Follow Skill vX` duerfen nicht auseinanderlaufen."""
+    m = re.match(r"---\n(.*?)\n---\n", SKILL_MD, re.DOTALL)
+    assert m, "SKILL.md ohne YAML-Frontmatter"
+    fm = re.search(r"^version:\s*(\S+)\s*$", m.group(1), re.MULTILINE)
+    h = re.search(r"^# Plan-Follow Skill v(\S+)\s*$", SKILL_MD, re.MULTILINE)
+    assert fm and h, "Skill-Version (frontmatter/Header) fehlt"
+    assert fm.group(1) == h.group(1), f"Frontmatter {fm.group(1)} vs Header {h.group(1)}"
+
+
+def test_skill_nennt_die_echte_plugin_version():
+    m = re.search(r"plan_follow plugin, v([0-9][0-9.]*)", SKILL_MD)
+    assert m, "SKILL nennt keine Plugin-Version ('plan_follow plugin, vX')"
+    assert m.group(1) == VERSION, f"SKILL sagt v{m.group(1)}, VERSION ist {VERSION}"
+
+
+def test_skill_architektur_zahlen_stimmen():
+    """Architektur-Block nannte 24 PER_TOOL_SCHEMAS/24 Tool-Handler/12 Built-in (Stand 0.5.x)."""
+    from plan_follow.plan_templates import BUILTIN_TEMPLATES
+    from plan_follow.tools.schemas import PER_TOOL_SCHEMAS
+
+    erwartet = {
+        "PER_TOOL_SCHEMAS": len(PER_TOOL_SCHEMAS),
+        "Tool-Handler": len(PER_TOOL_SCHEMAS),
+        "Built-in": len(BUILTIN_TEMPLATES),
+    }
+    for label, actual in erwartet.items():
+        m = re.search(rf"(\d+) {label}", SKILL_MD)
+        assert m, f"SKILL-Architektur ohne '{label}'"
+        assert int(m.group(1)) == actual, f"SKILL sagt {m.group(1)} {label}, echt {actual}"
+
+
 def test_skill_hooks_ueberschrift_und_abschnitte():
     m = re.search(r"^## Hooks \((\d+)\)", SKILL_MD, re.MULTILINE)
     assert m, "SKILL.md ohne '## Hooks (N)'"
