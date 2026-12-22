@@ -46,6 +46,9 @@ TOOL_CATEGORY_MAP = {
     "plan_review_save_result": "plan_status",
     # Management
     "plan_list": "plan_management",
+    "plan_search": "plan_management",
+    "plan_diff": "plan_status",
+    "plan_export": "plan_management",
     "plan_select": "plan_management",
     "plan_delete": "plan_management",
     "plan_archive": "plan_management",

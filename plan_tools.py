@@ -42,6 +42,11 @@ from .tools.git import (  # noqa: F401
     plan_history_tool,
     plan_pr_create_tool,
 )
+from .tools.mini_ops import (  # noqa: F401
+    plan_diff_tool,
+    plan_export_tool,
+    plan_search_tool,
+)
 from .tools.plan_mgmt import (  # noqa: F401
     plan_abort_tool,
     plan_archive_tool,
@@ -82,7 +87,9 @@ __all__ = [
     "plan_current_tool",
     "plan_decompose_tool",
     "plan_delete_tool",
+    "plan_diff_tool",
     "plan_duedate_tool",
+    "plan_export_tool",
     "plan_git_branch_tool",
     "plan_git_init_tool",
     "plan_git_push_tool",
@@ -100,6 +107,7 @@ __all__ = [
     "plan_review_save_result_tool",
     "plan_review_tool",
     "plan_roadmap_handler",
+    "plan_search_tool",
     "plan_select_tool",
     "plan_session_tool",
     "plan_simulate_tool",

@@ -337,4 +337,24 @@ TOOL_DESCRIPTIONS = {
         "Parameters: session_max_age (min, default 60), lock_max_age (min, default 120), "
         "dry_run (bool, default false — only report, remove nothing)."
     ),
+    "plan_search": (
+        "Search plans and tasks (case-insensitive) in goal, task_id, name, verify, "
+        "files, kind and review_profile. Returns matches with snippet and total. "
+        "Parameters: query (str, required), plan_id (optional), "
+        "include_archived (bool, default false), limit (default 20, max 100). "
+        "Use it to find a plan or task by keyword before plan_list/plan_current."
+    ),
+    "plan_diff": (
+        "Compare the current plans with the snapshot written at the end of the last "
+        "session (plan_hooks.on_session_finalize): added/removed plans, added/removed "
+        "tasks, status changes and current_task changes. Read-only. "
+        "Parameters: plan_id (optional, default all plans). "
+        "Returns snapshot 'fehlt' with the snapshot path when none exists yet."
+    ),
+    "plan_export": (
+        "Export a plan (default: the active plan) as Markdown: goal, progress, "
+        "every task with status, kind, review_profile, depends_on, files and verify. "
+        "Parameters: plan_id (optional), output (optional file path). Without output "
+        "the Markdown is returned as the result; with output it is written to the file."
+    ),
         }

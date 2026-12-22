@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.6.15] — 2026-12-21
+
+### Mini-Ops: plan_search, plan_diff, plan_export
+
+- Neu: `tools/mini_ops.py` mit drei deferred Tools (PLAN_TOOLS 39 → 42, mit
+  `stage` = 43):
+  - `plan_search(query, plan_id?, include_archived?, limit?)` — case-insensitive
+    Suche in goal + Task-Feldern (task_id, name, verify, files, kind,
+    review_profile), Treffer mit Snippet, total/shown/truncated.
+  - `plan_diff(plan_id?)` — Vergleich des aktuellen Stands mit dem Snapshot vom
+    Session-Ende (`.diff_snapshot.json`, Env `PLAN_FOLLOW_DIFF_SNAPSHOT`):
+    Plaene dazu/weg, Tasks dazu/weg, Statuswechsel, current_task. Writer ist
+    `plan_hooks.on_session_finalize`; das Tool schreibt nie.
+  - `plan_export(plan_id?, output?)` — Plan als Markdown (Default: aktiver Plan);
+    ohne `output` im Ergebnis, sonst in die Datei.
+- Registrierung: `__init__.py` PLAN_TOOLS, `plan_tools`-Fassade, `tools/schemas.py`,
+  `tools/descriptions.py`, `plugin.yaml` provides_tools (+3), `scripts/generate_readme.py`
+  Kategorien, README neu generiert.
+- Doku: `skills/SKILL.md` Tools (43) + 3 Tabellenzeilen; plugin.yaml-Zaehlung
+  aktualisiert (43 Tools, 6 Hooks, ueber 2600 Tests).
+- Tests: `tests/test_mini_ops.py` (22 Tests incl. Session-Finalize-Writer);
+  `tests/test_plan_stage_registration.py` 40 → 43, `tests/test_skill_plan_stage_doc.py`
+  Tools (43).
+- Review-Fixes: archivierte Plaene werden geladen (`load_plan_by_id` ueber
+  `ARCHIVE_DIR`) — `include_archived` und `plan_id` fuer archivierte Plaene
+  wirken jetzt; `load_diff_snapshot` prueft `version`; `write_diff_snapshot`
+  raeumt die tmp-Datei bei Fehlern; leere Suche liefert 0 Treffer;
+  `plan_export_tool` faengt auch `ValueError`/`RuntimeError`; `plan_diff`
+  meldet unbekannte `plan_id` als `not found`; README-Kopfzeile aktualisiert
+  (43 tools · 6 hooks · 2674 tests · 0.6.15), `tests/test_mini_ops.py` jetzt
+  26 Tests (kind/review_profile/task_id, Archiv, Version, tmp-Cleanup).
+
 ## [0.6.14] — 2026-12-21
 
 ### Stage-Bridge-Doku auf 0.6.12-Stand

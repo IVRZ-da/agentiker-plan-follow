@@ -478,4 +478,39 @@ PER_TOOL_SCHEMAS = {
             "dry_run": {"type": "boolean", "description": "Nur Report, keine Löschung (default: false)"},
         },
     },
+    "plan_search": {
+        "type": "object",
+        "properties": {
+            "query": {
+                "type": "string",
+                "description": "Suchbegriff (case-insensitiv) in goal, task_id, name, verify, files, kind, review_profile",
+            },
+            "plan_id": {"type": "string", "description": "Nur diesen Plan durchsuchen"},
+            "include_archived": {
+                "type": "boolean",
+                "description": "Archivierte Plaene mit einbeziehen (default: false)",
+            },
+            "limit": {
+                "type": "integer",
+                "description": "Max. Treffer (default: 20, max 100)",
+            },
+        },
+        "required": ["query"],
+    },
+    "plan_diff": {
+        "type": "object",
+        "properties": {
+            "plan_id": {"type": "string", "description": "Nur diesen Plan vergleichen (default: alle)"},
+        },
+    },
+    "plan_export": {
+        "type": "object",
+        "properties": {
+            "plan_id": {"type": "string", "description": "Plan-ID (default: aktiver Plan)"},
+            "output": {
+                "type": "string",
+                "description": "Optionaler Dateipfad; ohne Pfad kommt das Markdown als Ergebnis zurueck",
+            },
+        },
+    },
 }

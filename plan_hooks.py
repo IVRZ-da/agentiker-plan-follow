@@ -1628,6 +1628,14 @@ def on_session_finalize(**kwargs: Any) -> None:
         except Exception:
             logger.debug('on_session_finalize: log finalize failed', exc_info=True)
 
+        # 5. Vergleichsstand fuer plan_diff (0.6.15, best effort — wirft nie)
+        try:
+            from .tools.mini_ops import write_diff_snapshot
+
+            write_diff_snapshot()
+        except Exception:
+            logger.debug("on_session_finalize: diff snapshot failed", exc_info=True)
+
     except Exception as e:
         logger.warning("on_session_finalize failed (non-blocking): %s", e)
 

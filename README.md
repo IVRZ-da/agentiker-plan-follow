@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 39 tools · 4 hooks · 13 templates · 2037 tests · 0.5.59
+> 43 tools · 6 hooks · 13 templates · 2674 tests · 0.6.15
 
-[![Version](https://img.shields.io/badge/version-0.5.59-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2024%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.15-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2674%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -84,13 +84,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.14-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2648%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.15-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2674%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.14
+**Version:** 0.6.15
 
-**Tests:** 2648 tests
+**Tests:** 2674 tests
 
-**Tools (39):**
+**Tools (42):**
 
 **Profiles:**
 
@@ -141,14 +141,16 @@ Supply the tasks either as template=<name>... |
 | `plan_todo` | Manage your task list for the active plan. |
 
 
-### Plan Management — List, Select, Archive (7 Tools)
+### Plan Management — List, Select, Archive (9 Tools)
 
 | Tool | Description |
 |------|-------------|
 | `plan_archive` | Move a plan to the archive directory (soft delete). |
 | `plan_delete` | Permanently delete a plan from disk. |
+| `plan_export` | Export a plan (default: the active plan) as Markdown: goal, progress, every task with status, kind, review_profile, depends_on, files and verify. |
 | `plan_list` | List all plans (including completed and aborted ones), newest first. Returns plan_id, goal, progress, and whether each plan is currently active. Us... |
 | `plan_restore` | Restore a plan from the archive back to the plans directory. |
+| `plan_search` | Search plans and tasks (case-insensitive) in goal, task_id, name, verify, files, kind and review_profile. Returns matches with snippet and total. |
 | `plan_select` | Switch to a different saved plan as the active one. |
 | `plan_suggest` | Suggest a plan decomposition for a goal by analyzing the project. |
 | `plan_template` | Manage user-defined plan templates. |
@@ -163,11 +165,12 @@ Supply the tasks either as template=<name>... |
 | `plan_sync` | Sync plans with external systems. |
 
 
-### Status & Review — Track & Verify (7 Tools)
+### Status & Review — Track & Verify (8 Tools)
 
 | Tool | Description |
 |------|-------------|
 | `plan_auto_review` | Prepare a complete review in one call — reads files, measures test coverage, and builds the delegate_task prompt. |
+| `plan_diff` | Compare the current plans with the snapshot written at the end of the last session (plan_hooks.on_session_finalize): added/removed plans, added/rem... |
 | `plan_review` | Review a task's files using an independent reviewer subagent. |
 | `plan_review_profiles` | Show all available review profiles with their names, descriptions, and checks. Use this to see what each profile validates before selecting one for... |
 | `plan_review_save_result` | Save a review result for a task. |
@@ -192,6 +195,11 @@ Supply the tasks either as template=<name>... |
 | `plan_validate` | Validate the integrity of a plan. |
 
 ### Recent Changelog
+
+## [0.6.15] — 2026-12-21
+
+### Mini-Ops: plan_search, plan_diff, plan_export
+
 
 ## [0.6.14] — 2026-12-21
 
@@ -225,11 +233,6 @@ Supply the tasks either as template=<name>... |
 - Tests: `tests/test_docs_weight.py` (9 Tests: Skill-Budget <= 20 KB,
   Verweise/Links, Archiv-Vollstaendigkeit, README-Index, keine toten
   Doku-Links, Schema-Budget).
-
-## [0.6.12] — 2026-12-21
-
-### Bridge-Slim: duenner Adapter statt 955 Zeilen
-
 
 <!-- END README_AUTO -->
 

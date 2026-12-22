@@ -72,12 +72,15 @@ PLAN_TOOLS = [
     ("plan_git_tag", plan_tools.plan_git_tag_tool),
     ("plan_pr_create", plan_tools.plan_pr_create_tool),
     ("plan_coord_cleanup", plan_tools.plan_coord_cleanup_tool),
+    ("plan_search", plan_tools.plan_search_tool),
+    ("plan_diff", plan_tools.plan_diff_tool),
+    ("plan_export", plan_tools.plan_export_tool),
 ]
 
 
 
 # Tools, die ohne Bridge direkt im Tool-Set liegen sollen. Sie sind der
-# Hot-Path jeder Plan-Abarbeitung; der Rest der 39 bleibt deferred.
+# Hot-Path jeder Plan-Abarbeitung; der Rest (42 plan_*-Eintraege) bleibt deferred.
 # 2026-11-18: 5 -> 3. plan_update/plan_status sind nicht im Loop (der ist
 # create -> current -> complete) und kommen ueber die Bridge.
 EAGER_TOOLS = ("plan_create", "plan_current", "plan_complete")

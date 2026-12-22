@@ -13,7 +13,7 @@ related_skills: [requesting-code-review, code-intel-code-review, plan-peer-revie
 
 Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage mit 10 Modulen + Re-Export Facade.
 
-## Tools (40)
+## Tools (43)
 
 | Tool | Funktion |
 |------|----------|
@@ -29,6 +29,9 @@ Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage m
 | `plan_auto_review(task_id, profile, depth)` | Automatischer Review mit Coverage + Prompt-Builder |
 | `plan_review_profiles()` | Verfügbare Review-Profile anzeigen |
 | `plan_list(include_archived)` | Alle Pläne anzeigen (auch archivierte) |
+| `plan_search(query, plan_id, include_archived, limit)` | Pläne/Tasks durchsuchen (goal, Task-ID, Name, verify, files, kind, review_profile) — Treffer mit Snippet |
+| `plan_diff(plan_id)` | Änderungen an Plänen/Tasks seit dem Session-Ende (Snapshot `.diff_snapshot.json`; Writer = `on_session_finalize`) |
+| `plan_export(plan_id, output)` | Plan als Markdown (ohne `output` im Ergebnis, sonst in die Datei geschrieben) |
 | `plan_abort(task_id?)` | Task oder ganzen Plan abbrechen |
 | `plan_delete(plan_id)` | Plan von Disk löschen |
 | `plan_select(plan_id)` | Zwischen Plänen wechseln |
