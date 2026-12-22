@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 43 tools · 6 hooks · 13 templates · 2718 tests · 0.6.18
+> 43 tools · 6 hooks · 13 templates · 2718 tests · 0.6.19
 
-[![Version](https://img.shields.io/badge/version-0.6.18-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2718%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2718%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.18-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2718%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2718%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.18
+**Version:** 0.6.19
 
 **Tests:** 2718 tests
 
@@ -229,6 +229,22 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.19] — 2026-12-22
+
+### pre-commit-hook: Coverage-Meldung unterscheidet Testfehler von Coverage-Mangel
+
+- `check_coverage()` meldete bei jedem pytest-Exit != 0 "unter der Schwelle 90%" — auch
+  bei 91.59 %, wo die Ursache Testfehler waren (so beim Release 0.6.18 geschehen).
+  pytest endet naemlich auch bei roten Tests mit != 0.
+- Neue reine Funktion `_coverage_failure_message(cov_line, threshold)`: TOTAL-Prozent >=
+  Schwelle → "pytest rot: Tests fehlgeschlagen — Coverage X% liegt über der Schwelle";
+  darunter → "unter der Schwelle"; ohne TOTAL-Zeile → alte Meldung "Coverage <90%".
+- `tests/test_precommit_hook.py` (5 Tests): laedt scripts/pre-commit-hook per
+  SourceFileLoader; die drei Meldungsfaelle plus check_coverage mit gefaktem run_cmd.
+
+### README-Kopfzeile + Badges pflegt der Generator
+
+
 ## [0.6.18] — 2026-12-22
 
 ### notifications.json: Lese-Cache, TTL fuer ungelesene, Waisen-Pruning
@@ -253,11 +269,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.17] — 2026-12-21
 
 ### Peer-Review-Profil `peer-reviewer` + Dashboard-Konfiguration
-
-
-## [0.6.16] — 2026-12-21
-
-### Latenz-Budget fuer den Turn-Banner
 
 
 <!-- END README_AUTO -->

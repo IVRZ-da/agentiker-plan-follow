@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.6.19] — 2026-12-22
+
+### pre-commit-hook: Coverage-Meldung unterscheidet Testfehler von Coverage-Mangel
+
+- `check_coverage()` meldete bei jedem pytest-Exit != 0 "unter der Schwelle 90%" — auch
+  bei 91.59 %, wo die Ursache Testfehler waren (so beim Release 0.6.18 geschehen).
+  pytest endet naemlich auch bei roten Tests mit != 0.
+- Neue reine Funktion `_coverage_failure_message(cov_line, threshold)`: TOTAL-Prozent >=
+  Schwelle → "pytest rot: Tests fehlgeschlagen — Coverage X% liegt über der Schwelle";
+  darunter → "unter der Schwelle"; ohne TOTAL-Zeile → alte Meldung "Coverage <90%".
+- `tests/test_precommit_hook.py` (5 Tests): laedt scripts/pre-commit-hook per
+  SourceFileLoader; die drei Meldungsfaelle plus check_coverage mit gefaktem run_cmd.
+
+### README-Kopfzeile + Badges pflegt der Generator
+
+- `PlanFollowReadmeGenerator.update_readme()` ruft `super()` + `_sync_header()`:
+  Zeile `> N tools · N hooks · N templates · N tests · VERSION` und die Shields-Badges
+  vor `<!-- README_AUTO -->` werden angeglichen (tools = get_tools, hooks = provides_hooks,
+  templates = BUILTIN_TEMPLATES, tests = get_test_count, version = get_version);
+  idempotent (False ohne Aenderung).
+- Befund: nach dem 0.6.18-Release standen in Zeile 5/Badge noch "2699 tests · 0.6.17".
+- Tests in `tests/test_doc_tool_drift.py`: Kopf == Manifest/Templates/VERSION;
+  `_sync_header` aktualisiert ein veraltetes tmp-README und ist beim zweiten Lauf False.
+
+### Analyse Tool-Fusion
+
+- `references/tool-fusion-analyse.md`: `plan_git_*` (9 Tools) in 48.362 geloggten
+  Tool-Calls 0x aufgerufen (Katalog 654 Zeichen ≈ 163 Tokens/Turn); `plan_time`,
+  `plan_duedate`, `plan_simulate` (1), `plan_decompose`, `plan_sync` ebenfalls ungenutzt.
+  Empfehlung: `plan_git(op=...)` in 0.7.0 (breaking, keine Aliasse); Entfernen der
+  ungenutzten Plan-Tools nur nach Rueckfrage (Produktentscheidung).
+
+### Limitations
+
+- Keine. Release-Stand: 2718 Tests (4 skipped: test_memory_integration), Coverage >= 91 %.
+
 ## [0.6.18] — 2026-12-22
 
 ### notifications.json: Lese-Cache, TTL fuer ungelesene, Waisen-Pruning
