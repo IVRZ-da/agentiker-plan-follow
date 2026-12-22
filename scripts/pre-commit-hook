@@ -780,11 +780,38 @@ def check_coverage() -> bool:
             print("  Commit abgebrochen.")
             return False
         if cov_line:
-            print(f"  ❌ {cov_line[0].strip()} — unter der Schwelle {threshold:g}%")
+            print(_coverage_failure_message(cov_line[0], threshold))
         else:
-            print("  ❌ Coverage <90% — Tests oder Coverage verbessern!")
-        print("  Commit abgebrochen — Coverage erhöhen vor erneutem Commit.")
+            print(_coverage_failure_message(None, threshold))
         return False
+
+
+def _coverage_failure_message(cov_line: str | None, threshold: float) -> str:
+    """Meldung, wenn der Coverage-Lauf mit Exit != 0 endete.
+
+    pytest endet auch bei roten TESTS mit Exit != 0 — die TOTAL-Zeile misst dann
+    nur die Coverage und sagt nichts ueber die Ursache. Bis 0.6.18 hiess es immer
+    "unter der Schwelle 90%", auch bei 91.59 % (0.6.18-Release: irrefuehrend,
+    die Ursache waren Testfehler).
+    """
+    if not cov_line:
+        return (
+            "  ❌ Coverage <90% — Tests oder Coverage verbessern!\n"
+            "  Commit abgebrochen — Coverage erhöhen vor erneutem Commit."
+        )
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%", cov_line)
+    pct = float(m.group(1)) if m else None
+    if pct is not None and pct >= threshold:
+        return (
+            f"  ❌ pytest rot: Tests fehlgeschlagen — Coverage {pct:.2f}% liegt über der "
+            f"Schwelle {threshold:g}%. Ursache sind die Testfehler (Ausgabe oben), "
+            "nicht die Coverage.\n"
+            "  Commit abgebrochen — Testfehler beheben."
+        )
+    return (
+        f"  ❌ {cov_line.strip()} — unter der Schwelle {threshold:g}%\n"
+        "  Commit abgebrochen — Coverage erhöhen vor erneutem Commit."
+    )
 
 
 def _coverage_threshold(coverage_rc: str) -> float:
