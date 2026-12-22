@@ -47,15 +47,9 @@ TOOL_DESCRIPTIONS = {
         "- Other status changes are ignored (plan manages status internally)\n"
     ),
     "plan_update": (
-        "Update a task's properties without aborting the plan. "
-        "Parameters:\n"
-        "- task_id (str, optional): The task ID to update. May be omitted when changes "
-        "contains only plan-level keys (parallel_groups).\n"
-        "- changes (dict, required): Fields to update (files, globs, verify, depends_on, "
-        "name, kind, stage, status, review_profile, parallel_groups). "
-        "status: pending|in_progress|aborted|blocked — 'completed' only via plan_complete. "
-        "parallel_groups is a plan-level change — updates the parallel group structure. "
-        "Use this for 'living document' scenario when new information surfaces."
+        "Update a task's properties without aborting the plan. task_id (str, optional); "
+        "changes: files, globs, verify, depends_on, name, kind, stage, status, review_profile, "
+        "parallel_groups; completed nur via plan_complete."
     ),
     "plan_auto_review": (
         "Prepare a complete review in one call — reads files, measures test coverage, "

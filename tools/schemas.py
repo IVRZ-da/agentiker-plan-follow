@@ -97,23 +97,22 @@ PER_TOOL_SCHEMAS = {
         },
     },
     "plan_update": {
+        # Budget 1.500 Zeichen (0.6.18): der Payload zaehlt die Description
+        # doppelt (Tool-Schema + description-Feld), daher kurze Description
+        # in tools/descriptions.py und minimale Texte hier; die properties
+        # bleiben (Vertrag 0.6.7, tests/test_update_schema_contract.py).
         "type": "object",
         "properties": {
             "task_id": {
                 "type": "string",
-                "description": ("ID des zu aktualisierenden Tasks; darf fehlen, wenn changes "
-                                "ausschliesslich planweit ist (parallel_groups)"),
+                "description": "Task-ID; fehlt bei planweiten changes",
             },
-            "plan_id": {"type": "string", "description": "Optionale Plan-ID (default: aktiver Plan)"},
+            "plan_id": {"type": "string", "description": "default: aktiver Plan"},
             "changes": {
                 "type": "object",
                 "description": (
-                    "Zu ändernde Felder (files, globs, verify, depends_on, name, review_profile, "
-                    "kind, stage, status). Stage-State wird monoton nachgezogen (0.6.3); stage=false "
-                    "beendet ein Stage-Gate. status ist einer von pending, in_progress, aborted, "
-                    "blocked — completed laeuft ueber plan_complete (Review-Gate, Verify). "
-                    "parallel_groups ist eine PLANWEITE Änderung und arbeitet daher "
-                    "unabhängig von task_id."
+                    "stage=false beendet das Stage-Gate; "
+                    "parallel_groups gilt fuer den ganzen Plan."
                 ),
                 "properties": {
                     "files": {"type": "array", "items": {"type": "string"}},
@@ -126,17 +125,9 @@ PER_TOOL_SCHEMAS = {
                     "status": {
                         "type": "string",
                         "enum": ["pending", "in_progress", "aborted", "blocked"],
-                        "description": "Task-Status (completed nur ueber plan_complete)",
                     },
-                    "review_profile": {
-                        "type": "string",
-                        "enum": VALID_REVIEW_PROFILES,
-                    },
-                    "parallel_groups": {
-                        "type": "object",
-                        "description": "{group_id: {tasks: [task_id, ...]}} — gilt für den ganzen Plan",
-                        "additionalProperties": True,
-                    },
+                    "review_profile": {"type": "string", "enum": VALID_REVIEW_PROFILES},
+                    "parallel_groups": {"type": "object", "additionalProperties": True},
                 },
                 "additionalProperties": False,
             },

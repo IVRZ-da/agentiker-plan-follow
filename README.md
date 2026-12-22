@@ -208,7 +208,7 @@ Supply the tasks either as template=<name>... |
 | `plan_review_profiles` | Show all available review profiles with their names, descriptions, and checks. Use this to see what each profile validates before selecting one for... |
 | `plan_review_save_result` | Save a review result for a task. |
 | `plan_status` | Show all tasks with their current status (pending/in_progress/completed/blocked). Returns a progress overview with counts and blocked-by reasons. |
-| `plan_update` | Update a task's properties without aborting the plan. |
+| `plan_update` | Update a task's properties without aborting the plan. task_id (str, optional); changes: files, globs, verify, depends_on, name, kind, stage, status... |
 | `plan_verify` | Check for drift: compare current git changes against the plan's task scope. Returns list of unplanned files if drift detected. Call this before pla... |
 
 

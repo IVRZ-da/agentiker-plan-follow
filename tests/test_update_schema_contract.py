@@ -62,6 +62,44 @@ def test_schema_properties_cover_all_update_keys():
     assert "completed" not in _changes_props()["status"]["enum"]
 
 
+BUDGET_CHARS = 1500
+
+
+def _payload_chars() -> int:
+    """Wie scripts/tool_schema_audit.py: Schema {name, description, parameters} +
+    description-Feld — die Description zaehlt doppelt (sie stand 2x im Payload,
+    zusammen 1.138 der alten 2.742 Zeichen).
+
+    Eager-Entscheidung 2026-12-22: plan_update bleibt DEFERRED. Unter dem Budget
+    sind es ~345 Tokens pro Turn waeren — zu teuer fuer ein Tool, das nur
+    sporadisch kommt; deferred kostet nur den Katalognamen.
+    """
+    from plan_follow.tools.descriptions import TOOL_DESCRIPTIONS
+
+    desc = TOOL_DESCRIPTIONS["plan_update"]
+    return len(
+        json.dumps(
+            {
+                "schema": {
+                    "name": "plan_update",
+                    "description": desc,
+                    "parameters": PER_TOOL_SCHEMAS["plan_update"],
+                },
+                "description": desc,
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def test_plan_update_payload_bleibt_unter_budget():
+    chars = _payload_chars()
+    assert chars <= BUDGET_CHARS, (
+        f"plan_update ist {chars} Zeichen (Budget {BUDGET_CHARS}) — "
+        "Description in tools/descriptions.py oder Schema-Texte kuerzen"
+    )
+
+
 def test_validate_changes_rejects_completed():
     problems = task_mod._validate_changes({"status": "completed"}, None)
     assert problems and "status" in problems[0]
