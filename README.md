@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 35 tools · 6 hooks · 13 templates · 2743 tests · 0.7.0
+> 35 tools · 6 hooks · 13 templates · 2743 tests · 0.7.1
 
-[![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.7.1-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2743%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.7.0
+**Version:** 0.7.1
 
 **Tests:** 2743 tests
 
@@ -221,6 +221,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.7.1] — 2026-12-22
+
+### Trigger fuer plan_duedate + plan_simulate (aus der Ungenutzt-Analyse)
+
+- `plan_duedate`: Banner-Pfad war fertig (DEADLINE SOON/OVERDUE), es fehlte die Regel.
+  SKILL-Zeile mit **Trigger** („Nutzer nennt eine Frist → sofort setzen"); Description
+  nennt relative Eingaben (+2d, +1w, morgen/tomorrow) und den plan_create-Weg.
+- `plan_simulate`: Description behauptete falsch „Use this BEFORE plan_create" — das Tool
+  braucht einen EXISTIERENDEN Plan. Korrigiert („EXISTING plan", nach plan_create, vor
+  depends_on-Ketten / bevor man parallel_groups von Hand bildet); neue SKILL-Zeile mit Trigger.
+- `plan_create` akzeptiert `due` pro Task (ISO-8601 oder relativ +2d/+1w/morgen/heute);
+  ungueltige Angabe -> Fehlerantwort „Ungueltiger Plan" statt stillem Verwerfen.
+  Neuer Helfer `tools.plan_mgmt.normalize_due_date()` (auch von `set_task_due` genutzt);
+  `tools/schemas.py` nennt `due` in der Task-Liste; 10 neue Tests
+  (`tests/test_due_in_plan_create.py`).
+- `references/ungenutzte-tools-analyse.md`: Entscheidung dokumentiert (0.8.0 entfernt
+  plan_time, plan_decompose, plan_sync).
+
+### Limitations
+
+
 ## [0.7.0] — 2026-12-22
 
 ### BREAKING: 9 Git-Tools sind ein Dispatcher `plan_git(op=...)`
@@ -240,27 +261,6 @@ Supply the tasks either as template=<name>... |
   SourceFileLoader; die drei Meldungsfaelle plus check_coverage mit gefaktem run_cmd.
 
 ### README-Kopfzeile + Badges pflegt der Generator
-
-
-## [0.6.18] — 2026-12-22
-
-### notifications.json: Lese-Cache, TTL fuer ungelesene, Waisen-Pruning
-
-- Befund: ~/.hermes/shared/notifications.json 14 MB / 31.363 Eintraege / ~500 Waisen,
-  alle `read=False`. `get_notifications(mark_read=False)` (jeder `pre_llm_call` ueber
-  `plan_hooks._get_coord_snapshot`) parste die Datei pro Turn neu: **122 ms/Turn**.
-- `coord_state._read_notifications_cached()`: stat-Cache (Pfad, Inode, Groesse,
-  mtime_ns); `_atomic_write` ersetzt per `os.replace` → neue Inode, Invalidierung sicher.
-  `get_notifications(mark_read=False)` liefert eine `list()`-Kopie.
-- `_prune_notifications_locked`: TTL (7 Tage) gilt fuer ALLE Eintraege, auch ungelesene
-  (der Banner setzt nie `read=True`, der read-Filter liess sie unbegrenzt wachsen).
-  `_cleanup_stale_sessions_locked` ruft den Prune immer, nicht nur wenn in diesem Lauf
-  eine Session stale wurde.
-- Tests: `TestNotificationCacheAndPrune` (5) in `tests/test_coord_state.py`;
-  `test_banner_liest_grosse_notifications_datei_nur_einmal` (2000 Sessions / 20k
-  Eintraege, warm avg <= 25 ms) in `tests/test_hook_latency.py`.
-
-### Hook-Manifest + toter Waechter-Test
 
 
 <!-- END README_AUTO -->
