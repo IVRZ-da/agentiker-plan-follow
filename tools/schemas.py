@@ -159,16 +159,26 @@ PER_TOOL_SCHEMAS = {
         },
         "required": ["task_id"],
     },
-    "plan_template": {
+    "plan_admin": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "description": "list, detail, save, or delete"},
-            "name": {"type": "string", "description": "Template name (required for detail/save/delete)"},
-            "tasks": {"type": "array", "description": "Task dicts for save action"},
-            "description": {"type": "string", "description": "Template description"},
-            "review_profile": {"type": "string", "description": "Review profile for template"},
+            "op": {
+                "type": "string",
+                "enum": ["export", "diff", "template"],
+                "description": "export=Plan als Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates",
+            },
+            "plan_id": {"type": "string", "description": "export/diff: Plan-ID (default: aktiver Plan / alle)"},
+            "output": {
+                "type": "string",
+                "description": "export: optionaler Dateipfad; ohne Pfad kommt das Markdown als Ergebnis",
+            },
+            "action": {"type": "string", "description": "template: list, detail, save oder delete"},
+            "name": {"type": "string", "description": "template: Name (detail/save/delete)"},
+            "tasks": {"type": "array", "description": "template save: Task-Dicts"},
+            "description": {"type": "string", "description": "template save: Template-Beschreibung"},
+            "review_profile": {"type": "string", "description": "template save: Review-Profil"},
         },
-        "required": ["action"],
+        "required": ["op"],
     },
     "plan_list": {
         "type": "object",
@@ -379,21 +389,5 @@ PER_TOOL_SCHEMAS = {
             },
         },
         "required": ["query"],
-    },
-    "plan_diff": {
-        "type": "object",
-        "properties": {
-            "plan_id": {"type": "string", "description": "Nur diesen Plan vergleichen (default: alle)"},
-        },
-    },
-    "plan_export": {
-        "type": "object",
-        "properties": {
-            "plan_id": {"type": "string", "description": "Plan-ID (default: aktiver Plan)"},
-            "output": {
-                "type": "string",
-                "description": "Optionaler Dateipfad; ohne Pfad kommt das Markdown als Ergebnis zurueck",
-            },
-        },
     },
 }

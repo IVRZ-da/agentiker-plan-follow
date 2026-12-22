@@ -278,10 +278,13 @@ def test_mini_ops_sind_registriert():
     from plan_follow.tools.schemas import PER_TOOL_SCHEMAS
 
     namen = {name for name, _h in PLAN_TOOLS}
-    for name in ("plan_search", "plan_diff", "plan_export"):
+    for name in ("plan_search", "plan_admin"):
         assert name in namen
         assert name in PER_TOOL_SCHEMAS and name in TOOL_DESCRIPTIONS
-    assert len(PLAN_TOOLS) == 29  # 0.8.3: -plan_suggest; 0.8.4: -plan_todo; +1 stage = 30
+    for name in ("plan_diff", "plan_export", "plan_template"):
+        assert name not in namen
+        assert name not in PER_TOOL_SCHEMAS and name not in TOOL_DESCRIPTIONS
+    assert len(PLAN_TOOLS) == 27  # 0.8.3: -plan_suggest; 0.8.4: -plan_todo; 0.8.5: 3→1 plan_admin; +1 stage = 28
 
 
 def test_session_finalize_schreibt_snapshot(monkeypatch, tmp_path):

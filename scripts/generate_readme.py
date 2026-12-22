@@ -52,13 +52,11 @@ TOOL_CATEGORY_MAP = {
     # Management
     "plan_list": "plan_management",
     "plan_search": "plan_management",
-    "plan_diff": "plan_status",
-    "plan_export": "plan_management",
+    "plan_admin": "plan_management",
     "plan_select": "plan_management",
     "plan_delete": "plan_management",
     "plan_archive": "plan_management",
     "plan_restore": "plan_management",
-    "plan_template": "plan_management",
     # Validation
     "plan_validate": "plan_validation",
     "plan_duedate": "plan_validation",

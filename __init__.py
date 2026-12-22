@@ -42,7 +42,7 @@ PLAN_TOOLS = [
     ("plan_auto_review", plan_tools.plan_auto_review_tool),
     ("plan_review_profiles", plan_tools.plan_review_profiles_tool),
     ("plan_review_save_result", plan_tools.plan_review_save_result_tool),
-    ("plan_template", plan_tools.plan_template_tool),
+    ("plan_admin", plan_tools.plan_admin_tool),
     ("plan_list", plan_tools.plan_list_tool),
     ("plan_abort", plan_tools.plan_abort_tool),
     ("plan_delete", plan_tools.plan_delete_tool),
@@ -59,8 +59,6 @@ PLAN_TOOLS = [
     ("plan_git", plan_tools.plan_git_tool),
     ("plan_coord_cleanup", plan_tools.plan_coord_cleanup_tool),
     ("plan_search", plan_tools.plan_search_tool),
-    ("plan_diff", plan_tools.plan_diff_tool),
-    ("plan_export", plan_tools.plan_export_tool),
 ]
 
 

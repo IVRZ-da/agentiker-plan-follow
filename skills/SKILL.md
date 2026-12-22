@@ -1,19 +1,19 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 30 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.3
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+version: 1.11.4
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.3
+# Plan-Follow Skill v1.11.4
 
-**Plugin-provided skill (plan_follow plugin, v0.8.4).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.5).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
-## Tools (30)
+## Tools (28)
 
 | Tool | Funktion |
 |------|----------|
@@ -29,8 +29,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 | `plan_review_profiles()` | Verfügbare Review-Profile anzeigen |
 | `plan_list(include_archived)` | Alle Pläne anzeigen (auch archivierte) |
 | `plan_search(query, plan_id, include_archived, limit)` | Pläne/Tasks durchsuchen (goal, Task-ID, Name, verify, files, kind, review_profile) — Treffer mit Snippet |
-| `plan_diff(plan_id)` | Änderungen an Plänen/Tasks seit dem Session-Ende (Snapshot `.diff_snapshot.json`; Writer = `on_session_finalize`) |
-| `plan_export(plan_id, output)` | Plan als Markdown (ohne `output` im Ergebnis, sonst in die Datei geschrieben) |
+| `plan_admin(op, plan_id, output, action, name, tasks, description, review_profile)` | **Ein Dispatcher für Verwaltung (seit 0.8.5):** `op=export` (Plan als Markdown, optional `output`), `op=diff` (Änderungen seit Session-Ende), `op=template` (User-Templates: `action=list|detail|save|delete`) |
 | `plan_abort(task_id?)` | Task oder ganzen Plan abbrechen |
 | `plan_delete(plan_id)` | Plan von Disk löschen |
 | `plan_select(plan_id)` | Zwischen Plänen wechseln |
@@ -43,6 +42,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 | `plan_session()` | Cross-Session Status + History anzeigen |
 | `plan_lock(action, path, session_id)` | File-Lock-Management (acquire/release/list/check) |
 | `plan_notify(action, to, message)` | Notifications senden/empfangen/listen |
+| `plan_coord_cleanup(session_max_age, lock_max_age, dry_run)` | Stale Sessions + File-Locks der Cross-Session-Koordination aufräumen (dry_run = nur Bericht) |
 | `plan_git(op, ...)` | **Ein Dispatcher für alle Git-Ops (seit 0.7.0):** `init` (commit_message), `push` (remote, branch), `status`, `sync` (remote, branch, push), `stash` (action push/pop/list, message), `branch` (action current/list/create/switch/delete, name, start_point), `tag` (action create/list/delete, tag_name, message), `pr` (title, body, head, base, owner, repo_name — Forgejo-API), `history` (plan_id, lines) |
 | `stage(op, task_id, plan_id, grade, goal, files, globs, verify, repo, reason, target, worktree, force_reason, status)` | Stage-Gate (deferred, 14 Ops; seit 0.6.0 eingebaut) — Stufen-State, Gates, Briefing; `start`, `current`, `next`, `brief`, `gate`, `advance`, `back`, `review`, `lesson`, `status`, `abort`, `handoff`, `cleanup`, `restart` |
 
@@ -189,9 +189,10 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 
 ```
 plan_follow/
-├── __init__.py          — Plugin-Entry, 29 PER_TOOL_SCHEMAS, Steering Hints
+├── __init__.py          — Plugin-Entry, 27 PER_TOOL_SCHEMAS, Steering Hints
 ├── plan_core.py         — Re-Export Facade für tools/* (Rückwärtskompatibilität)
-├── plan_tools.py        — Re-Export der 29 Tool-Handler (+ stage über plan_stage_bridge)
+├── plan_admin.py        — Dispatcher export/diff/template (seit 0.8.5)
+├── plan_tools.py        — Re-Export der 27 Tool-Handler (+ stage über plan_stage_bridge)
 ├── plan_hooks.py        — pre_llm_call + post_tool_call
 ├── plan_peer_review.py  — Auto Peer Review (8-Punkt-Checkliste + apply_findings)
 ├── plan_review.py       — Review-Dispatch, Prompt-Builder, Coverage-Check, auto_review()

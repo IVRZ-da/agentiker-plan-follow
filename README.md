@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 30 tools · 6 hooks · 13 templates · 2528 tests · 0.8.4
+> 28 tools · 6 hooks · 13 templates · 2542 tests · 0.8.5
 
-[![Version](https://img.shields.io/badge/version-0.8.4-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2528%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.5-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,13 +110,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.4-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2528%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.5-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.4
+**Version:** 0.8.5
 
-**Tests:** 2528 tests
+**Tests:** 2542 tests
 
-**Tools (30):**
+**Tools (28):**
 
 **Profiles:**
 
@@ -158,18 +158,19 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_current` | Show the current task. ONLY ONE task is returned at a time — you see only what needs to be done now. Returns task details including allowed files, ... |
 
 
-### Plan Management — List, Select, Archive (8 Tools)
+### Plan Management — List, Select, Archive (7 Tools)
 
 | Tool | Description |
 |------|-------------|
+| `plan_admin` | Plan-Verwaltung in einem Dispatcher:
+- op=export: Plan (default: aktiver) als Markdown; optional output=Dateipfad
+- op=diff: Aenderungen seit Sessi... |
 | `plan_archive` | Move a plan to the archive directory (soft delete). |
 | `plan_delete` | Permanently delete a plan from disk. |
-| `plan_export` | Export a plan (default: the active plan) as Markdown: goal, progress, every task with status, kind, review_profile, depends_on, files and verify. |
 | `plan_list` | List all plans (including completed and aborted ones), newest first. Returns plan_id, goal, progress, and whether each plan is currently active. Us... |
 | `plan_restore` | Restore a plan from the archive back to the plans directory. |
 | `plan_search` | Search plans and tasks (case-insensitive) in goal, task_id, name, verify, files, kind and review_profile. Returns matches with snippet and total. |
 | `plan_select` | Switch to a different saved plan as the active one. |
-| `plan_template` | Manage user-defined plan templates. |
 
 
 ### Plan Stage — Stage-Gate (1 Tools)
@@ -193,12 +194,11 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_simulate` | Simulate an EXISTING plan to find the critical path and parallelization opportunities. |
 
 
-### Status & Review — Track & Verify (8 Tools)
+### Status & Review — Track & Verify (7 Tools)
 
 | Tool | Description |
 |------|-------------|
 | `plan_auto_review` | Prepare a complete review in one call — reads files, measures test coverage, and builds the delegate_task prompt. |
-| `plan_diff` | Compare the current plans with the snapshot written at the end of the last session (plan_hooks.on_session_finalize): added/removed plans, added/rem... |
 | `plan_review` | Review a task's files using an independent reviewer subagent. |
 | `plan_review_profiles` | Show all available review profiles with their names, descriptions, and checks. Use this to see what each profile validates before selecting one for... |
 | `plan_review_save_result` | Save a review result for a task. |
@@ -215,6 +215,24 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_validate` | Validate the integrity of a plan. |
 
 ### Recent Changelog
+
+## [0.8.5] — 2026-12-22
+
+### Tool-Fläche: plan_admin-Dispatcher (export/diff/template)
+
+- **`plan_export` + `plan_diff` + `plan_template` → `plan_admin(op=...)` (breaking):**
+  alle drei 0 Aufrufe in 6 Wochen. Neuer Dispatcher `plan_admin.py`:
+  `op=export` (`plan_id`, `output`), `op=diff` (`plan_id`), `op=template`
+  (`action=list|detail|save|delete`, `name`, `tasks`, `description`, `review_profile`).
+  Fehlende/unbekannte op → klare Fehlermeldung; Implementierungen bleiben in
+  `tools/mini_ops.py` / `plan_templates.py`.
+- Schemas/Descriptions/Manifest/README-Mapping auf `plan_admin` umgestellt;
+  `plan_tools` re-exportiert nur noch `plan_admin_tool`.
+- SKILL-Tabelle: plan_diff/plan_export-Zeilen → plan_admin; fehlende
+  `plan_coord_cleanup`-Zeile ergänzt.
+- Tool-Fläche 30 → 28 Tools (27 PER_TOOL_SCHEMAS + stage); SKILL v1.11.4.
+- Tests: neu `tests/test_plan_admin.py` (Dispatch, Fehlerfall, Schema, Registrierung);
+  `test_mini_ops` prüft plan_admin statt der drei Einzelnamen.
 
 ## [0.8.4] — 2026-12-22
 
@@ -243,11 +261,6 @@ Supply tasks via template=<name> (incl. fr... |
 - Tool-Fläche 32 → 31 Tools (30 PER_TOOL_SCHEMAS + stage); SKILL v1.11.2.
 - Tests: `test_plan_suggest.py` → `test_plan_simulate.py` (nur Simulate-Klasse),
   R13-12-Regressionstest entfernt, R13-13 nutzt `plan_simulate`.
-
-## [0.8.2] — 2026-12-22
-
-### P2-Paket: Schema-Budget, Plan-Abschluss, Integrationstests
-
 
 <!-- END README_AUTO -->
 

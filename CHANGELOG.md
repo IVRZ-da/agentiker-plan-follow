@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.5] — 2026-12-22
+
+### Tool-Fläche: plan_admin-Dispatcher (export/diff/template)
+
+- **`plan_export` + `plan_diff` + `plan_template` → `plan_admin(op=...)` (breaking):**
+  alle drei 0 Aufrufe in 6 Wochen. Neuer Dispatcher `plan_admin.py`:
+  `op=export` (`plan_id`, `output`), `op=diff` (`plan_id`), `op=template`
+  (`action=list|detail|save|delete`, `name`, `tasks`, `description`, `review_profile`).
+  Fehlende/unbekannte op → klare Fehlermeldung; Implementierungen bleiben in
+  `tools/mini_ops.py` / `plan_templates.py`.
+- Schemas/Descriptions/Manifest/README-Mapping auf `plan_admin` umgestellt;
+  `plan_tools` re-exportiert nur noch `plan_admin_tool`.
+- SKILL-Tabelle: plan_diff/plan_export-Zeilen → plan_admin; fehlende
+  `plan_coord_cleanup`-Zeile ergänzt.
+- Tool-Fläche 30 → 28 Tools (27 PER_TOOL_SCHEMAS + stage); SKILL v1.11.4.
+- Tests: neu `tests/test_plan_admin.py` (Dispatch, Fehlerfall, Schema, Registrierung);
+  `test_mini_ops` prüft plan_admin statt der drei Einzelnamen.
+
 ## [0.8.4] — 2026-12-22
 
 ### Tool-Fläche: plan_todo entfernt

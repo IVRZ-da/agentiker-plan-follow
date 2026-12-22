@@ -17,11 +17,11 @@ from .coord_state import (  # noqa: F401
     plan_notify_tool,
     plan_session_tool,
 )
+from .plan_admin import plan_admin_tool  # noqa: F401
 
 # Plan utilities
 from .plan_roadmap import plan_roadmap_handler  # noqa: F401
 from .plan_simulate import plan_simulate_tool  # noqa: F401
-from .plan_templates import plan_template_tool  # noqa: F401
 from .tools.auto import plan_verify_tool  # noqa: F401
 
 # Git handlers
@@ -38,8 +38,6 @@ from .tools.git import (  # noqa: F401
     plan_pr_create_tool,
 )
 from .tools.mini_ops import (  # noqa: F401
-    plan_diff_tool,
-    plan_export_tool,
     plan_search_tool,
 )
 from .tools.plan_mgmt import (  # noqa: F401
@@ -74,6 +72,7 @@ from .tools.validation import plan_validate_tool  # noqa: F401
 
 __all__ = [
     "plan_abort_tool",
+    "plan_admin_tool",
     "plan_archive_tool",
     "plan_auto_review_tool",
     "plan_complete_tool",
@@ -81,9 +80,7 @@ __all__ = [
     "plan_create_tool",
     "plan_current_tool",
     "plan_delete_tool",
-    "plan_diff_tool",
     "plan_duedate_tool",
-    "plan_export_tool",
     "plan_git_branch_tool",
     "plan_git_init_tool",
     "plan_git_push_tool",
@@ -107,7 +104,6 @@ __all__ = [
     "plan_simulate_tool",
     "plan_session_tool",
     "plan_status_tool",
-    "plan_template_tool",
     "plan_update_tool",
     "plan_validate_tool",
     "plan_verify_tool",
