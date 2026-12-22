@@ -46,7 +46,7 @@ class TestRegisterTools:
         assert "plan_create" in ctx.tools
         assert "plan_current" in ctx.tools
         assert "plan_complete" in ctx.tools
-        assert "plan_todo" in ctx.tools
+        assert "plan_update" in ctx.tools
         assert "plan_roadmap" in ctx.tools
         assert "plan_git" in ctx.tools
         assert "plan_git_init" not in ctx.tools
@@ -85,14 +85,6 @@ class TestRegisterTools:
         assert "goal" in props
         assert "tasks" in props
 
-    def test_plan_todo_has_merge_param(self):
-        """plan_todo should have a 'merge' parameter."""
-        ctx = self._call(MockPluginContext())
-        todo_schema = ctx.tools["plan_todo"]["schema"]
-        props = todo_schema.get("properties", {})
-        if not props and "parameters" in todo_schema:
-            props = todo_schema["parameters"].get("properties", {})
-        assert "todos" in props or "merge" in props
 
 
 # ─── _register_hooks ──────────────────────────────────────────────────────────

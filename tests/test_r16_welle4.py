@@ -2,7 +2,7 @@
 import json
 import threading
 
-from plan_follow import coord_state, plan_todo
+from plan_follow import coord_state
 from plan_follow.tools import base as base_mod
 from plan_follow.tools import plan_mgmt, session_register
 from plan_follow.tools import task as task_mod
@@ -115,18 +115,6 @@ def test_auto_retry_ungueltig_meldet_fehler():
     ))
     assert "error" in out, out
     assert "auto_retry" in out["error"]
-
-
-# ── B11: plan_todo meldet übersprungene Items ──────────────────────────────
-
-def test_plan_todo_meldet_uebersprungenes_completed():
-    _create("todo skip", [_task("a"), _task("b")],
-            parallel_groups={"g1": {"tasks": ["a", "b"]}})
-    data = json.loads(plan_todo.plan_todo_tool(
-        {"todos": [{"id": "b", "status": "completed"}], "merge": True}
-    ))
-    assert data["summary"]["completed"] == 0, data["summary"]
-    assert data["skipped"] and data["skipped"][0]["id"] == "b", data
 
 
 # ── B12: Gruppen natürlich sortiert ────────────────────────────────────────

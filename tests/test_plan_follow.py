@@ -3037,50 +3037,6 @@ class TestToolsCoverage:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Plan Todo Tests (plan_todo.py 19% → 90%)
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-class TestPlanTodo:
-    """Tests for plan_todo.py — the todo replacement tool."""
-
-    def test_plan_todo_no_active_plan(self):
-        from plan_follow.plan_todo import plan_todo_tool
-        result = _parse_result(plan_todo_tool({}))
-        # Without active plan, returns todos list (possibly empty) or has status/error
-        assert isinstance(result, dict)
-
-    def test_plan_todo_read_with_active_plan(self, sample_tasks):
-        from plan_follow.plan_todo import plan_todo_tool
-        from plan_follow.plan_tools import plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks})
-        result = _parse_result(plan_todo_tool({}))
-        assert "todos" in result or "status" in result
-        if "todos" in result:
-            assert len(result["todos"]) == 3
-
-    def test_plan_todo_read_with_wrong_task_id(self, sample_tasks):
-        """plan_todo_tool correctly handles the case where task_id is in args."""
-        from plan_follow.plan_todo import plan_todo_tool
-        from plan_follow.plan_tools import plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks})
-        # Pass task_id=current to check behavior
-        result = _parse_result(plan_todo_tool({}))
-        assert result is not None
-
-    def test_plan_todo_mark_completed(self, sample_tasks):
-        """Marking a todo as completed should complete the task."""
-        from plan_follow.plan_todo import plan_todo_tool
-        from plan_follow.plan_tools import plan_create_tool
-        plan_create_tool({"goal": "Test", "tasks": sample_tasks})
-        result = _parse_result(plan_todo_tool({
-            "todos": [{"id": "p1", "status": "completed", "content": "Done"}],
-            "merge": True,
-        }))
-        assert result is not None
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
 # Additional Coverage: Tools edge cases (plan_create error branches)
 # ═══════════════════════════════════════════════════════════════════════════════
 

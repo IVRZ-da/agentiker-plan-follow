@@ -1,19 +1,19 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 31 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.2
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 30 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+version: 1.11.3
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.2
+# Plan-Follow Skill v1.11.3
 
-**Plugin-provided skill (plan_follow plugin, v0.8.3).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.4).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
-## Tools (31)
+## Tools (30)
 
 | Tool | Funktion |
 |------|----------|
@@ -22,7 +22,6 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 | `plan_complete(task_id, skip_review, auto_verify, auto_commit)` | Task abschliessen + Review-Gate + auto-verify + auto-commit + **TTS-Marker** |
 | `plan_verify()` | Drift-Check: ungeplante Änderungen? |
 | `plan_status()` | Alle Tasks als Übersicht |
-| `plan_todo(todos, merge)` | Todo-Liste aus Plan-Tasks (ersetzt built-in `todo`) |
 | `plan_update(task_id?, changes)` | Task-Eigenschaften ändern; `task_id` darf fehlen, wenn `changes` nur `parallel_groups` enthält |
 | `plan_review(task_id, profile, depth)` | Review für aktuellen Task starten |
 | `plan_review_save_result(task_id, status, summary, issues)` | Review-Ergebnis setzen — **deferred**, Aufruf über `tool_call` |
@@ -172,7 +171,7 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 - **Cross-Session Koordination:** Sessions, Locks, Notifications via `coord_state.py` (atomic JSON)
 - **Roadmap-Management:** YAML-basierte Phasen mit Abhängigkeiten und Prioritäten
 - **Kein Eingriff in Builtin-Tools:** das Builtin heisst `todo_list` (Toolset `todo`); ein Tool
-  `todo` gibt es nicht, ein Deregister waere ein No-op. `plan_todo` ergaenzt es nur.
+  `todo` gibt es nicht, ein Deregister waere ein No-op. `plan_todo` wurde in 0.8.4 entfernt.
 - **Coverage Enforcement:** `plan_coverage.py` misst pytest-cov Coverage + Mutation Testing (mutmut),
   Schwellwert 90 %. Ohne belegbaren Projektpfad (kein `repo` am Plan, kein `coverage_path` am Task,
   keine existierende Task-Datei) wird **nicht** im CWD gemessen — `plan_auto_review` antwortet
@@ -190,15 +189,14 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 
 ```
 plan_follow/
-├── __init__.py          — Plugin-Entry, 30 PER_TOOL_SCHEMAS, Steering Hints, todo-Deregister
+├── __init__.py          — Plugin-Entry, 29 PER_TOOL_SCHEMAS, Steering Hints
 ├── plan_core.py         — Re-Export Facade für tools/* (Rückwärtskompatibilität)
-├── plan_tools.py        — Re-Export der 30 Tool-Handler (+ stage über plan_stage_bridge)
+├── plan_tools.py        — Re-Export der 29 Tool-Handler (+ stage über plan_stage_bridge)
 ├── plan_hooks.py        — pre_llm_call + post_tool_call
 ├── plan_peer_review.py  — Auto Peer Review (8-Punkt-Checkliste + apply_findings)
 ├── plan_review.py       — Review-Dispatch, Prompt-Builder, Coverage-Check, auto_review()
 ├── plan_roadmap.py      — Roadmap YAML-CLI (11 Subcommands: status/show/to_plan/set/list/create/update/edit-phase/add-phase/remove-phase/delete)
 ├── plan_templates.py    — Template-Engine (13 Built-in + User-Templates + YAML-Parser)
-├── plan_todo.py         — Todo-Liste aus Plan-Tasks (ersetzt built-in todo)
 ├── plan_coverage.py     — pytest-cov Wrapper + Mutation Testing (mutmut)
 ├── coord_state.py       — Cross-Session Koordination (Sessions, Locks, Notifications, atomic JSON)
 ├── review_profiles.py   — 6 Review-Profil Definitionen

@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 31 tools · 6 hooks · 13 templates · 2572 tests · 0.8.3
+> 30 tools · 6 hooks · 13 templates · 2528 tests · 0.8.4
 
-[![Version](https://img.shields.io/badge/version-0.8.3-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2572%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.4-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2528%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,13 +110,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.3-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2572%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.4-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2528%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.3
+**Version:** 0.8.4
 
-**Tests:** 2572 tests
+**Tests:** 2528 tests
 
-**Tools (31):**
+**Tools (30):**
 
 **Profiles:**
 
@@ -147,7 +147,7 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 | `plan_git` | Git operations on the plan store (~/.hermes/plans) and the plan's repos. |
 
 
-### Plan Lifecycle — Create & Complete (5 Tools)
+### Plan Lifecycle — Create & Complete (4 Tools)
 
 | Tool | Description |
 |------|-------------|
@@ -156,7 +156,6 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 | `plan_create` | Create the tracked plan for any task >~2 minutes. Default planner — never write an ad-hoc markdown plan.
 Supply tasks via template=<name> (incl. fr... |
 | `plan_current` | Show the current task. ONLY ONE task is returned at a time — you see only what needs to be done now. Returns task details including allowed files, ... |
-| `plan_todo` | Manage your task list for the active plan. |
 
 
 ### Plan Management — List, Select, Archive (8 Tools)
@@ -217,6 +216,20 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.4] — 2026-12-22
+
+### Tool-Fläche: plan_todo entfernt
+
+- **`plan_todo` entfernt (breaking):** 0 Aufrufe in 6 Wochen, dupliziert das
+  Builtin `todo_list` (das selbst 0 Calls hatte); Fortschritt/Status zeigen
+  `plan_status`/`plan_current`. Entfernt: `plan_todo.py` (247 Z., 45-Z.-Handler),
+  Schema/Description/Manifest/README-Mapping, PLAN_TOOLS-Eintrag, todo-Reste in
+  `tools/task.py`-Kommentaren; `_register_skill`-Description ohne `/todo`.
+- Tool-Fläche 31 → 30 Tools (29 PER_TOOL_SCHEMAS + stage); SKILL v1.11.3.
+- Tests: `test_todo.py` gelöscht; `test_templates_and_todo.py` →
+  `test_templates_edge.py` (nur Templates); 14 plan_todo-Tests in 7 Dateien
+  entfernt (R13-19, R15-C4/C5, R16-B7/B11, Truthiness-Test, Init-Merge-Test).
+
 ## [0.8.3] — 2026-12-22
 
 ### Tool-Fläche: plan_suggest entfernt
@@ -234,11 +247,6 @@ Supply tasks via template=<name> (incl. fr... |
 ## [0.8.2] — 2026-12-22
 
 ### P2-Paket: Schema-Budget, Plan-Abschluss, Integrationstests
-
-
-## [0.8.1] — 2026-12-22
-
-### Verbesserungs-Audit P1: Notify-Flut, .bak-Wildwuchs, SKILL-Drift
 
 
 <!-- END README_AUTO -->

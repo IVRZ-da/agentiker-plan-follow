@@ -19,7 +19,7 @@ R13-30  tts_queue warf bei falschen Typen in tts_queue.json.
 import json
 from unittest.mock import MagicMock, patch
 
-from plan_follow import plan_core, plan_simulate, plan_templates, plan_todo
+from plan_follow import plan_core, plan_simulate, plan_templates
 from plan_follow.tools import base as base_mod
 from plan_follow.tools import status as status_mod
 from plan_follow.tools import tts_queue
@@ -135,19 +135,6 @@ def test_plan_status_reports_blocked_count():
     status = status_mod.get_plan_status()
     assert status["blocked"] == 1
     assert status["tasks"][0]["blocked_by"] == []
-
-
-def test_plan_todo_maps_aborted_to_cancelled():
-    pid = plan_core.create_plan("todo", [
-        {"id": "p1", "name": "erster", "files": [], "verify": "test -f p1"},
-        {"id": "p2", "name": "zweiter", "files": [], "verify": "test -f p2"},
-    ])
-    assert plan_core.set_active_plan(pid)
-    assert plan_core.abort_plan("p1")["status"] == "aborted"
-
-    todos = plan_todo._get_todo_list()
-    by_id = {t["id"]: t for t in todos}
-    assert by_id["p1"]["status"] == "cancelled"
 
 
 # ─── R13-30 ──────────────────────────────────────────────────────────────────

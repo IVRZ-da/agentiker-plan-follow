@@ -41,7 +41,6 @@ TOOL_CATEGORY_MAP = {
     "plan_current": "plan_lifecycle",
     "plan_complete": "plan_lifecycle",
     "plan_abort": "plan_lifecycle",
-    "plan_todo": "plan_lifecycle",
     # Status & Review
     "plan_status": "plan_status",
     "plan_verify": "plan_status",

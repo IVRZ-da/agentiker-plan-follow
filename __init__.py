@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
 from . import (
     plan_core,  # noqa: F401
-    plan_todo,
     plan_tools,
 )
 from .tools.descriptions import TOOL_DESCRIPTIONS
@@ -38,7 +37,6 @@ PLAN_TOOLS = [
     ("plan_complete", plan_tools.plan_complete_tool),
     ("plan_verify", plan_tools.plan_verify_tool),
     ("plan_status", plan_tools.plan_status_tool),
-    ("plan_todo", plan_todo.plan_todo_tool),
     ("plan_update", plan_tools.plan_update_tool),
     ("plan_review", plan_tools.plan_review_tool),
     ("plan_auto_review", plan_tools.plan_auto_review_tool),
@@ -309,16 +307,16 @@ def _register_skill(ctx: PluginContext) -> None:
     ctx.register_skill(
         name="plan-follow",
         path=skill_path,
-        description="Plan-Follow: task enforcement via plan_create/current/complete/verify/status/todo/update tools",
+        description="Plan-Follow: task enforcement via plan_create/current/complete/verify/status/update tools",
     )
     logger.info("plan_follow: Companion-Skill registriert (%s)", skill_path.name)
 
 
 def _inject_steering_hints() -> None:
-    """Add usage hints to existing tool descriptions (like code_intel does).
+    """Add usage hints to tool descriptions.
 
-    Das Builtin heisst ``todo_list`` (Toolset ``todo``); ein Tool ``todo`` gibt es
-    nicht mehr, ein Deregister waere ein No-op mit irrefuehrender Logzeile.
+    Kein Deregister des Builtin ``todo_list``: das Tool heisst nicht ``todo``,
+    ein Deregister waere ein No-op mit irrefuehrender Logzeile.
     """
     try:
         from tools.registry import registry

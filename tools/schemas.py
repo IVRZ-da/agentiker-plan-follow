@@ -69,32 +69,6 @@ PER_TOOL_SCHEMAS = {
         "type": "object",
         "properties": {},
     },
-    "plan_todo": {
-        "type": "object",
-        "properties": {
-            "todos": {
-                "type": "array",
-                "description": "Task items to write. Omit to read current list.",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": {"type": "string", "description": "Task identifier"},
-                        "content": {"type": "string", "description": "Task description"},
-                        "status": {
-                            "type": "string",
-                            "enum": ["pending", "in_progress", "completed", "cancelled"],
-                            "description": "New status (completed → plan_complete)",
-                        },
-                    },
-                },
-            },
-            "merge": {
-                "type": "boolean",
-                "description": "true: update existing items. false: read mode (default).",
-                "default": False,
-            },
-        },
-    },
     "plan_update": {
         # Budget 1.500 Zeichen (0.6.18): der Payload zaehlt die Description
         # doppelt (Tool-Schema + description-Feld), daher kurze Description

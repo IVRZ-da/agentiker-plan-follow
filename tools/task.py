@@ -715,7 +715,7 @@ def _as_str_list(value) -> list[str] | None:
 
 
 _VALID_GROUP_STATUS = ("pending", "in_progress", "completed", "aborted")
-# Status, die per plan_update/plan_todo gesetzt werden duerfen. 'completed'
+# Status, die per plan_update gesetzt werden duerfen. 'completed'
 # fehlt bewusst: das laeuft ueber plan_complete mit Review-Gate und Verify.
 _SETTABLE_STATUSES = ("pending", "in_progress", "aborted", "blocked")
 # Keys, die den Plan betreffen und ohne task_id auskommen (0.6.7): parallel_groups
@@ -900,7 +900,7 @@ def _apply_task_changes(task_id: str, task: dict, changes: dict, plan: dict) -> 
         task.pop("review_result", None)
         updated = True
 
-    # Status: bisher gar nicht unterstuetzt — plan_todo(in_progress/pending/
+    # Status: bisher gar nicht unterstuetzt — plan_update(in_progress/pending/
     # cancelled) war ein stiller No-op (Bughunt R15-C5). 'completed' bleibt dem
     # Gate-Pfad (plan_complete) vorbehalten.
     if "status" in changes:
@@ -911,7 +911,7 @@ def _apply_task_changes(task_id: str, task: dict, changes: dict, plan: dict) -> 
             # Abbrechen des current Task muss weiterziehen: sonst bleibt der
             # Plan auf einem abgebrochenen Task stehen, plan_complete meldet
             # "No active plan" und der Rest ist unerreichbar — der R13-22-
-            # Deadlock, hier ueber plan_update/plan_todo erneut erreichbar
+            # Deadlock, hier ueber plan_update erneut erreichbar
             # (Bughunt R16-B7). abort_plan machte das schon richtig.
             if val == "aborted" and plan.get("current_task") == task_id:
                 plan["current_task"] = None

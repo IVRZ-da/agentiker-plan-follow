@@ -36,16 +36,6 @@ TOOL_DESCRIPTIONS = {
         "Show all tasks with their current status (pending/in_progress/completed/blocked). "
         "Returns a progress overview with counts and blocked-by reasons."
     ),
-    "plan_todo": (
-        "Manage your task list for the active plan. "
-        "Replaces the built-in `todo` tool.\n"
-        "Read mode (no parameters):\n"
-        "- Returns ALL tasks of the active plan as a compact todo list.\n"
-        "- Output: {todos: [...], summary: {total, pending, in_progress, completed, cancelled}}\n"
-        "Write mode (todos + merge=true):\n"
-        "- Set status to 'completed' → completes the task via plan_complete\n"
-        "- Other status changes are ignored (plan manages status internally)\n"
-    ),
     "plan_update": (
         "Update a task's properties without aborting the plan. task_id (str, optional); "
         "changes: files, globs, verify, depends_on, name, kind, stage, status, review_profile, "

@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from plan_follow import plan_core, plan_todo
+from plan_follow import plan_core
 from plan_follow.tools import task as task_mod
 
 
@@ -92,16 +92,6 @@ def test_truthiness_auto_commit_true_committet(tmp_path):
     assert out.get("status") == "completed", out
     assert _head(repo) != head
     assert "probe.txt" in _git(repo, "show", "--stat", "--oneline", "HEAD")
-
-
-def test_truthiness_plan_todo_merge_string_false_liest():
-    _create("todo probe", [{"id": "a", "name": "A", "files": [], "verify": "",
-                            "review_profile": "none"}])
-    out = json.loads(plan_todo.plan_todo_tool(
-        {"todos": [{"id": "a", "status": "completed"}], "merge": "false"}
-    ))
-    # Read-Modus: nichts wird abgeschlossen.
-    assert out["summary"]["completed"] == 0, out
 
 
 # ── B2/B9: files-Normalisierung und Pathspec-Guard ───────────────────────────

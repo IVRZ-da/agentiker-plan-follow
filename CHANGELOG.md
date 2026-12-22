@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.4] — 2026-12-22
+
+### Tool-Fläche: plan_todo entfernt
+
+- **`plan_todo` entfernt (breaking):** 0 Aufrufe in 6 Wochen, dupliziert das
+  Builtin `todo_list` (das selbst 0 Calls hatte); Fortschritt/Status zeigen
+  `plan_status`/`plan_current`. Entfernt: `plan_todo.py` (247 Z., 45-Z.-Handler),
+  Schema/Description/Manifest/README-Mapping, PLAN_TOOLS-Eintrag, todo-Reste in
+  `tools/task.py`-Kommentaren; `_register_skill`-Description ohne `/todo`.
+- Tool-Fläche 31 → 30 Tools (29 PER_TOOL_SCHEMAS + stage); SKILL v1.11.3.
+- Tests: `test_todo.py` gelöscht; `test_templates_and_todo.py` →
+  `test_templates_edge.py` (nur Templates); 14 plan_todo-Tests in 7 Dateien
+  entfernt (R13-19, R15-C4/C5, R16-B7/B11, Truthiness-Test, Init-Merge-Test).
+
 ## [0.8.3] — 2026-12-22
 
 ### Tool-Fläche: plan_suggest entfernt

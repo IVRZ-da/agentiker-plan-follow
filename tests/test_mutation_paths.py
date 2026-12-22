@@ -1,6 +1,6 @@
 """Pfadmatrix fuer den einzigen Mutationspfad (0.6.9).
 
-Jeder Writer (update_task, complete_task, plan_todo, plan_decompose) muss dieselben
+Jeder Writer (update_task, complete_task, …) muss dieselben
 Nebenwirkungen haben: Review-Invalidierung, Stage-Sync, Save/Register/Index.
 """
 from __future__ import annotations
@@ -51,26 +51,6 @@ def test_complete_task_synct_einen_vorhandenen_stage_state():
     res = plan_core.complete_task("t1")
     assert res["status"] == "completed"
     assert bridge.stage_state_path(pid, "t1").exists()
-
-
-def test_plan_todo_cancelled_synct_den_stage_state():
-    pid = _create()
-    from plan_follow import plan_todo
-
-    plan_todo._apply_write([{"id": "t1", "status": "cancelled"}])
-
-    assert plan_core._load_plan(pid)["tasks"]["t1"]["status"] == "aborted"
-    assert bridge.stage_state_path(pid, "t1").exists()
-
-
-def test_plan_todo_in_progress_synct_den_stage_state():
-    pid = _create()
-    from plan_follow import plan_todo
-
-    plan_todo._apply_write([{"id": "t2", "status": "in_progress"}])
-
-    assert plan_core._load_plan(pid)["tasks"]["t2"]["status"] == "in_progress"
-    assert bridge.stage_state_path(pid, "t2").exists()
 
 
 def test_planweite_aenderung_ohne_task_id_legt_keinen_task_state_an():

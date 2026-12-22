@@ -6,12 +6,10 @@ B4  Die Gruppen-Aktivierung setzte JEDEN Task auf in_progress — abgebrochene
     wurden wiederbelebt, erledigte doppelt abgeschlossen.
 B5  Die offene Menge zaehlte expandierte Compound-Container (dauerhafter Stall
     mit Selbstbezug) und uebersah ``blocked`` (falsches "done").
-B7  plan_update(status=aborted) und plan_todo(cancelled) erzeugten den
-    R13-22-Deadlock auf dem current Task.
+B7  plan_update(status=aborted) erzeugte den R13-22-Deadlock auf dem current Task.
 """
 import json
 
-from plan_follow import plan_todo
 from plan_follow.tools import base as base_mod
 from plan_follow.tools import task as task_mod
 from plan_follow.tools.state import STATE
@@ -138,12 +136,3 @@ def test_abbrechen_des_current_task_zieht_weiter():
     plan = base_mod._load_plan(pid)
     assert plan["current_task"] == "b", plan.get("current_task")
     assert plan["tasks"]["b"]["status"] == "in_progress"
-
-
-def test_plan_todo_cancelled_zieht_weiter():
-    created = _create("todo cancel", [_task("a"), _task("b")])
-    pid = created["plan_id"]
-    plan_todo.plan_todo_tool({"todos": [{"id": "a", "status": "cancelled"}], "merge": True})
-
-    plan = base_mod._load_plan(pid)
-    assert plan["current_task"] == "b", plan.get("current_task")

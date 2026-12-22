@@ -234,59 +234,6 @@ class TestGitAggregatePanels:
         assert out["status"] == "ok"
 
 
-# ─── R15-C4: plan_todo darf das Review-Gate nicht umgehen ───────────────────
-
-
-class TestPlanTodoGate:
-    def _wire(self, monkeypatch, *, review_passed: bool, verify_status: str | None,
-              task_verify: str = "true"):
-        from plan_follow import plan_todo
-
-        calls = {"complete": [], "verify": 0}
-        monkeypatch.setattr(plan_todo.plan_core, "get_plan_status",
-                            lambda: {"tasks": [{"id": "t1", "status": "pending"}]})
-        monkeypatch.setattr(plan_todo.plan_core, "get_current_task",
-                            lambda: {"task_id": "t1", "verify": task_verify,
-                                     "review_profile": "unit-test", "review_result": None})
-        monkeypatch.setattr(plan_todo.plan_core, "is_review_passed", lambda t: review_passed)
-        monkeypatch.setattr(plan_todo.plan_core, "get_task_review_state",
-                            lambda t: {"status": "pending" if not review_passed else "passed"})
-
-        def _verify(_cmd, **kwargs):
-            calls["verify"] += 1
-            return {"status": verify_status}
-
-        monkeypatch.setattr(plan_todo.plan_core, "auto_verify_task", _verify)
-        monkeypatch.setattr(plan_todo.plan_core, "complete_task",
-                            lambda tid: calls["complete"].append(tid) or {"status": "completed"})
-        monkeypatch.setattr(plan_todo, "_get_todo_list", lambda: [])
-        return plan_todo, calls
-
-    def test_plan_todo_gate_blocks_without_review(self, monkeypatch):
-        plan_todo, calls = self._wire(monkeypatch, review_passed=False, verify_status="passed")
-        plan_todo._apply_write([{"id": "t1", "status": "completed"}])
-        assert calls["complete"] == []
-        assert calls["verify"] == 0
-
-    def test_plan_todo_gate_blocks_on_failed_verify(self, monkeypatch):
-        plan_todo, calls = self._wire(monkeypatch, review_passed=True, verify_status="failed")
-        plan_todo._apply_write([{"id": "t1", "status": "completed"}])
-        assert calls["complete"] == []
-        assert calls["verify"] == 1
-
-    def test_plan_todo_gate_completes_when_review_and_verify_pass(self, monkeypatch):
-        plan_todo, calls = self._wire(monkeypatch, review_passed=True, verify_status="passed")
-        plan_todo._apply_write([{"id": "t1", "status": "completed"}])
-        assert calls["complete"] == ["t1"]
-
-    def test_plan_todo_gate_allows_ops_task_without_verify(self, monkeypatch):
-        plan_todo, calls = self._wire(monkeypatch, review_passed=True,
-                                      verify_status="passed", task_verify="")
-        plan_todo._apply_write([{"id": "t1", "status": "completed"}])
-        assert calls["complete"] == ["t1"]
-        assert calls["verify"] == 0
-
-
 # ─── R15-B6: plan_verify darf ohne Pruefung nicht "clean" sagen ─────────────
 
 

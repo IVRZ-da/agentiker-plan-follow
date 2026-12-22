@@ -47,25 +47,6 @@ class TestAdvance:
         assert out["next_task"] == "B", out
 
 
-# ─── R15-C5: plan_todo cancelled -> aborted ────────────────────────────────
-
-
-class TestTodoCancelled:
-    def test_todo_cancelled_aborts_task(self):
-        from plan_follow import plan_core, plan_todo
-
-        pid = plan_core.create_plan("R15 cancel", [
-            {"id": "T1", "name": "eins", "files": [], "verify": ""},
-            {"id": "T2", "name": "zwei", "files": [], "verify": ""},
-        ])
-        plan_todo.plan_todo_tool({
-            "todos": [{"id": "T1", "status": "cancelled"}],
-            "merge": True,
-        })
-        plan = plan_core._load_plan(pid)
-        assert plan["tasks"]["T1"]["status"] == "aborted", plan["tasks"]["T1"]
-
-
 # ─── R15-C6/C7: Roadmap ────────────────────────────────────────────────────
 
 
