@@ -42,7 +42,7 @@ def test_register_tools_registriert_stage_als_40stes_tool():
 
     ctx = RegistryCtx()
     _register_tools(ctx)
-    assert len(ctx.tools) == 32
+    assert len(ctx.tools) == 31
     assert "stage" in ctx.tools
     entry = ctx.tools["stage"]
     assert entry["handler"] is stage_tool
@@ -107,7 +107,7 @@ def test_manifest_stimmt_mit_registrierung_ueberein():
     ctx = RegistryCtx()
     _register_tools(ctx)
     _register_hooks(ctx)
-    assert len(manifest["provides_tools"]) == 32
+    assert len(manifest["provides_tools"]) == 31
     assert set(manifest["provides_tools"]) == set(ctx.tools)
     assert set(manifest["provides_hooks"]) == set(ctx.hooks)
     assert "stage" in manifest["provides_tools"]

@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 32 tools · 6 hooks · 13 templates · 2610 tests · 0.8.2
+> 31 tools · 6 hooks · 13 templates · 2572 tests · 0.8.3
 
-[![Version](https://img.shields.io/badge/version-0.8.2-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2610%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.3-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2572%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,13 +110,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.2-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2610%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.3-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2572%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.2
+**Version:** 0.8.3
 
-**Tests:** 2610 tests
+**Tests:** 2572 tests
 
-**Tools (32):**
+**Tools (31):**
 
 **Profiles:**
 
@@ -159,7 +159,7 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_todo` | Manage your task list for the active plan. |
 
 
-### Plan Management — List, Select, Archive (9 Tools)
+### Plan Management — List, Select, Archive (8 Tools)
 
 | Tool | Description |
 |------|-------------|
@@ -170,7 +170,6 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_restore` | Restore a plan from the archive back to the plans directory. |
 | `plan_search` | Search plans and tasks (case-insensitive) in goal, task_id, name, verify, files, kind and review_profile. Returns matches with snippet and total. |
 | `plan_select` | Switch to a different saved plan as the active one. |
-| `plan_suggest` | Suggest a plan decomposition for a goal by analyzing the project. |
 | `plan_template` | Manage user-defined plan templates. |
 
 
@@ -218,6 +217,20 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.3] — 2026-12-22
+
+### Tool-Fläche: plan_suggest entfernt
+
+- **`plan_suggest` entfernt (breaking):** 0 Aufrufe in 6 Wochen, nicht in der
+  SKILL-Tool-Tabelle; die Heuristik war durch `plan_create(template=...)`
+  abgedeckt. Entfernt: `suggest_plan`, `_find_project_root`, `_detect_project_type`,
+  `_suggest_tasks_for_goal`, `plan_suggest_tool`, Schema/Description/Manifest.
+- **`plan_suggest.py` → `plan_simulate.py`:** Modul enthält nur noch
+  `simulate_plan` + `plan_simulate_tool` (Tool `plan_simulate` bleibt).
+- Tool-Fläche 32 → 31 Tools (30 PER_TOOL_SCHEMAS + stage); SKILL v1.11.2.
+- Tests: `test_plan_suggest.py` → `test_plan_simulate.py` (nur Simulate-Klasse),
+  R13-12-Regressionstest entfernt, R13-13 nutzt `plan_simulate`.
+
 ## [0.8.2] — 2026-12-22
 
 ### P2-Paket: Schema-Budget, Plan-Abschluss, Integrationstests
@@ -226,11 +239,6 @@ Supply tasks via template=<name> (incl. fr... |
 ## [0.8.1] — 2026-12-22
 
 ### Verbesserungs-Audit P1: Notify-Flut, .bak-Wildwuchs, SKILL-Drift
-
-
-## [0.8.0] — 2026-12-22
-
-### BREAKING: plan_time, plan_decompose, plan_sync entfernt
 
 
 <!-- END README_AUTO -->

@@ -196,14 +196,6 @@ PER_TOOL_SCHEMAS = {
         },
         "required": ["action"],
     },
-    "plan_suggest": {
-        "type": "object",
-        "properties": {
-            "goal": {"type": "string", "description": "The goal to generate suggestions for"},
-            "project_root": {"type": "string", "description": "Optional project root path"},
-        },
-        "required": ["goal"],
-    },
     "plan_list": {
         "type": "object",
         "properties": {},

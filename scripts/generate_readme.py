@@ -60,7 +60,6 @@ TOOL_CATEGORY_MAP = {
     "plan_archive": "plan_management",
     "plan_restore": "plan_management",
     "plan_template": "plan_management",
-    "plan_suggest": "plan_management",
     # Validation
     "plan_validate": "plan_validation",
     "plan_duedate": "plan_validation",

@@ -96,14 +96,6 @@ TOOL_DESCRIPTIONS = {
         "- review_profile (str, optional): Review profile (for save, default: none)\n"
         "User templates are stored as YAML in ~/.hermes/plans/templates/."
     ),
-    "plan_suggest": (
-        "Suggest a plan decomposition for a goal by analyzing the project. "
-        "Parameters:\n"
-        "- goal (str, required): The goal to generate suggestions for.\n"
-        "- project_root (str, optional): Project root path.\n"
-        "Scans project type, frameworks, and matching patterns to suggest "
-        "an appropriate template and task list. Use the output with plan_create()."
-    ),
     "plan_list": (
         "List all plans (including completed and aborted ones), newest first. "
         "Returns plan_id, goal, progress, and whether each plan is currently active. "

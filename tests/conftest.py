@@ -50,7 +50,7 @@ for _d in (_TEST_PLANS, _TEST_ROADMAPS, _TEST_SHARED):
 # Der Produktions-Guard (tools/paths.py) wirft bei Schreibzugriffen auf echte Roots.
 os.environ["PLAN_FOLLOW_TEST_GUARD"] = "1"
 # Env-Overrides greifen bereits beim Import von plan_follow (plan_core,
-# coord_state, plan_templates, plan_suggest) — dadurch isoliert auch der
+# coord_state, plan_templates, plan_simulate) — dadurch isoliert auch der
 # Import-Zeit-Init (coord_state._ensure_shared_dir) und jeder Subprozess.
 os.environ["PLAN_FOLLOW_PLANS_DIR"] = str(_TEST_PLANS)
 os.environ["PLAN_FOLLOW_ROADMAPS_DIR"] = str(_TEST_ROADMAPS)

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.3] — 2026-12-22
+
+### Tool-Fläche: plan_suggest entfernt
+
+- **`plan_suggest` entfernt (breaking):** 0 Aufrufe in 6 Wochen, nicht in der
+  SKILL-Tool-Tabelle; die Heuristik war durch `plan_create(template=...)`
+  abgedeckt. Entfernt: `suggest_plan`, `_find_project_root`, `_detect_project_type`,
+  `_suggest_tasks_for_goal`, `plan_suggest_tool`, Schema/Description/Manifest.
+- **`plan_suggest.py` → `plan_simulate.py`:** Modul enthält nur noch
+  `simulate_plan` + `plan_simulate_tool` (Tool `plan_simulate` bleibt).
+- Tool-Fläche 32 → 31 Tools (30 PER_TOOL_SCHEMAS + stage); SKILL v1.11.2.
+- Tests: `test_plan_suggest.py` → `test_plan_simulate.py` (nur Simulate-Klasse),
+  R13-12-Regressionstest entfernt, R13-13 nutzt `plan_simulate`.
+
 ## [0.8.2] — 2026-12-22
 
 ### P2-Paket: Schema-Budget, Plan-Abschluss, Integrationstests

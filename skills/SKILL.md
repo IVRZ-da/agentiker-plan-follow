@@ -1,19 +1,19 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 32 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.1
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 31 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+version: 1.11.2
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.1
+# Plan-Follow Skill v1.11.2
 
-**Plugin-provided skill (plan_follow plugin, v0.8.2).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.3).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
-## Tools (32)
+## Tools (31)
 
 | Tool | Funktion |
 |------|----------|
@@ -190,9 +190,9 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 
 ```
 plan_follow/
-├── __init__.py          — Plugin-Entry, 31 PER_TOOL_SCHEMAS, Steering Hints, todo-Deregister
+├── __init__.py          — Plugin-Entry, 30 PER_TOOL_SCHEMAS, Steering Hints, todo-Deregister
 ├── plan_core.py         — Re-Export Facade für tools/* (Rückwärtskompatibilität)
-├── plan_tools.py        — Re-Export der 31 Tool-Handler (+ stage über plan_stage_bridge)
+├── plan_tools.py        — Re-Export der 30 Tool-Handler (+ stage über plan_stage_bridge)
 ├── plan_hooks.py        — pre_llm_call + post_tool_call
 ├── plan_peer_review.py  — Auto Peer Review (8-Punkt-Checkliste + apply_findings)
 ├── plan_review.py       — Review-Dispatch, Prompt-Builder, Coverage-Check, auto_review()

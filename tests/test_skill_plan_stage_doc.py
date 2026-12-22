@@ -26,7 +26,7 @@ def test_referenz_datei_existiert_und_deckt_die_regeln_ab():
 def test_skill_verweist_auf_plan_stage_referenz():
     skill = (ROOT / "skills" / "SKILL.md").read_text(encoding="utf-8")
     assert "references/plan_stage.md" in skill
-    assert "Tools (32)" in skill
+    assert "Tools (31)" in skill
     assert "Stage-Gate" in skill
     assert "`stage(" in skill
 

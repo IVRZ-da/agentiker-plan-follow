@@ -19,7 +19,7 @@ R13-30  tts_queue warf bei falschen Typen in tts_queue.json.
 import json
 from unittest.mock import MagicMock, patch
 
-from plan_follow import plan_core, plan_peer_review, plan_suggest, plan_templates, plan_todo
+from plan_follow import plan_core, plan_simulate, plan_templates, plan_todo
 from plan_follow.tools import base as base_mod
 from plan_follow.tools import status as status_mod
 from plan_follow.tools import tts_queue
@@ -74,20 +74,6 @@ def test_measure_coverage_does_not_change_process_cwd(tmp_path, monkeypatch):
     assert result["pct"] == 96.0, "TOTAL-Zeile wurde nicht gelesen"
 
 
-# ─── R13-12 ──────────────────────────────────────────────────────────────────
-
-def test_suggested_tasks_pass_their_own_peer_review(tmp_path):
-    suggestion = plan_suggest.suggest_plan("add payment provider", project_root=str(tmp_path))
-    draft = {
-        "plan_id": "draft",
-        "goal": "add payment provider",
-        "tasks": {t["id"]: t for t in suggestion["suggested_tasks"]},
-    }
-    findings = plan_peer_review.run_peer_review(draft)
-    critical = [f for f in findings if f["severity"] == "critical"]
-    assert critical == [], f"plan_suggest liefert Tasks, die das Gate blockt: {critical}"
-
-
 # ─── R13-13 ──────────────────────────────────────────────────────────────────
 
 def test_simulate_plan_with_phantom_dependency_does_not_raise():
@@ -95,7 +81,7 @@ def test_simulate_plan_with_phantom_dependency_does_not_raise():
         "T1": {"id": "T1", "name": "a", "status": "pending", "depends_on": ["ghost"]},
         "T2": {"id": "T2", "name": "b", "status": "pending"},
     }}
-    result = plan_suggest.simulate_plan(plan)
+    result = plan_simulate.simulate_plan(plan)
     assert result.get("status") != "error" or "max()" not in str(result)
 
 

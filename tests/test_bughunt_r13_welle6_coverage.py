@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from plan_follow import coord_state, plan_core, plan_hooks, plan_suggest
+from plan_follow import coord_state, plan_core, plan_hooks
 from plan_follow.tools import auto, plan_mgmt
 from plan_follow.tools import base as base_mod
 from plan_follow.tools import tts_queue as tq
@@ -264,11 +264,7 @@ def test_warn_other_sessions_without_own_session_id(monkeypatch):
     assert auto._warn_other_sessions(["/srv/repo-x"]) == []
 
 
-# ─── plan_suggest / plan_mgmt: Tool-Wrapper ─────────────────────────────────
-
-def test_plan_suggest_tool_requires_goal():
-    assert "goal is required" in plan_suggest.plan_suggest_tool({})
-
+# ─── plan_mgmt: Tool-Wrapper ──────────────────────────────────────────────────
 
 def test_duedate_without_task_id_uses_current_task():
     pid = _simple_plan("due")

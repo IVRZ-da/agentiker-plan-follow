@@ -20,10 +20,7 @@ from .coord_state import (  # noqa: F401
 
 # Plan utilities
 from .plan_roadmap import plan_roadmap_handler  # noqa: F401
-from .plan_suggest import (  # noqa: F401
-    plan_simulate_tool,
-    plan_suggest_tool,
-)
+from .plan_simulate import plan_simulate_tool  # noqa: F401
 from .plan_templates import plan_template_tool  # noqa: F401
 from .tools.auto import plan_verify_tool  # noqa: F401
 
@@ -110,7 +107,6 @@ __all__ = [
     "plan_simulate_tool",
     "plan_session_tool",
     "plan_status_tool",
-    "plan_suggest_tool",
     "plan_template_tool",
     "plan_update_tool",
     "plan_validate_tool",

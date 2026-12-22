@@ -45,7 +45,6 @@ PLAN_TOOLS = [
     ("plan_review_profiles", plan_tools.plan_review_profiles_tool),
     ("plan_review_save_result", plan_tools.plan_review_save_result_tool),
     ("plan_template", plan_tools.plan_template_tool),
-    ("plan_suggest", plan_tools.plan_suggest_tool),
     ("plan_list", plan_tools.plan_list_tool),
     ("plan_abort", plan_tools.plan_abort_tool),
     ("plan_delete", plan_tools.plan_delete_tool),
