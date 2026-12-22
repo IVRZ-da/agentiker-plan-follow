@@ -119,8 +119,10 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
   `gate_duration_avg_s`, `gate_duration_max_s`, `fail_reasons`. `run_gate` traegt
   `duration_s` pro Eintrag; `op=gate`/Review-Hook speisen die Telemetrie (idempotente
   Review-Wiederholungen zaehlen nicht doppelt).
-- **Bridge**: `plan_stage_bridge` nutzt Konstanten/Pfade/Lock/`create_state` aus
-  `plan_stage.state/paths`; `build_initial_state` wirft weiter `StageBridgeError`.
+- **Bridge**: `plan_stage_bridge.py` ist seit 0.6.12 ein duenner Adapter: die Logik lebt
+  in `plan_stage.state/gates/tool`, die Bruecke uebersetzt `StageError` in `StageBridgeError`,
+  bewacht Test-Writes und reicht `_load_plan_safe`/`git_head` durch; `build_initial_state`
+  delegiert an `create_state` (`status`/`base_head`); `save_stage_state` synct `active.json`.
 
 ## Fallen
 

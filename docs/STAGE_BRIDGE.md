@@ -9,12 +9,18 @@ plan_follow gezogen (Phase 2, 0.6.0).
 
 Status: Phase 1 (Bruecke, 0.5.67) und Phase 2 (Code-Umzug nach `plan_stage/`,
 Tool `stage` + Hooks in plan_follow) sind geliefert. `plan_stage_bridge.py`
-bleibt als Kompatibilitaetsschicht fuer `plan_create`/`plan_update`/`plan_complete`
-und teilt sich seit 0.6.5 Konstanten, Pfadaufloesung, Lock und
-State-Initialisierung mit `plan_stage/` (eine Quelle: `plan_stage.state/paths`).
+ist seit 0.6.12 ein duenner Kompatibilitaets-Adapter (316 Zeilen) fuer
+`plan_create`/`plan_update`/`plan_complete`, `plan_hooks`, MCP-Server und
+Dashboard: die Logik lebt in `plan_stage/state.py` (Schema, Persistenz,
+Migration), `plan_stage/gates.py` (Repo-Aufloesung, Fingerprint, Gate-Helfer)
+und `plan_stage/tool.py` (Grade/Opt-out, ensure/sync/activate, Summary, Banner,
+Blockade). Die Bruecke importiert und re-exportiert die oeffentliche API
+(`__all__`), uebersetzt `StageError` in `StageBridgeError`, bewacht Test-Writes
+und reicht `_load_plan_safe`/`git_head` an den Lifecycle durch.
 
-Implementierung: `plan_stage_bridge.py` (Bruecke), `plan_stage/` (Stage-Runner),
-Tests: `tests/test_plan_stage_bridge.py`, `tests/plan_stage/`.
+Implementierung: `plan_stage_bridge.py` (Adapter), `plan_stage/` (Stage-Runner),
+Tests: `tests/test_plan_stage_bridge.py`, `tests/test_bridge_characterization.py`
+(37 Charakterisierungstests der Bruecke), `tests/plan_stage/`.
 
 ## Entscheidungen (gelten fuer Phase 1 und Phase 2)
 
@@ -33,11 +39,14 @@ Tests: `tests/test_plan_stage_bridge.py`, `tests/plan_stage/`.
   Default `$HERMES_HOME/plugin-data/agentiker-stage` (wie `agentiker-stage`),
   danach `~/.hermes/plugin-data/agentiker-stage`.
 - Format: `agentiker-stage` State-Version 1 (`state.version == 1`), erzeugt von
-  `plan_stage_bridge.build_initial_state()` mit denselben Pflichtfeldern wie
-  `stage.state.create_state()`:
+  `plan_stage_bridge.build_initial_state()` (delegiert an
+  `plan_stage.state.create_state(status=..., base_head=...)`) mit denselben
+  Pflichtfeldern:
   `version, task_id, plan_id, grade, stages, stage, status, goal, files, globs,
   verify, repo, base_head, gates, gate_fingerprint, stale, stale_reason, reviews,
   history, created_at, updated_at`.
+- `validate_state` verlangt exakt `STATE_VERSION`; aeltere Staende migriert
+  `plan_stage.state.migrate_state` beim Laden (Backup `state.json.bak.vN`, ab 0.6.10).
 - Schreiben: atomar (`tmp` + `replace`) unter `<task_dir>/.lock` (fcntl LOCK_EX,
   identisches Schema wie stage). Lesen: `read_stage_state()` liefert `None`, wenn
   keine Datei da ist; kaputtes JSON / kein Objekt -> `StageBridgeError` (nie still).
@@ -49,7 +58,8 @@ Der plan_follow-Task bleibt Quelle der Deklaration (name, files, globs, verify,
 kind, review_profile). Der Stage-State ist Quelle des Fortschritts (stage,
 gates, stale, status). Kein Feld wird doppelt gepflegt: `ensure_stage_state`
 ist idempotent (legt an, repariert aktive Legacy-States ohne repo-abhaengiges
-gruenes Gate, schreibt BRIEFING.md), `save_stage_state` validiert vor dem Schreiben.
+gruenes Gate, schreibt BRIEFING.md), `save_stage_state` validiert und schreibt
+ueber `plan_stage.state.save_state` (atomar unter Lock, synct `active.json`).
 
 ## Grade-Mapping (`grade_for_task`)
 
@@ -86,16 +96,19 @@ review, plan, report).
 
 | Funktion | Zweck |
 |---|---|
-| `grade_for_task(task) -> "S"|"M"|"L"` | Grade aus dem Plan-Task |
-| `is_code_task(task) -> bool` | Opt-out-Regel |
+| `grade_for_task(task) -> "S"|"M"|"L"` | Grade aus dem Plan-Task (`plan_stage.tool`) |
+| `is_code_task(task) -> bool` | Opt-out-Regel (`plan_stage.tool`) |
+| `validate_ids(plan_id, task_id)` | ID-Validierung (`plan_stage.state.validate_ids`) |
+| `validate_state(state)` | Pflichtfelder; `task_id` prueft die Bruecke vorab |
+| `guard_enabled() -> bool` | Test-Write-Guard aktiv (`PLAN_FOLLOW_TEST_GUARD`) |
 | `stage_data_dir() -> Path` | Datenwurzel (Env `STAGE_GATE_DATA_DIR`, `HERMES_HOME`) |
 | `stage_state_path(plan_id, task_id) / stage_task_dir(...)` | Pfad, validiert IDs (kein `/`, `\\`, `..`) |
 | `read_stage_state(plan_id, task_id) -> dict|None` | Lesen; wirft bei kaputter Datei |
-| `build_initial_state(...)` | State-Dict Version 1 (wie `stage create_state`), validiert |
+| `build_initial_state(...)` | State-Dict Version 1 (delegiert an `plan_stage.state.create_state` mit `status`/`base_head`), validiert |
 | `ensure_stage_state(plan_id, task, repo="")` | idempotent; `None` wenn kein Code-Task oder kein Repo aufloesbar (repo-Argument, task.repo, git-Toplevel der files, `cd` in verify); setzt `base_head` per `git rev-parse HEAD`; schreibt `BRIEFING.md`; repariert aktive Legacy-States ohne repo-abhaengiges gruenes Gate |
 | `resolve_repo(repo, task) -> str` | Repo-Aufloesung in der Reihenfolge Argument > task.repo > git-Toplevel der files > `cd` in verify; explizite Pfade expandiert/absolutiert und nur als existierendes Verzeichnis; `""` wenn nicht aufloesbar |
 | `normalize_files(repo, files) -> list[str]` | absolute Pfade innerhalb des Repos -> repo-relativ (delegiert an `plan_stage.gates.normalize_files`) |
-| `save_stage_state(state) -> Path` | atomarer Write unter Lock |
+| `save_stage_state(state) -> Path` | validiert + `plan_stage.state.save_state` (Lock-Write, `active.json`-Sync); Test-Guard prueft `_assert_writable` |
 | `stage_summary(state)` | `task_id, plan_id, grade, stage, index, total, status, stale, gate, done` |
 | `next_step(state)` | `gate` / `advance` / `done` / `aborted` |
 | `stage_banner_line(state)` | Ein-Zeilen-Banner wie `stage.brief.banner_text` |
@@ -194,10 +207,18 @@ naechster: stage op=<op> task_id=<id>`.
 - **back-Limit**: Default bleibt 2 pro Task. `stage op=back` mit nicht-leerem
   `force_reason` erlaubt dem Lead weitere Backs (History `by=force`, Antwort
   `forced: true`); ohne `force_reason` bleibt es beim Fehler „back-Limit erreicht“.
-- **Bridge**: `plan_stage_bridge` importiert `GRADE_STAGES/GRADES/STATUSES/
-  STATE_VERSION`, `paths.data_dir/state_path`, `state._locked/_tmp_suffix` und
-  `state.create_state`; `build_initial_state` setzt danach `status`/`base_head`
-  und uebersetzt `StageError` in `StageBridgeError`.
+- **Bridge (ab 0.6.12)**: `plan_stage_bridge` ist ein duenner Adapter
+  (316 Zeilen): Import/Re-Export aus `plan_stage.state` (`validate_ids`,
+  `validate_state`, `create_state`, `read_state_file`, `mutate_state_file`,
+  `save_state`, `str_list`, `migrate_state`, `now_iso`, Konstanten/Lock-Helfer),
+  `plan_stage.gates` (`git_head`, `normalize_files`, `resolve_repo`, `_expand`,
+  `_VERIFY_CD_RE`, `_git_toplevel`, `repair_existing_state`) und
+  `plan_stage.tool` (`CODE_KINDS`, `OFF_KINDS`, `grade_for_task`, `is_code_task`,
+  `ensure_stage_state`, `sync_stage_state`, `activate_plan`, `stage_summary`,
+  `next_step`, `stage_banner_line`, `stage_block_reason`, `is_stage_blocking`,
+  `write_briefing`). `build_initial_state` delegiert an `create_state` (mit
+  `status`/`base_head`); `StageError` wird in `StageBridgeError` uebersetzt;
+  `validate_state` prueft `task_id` vorab vor der Delegation.
 
 ## Phase-1-Punkte (erledigt)
 
@@ -211,5 +232,6 @@ Historische Einzelheiten: CHANGELOG 0.5.67/0.6.0.
 ```
 cd /home/jo/dev/plugins/plan_follow
 env -u PYTHONPATH /home/jo/.hermes/hermes-agent/venv/bin/python3 -m pytest \
-  tests/plan_stage tests/test_plan_stage_bridge.py -q --no-cov
+  tests/plan_stage tests/test_plan_stage_bridge.py \
+  tests/test_bridge_characterization.py -q --no-cov
 ```

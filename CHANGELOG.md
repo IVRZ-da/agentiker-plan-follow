@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.14] — 2026-12-21
+
+### Stage-Bridge-Doku auf 0.6.12-Stand
+
+- `docs/STAGE_BRIDGE.md`: Adapter-Aufbau statt Vor-0.6.12-Prosa — Bridge ist
+  duenner Kompatibilitaets-Adapter (316 Zeilen), Logik in
+  `plan_stage/{state,gates,tool}.py`; Format/Migration (ab 0.6.10),
+  `save_stage_state` (Lock-Write + active.json-Sync), API-Tabelle um
+  `validate_ids`/`validate_state`/`guard_enabled` ergaenzt, Bridge-Abschnitt
+  in Betrieb, Verifikations-Kommando inkl. `test_bridge_characterization.py`.
+- `references/plan_stage.md`: Bridge-Eintrag auf den Adapter-Stand.
+- Tests: `tests/test_stage_bridge_doc.py` (7 Tests: Adapter-Prosa,
+  Zeilenangabe gegen die Datei, Negativ-Checks alter Aussagen, API-Tabelle
+  nennt nur echte Bridge-Attribute, keine duplizierte Logik in der Bridge,
+  Referenz nicht veraltet).
+
 ## [0.6.13] — 2026-12-21
 
 ### Doku-Gewicht

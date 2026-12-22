@@ -84,11 +84,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2641%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.14-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2648%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.13
+**Version:** 0.6.14
 
-**Tests:** 2641 tests
+**Tests:** 2648 tests
 
 **Tools (39):**
 
@@ -193,6 +193,22 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.14] — 2026-12-21
+
+### Stage-Bridge-Doku auf 0.6.12-Stand
+
+- `docs/STAGE_BRIDGE.md`: Adapter-Aufbau statt Vor-0.6.12-Prosa — Bridge ist
+  duenner Kompatibilitaets-Adapter (316 Zeilen), Logik in
+  `plan_stage/{state,gates,tool}.py`; Format/Migration (ab 0.6.10),
+  `save_stage_state` (Lock-Write + active.json-Sync), API-Tabelle um
+  `validate_ids`/`validate_state`/`guard_enabled` ergaenzt, Bridge-Abschnitt
+  in Betrieb, Verifikations-Kommando inkl. `test_bridge_characterization.py`.
+- `references/plan_stage.md`: Bridge-Eintrag auf den Adapter-Stand.
+- Tests: `tests/test_stage_bridge_doc.py` (7 Tests: Adapter-Prosa,
+  Zeilenangabe gegen die Datei, Negativ-Checks alter Aussagen, API-Tabelle
+  nennt nur echte Bridge-Attribute, keine duplizierte Logik in der Bridge,
+  Referenz nicht veraltet).
+
 ## [0.6.13] — 2026-12-21
 
 ### Doku-Gewicht
@@ -213,11 +229,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.12] — 2026-12-21
 
 ### Bridge-Slim: duenner Adapter statt 955 Zeilen
-
-
-## [0.6.11] — 2026-12-21
-
-### MCP-Server + Dashboard auf 0.6.x
 
 
 <!-- END README_AUTO -->
