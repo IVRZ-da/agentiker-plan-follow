@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import plan_core
-from .._fmt import fmt_info, fmt_ok
+from .._fmt import fmt_err, fmt_info, fmt_ok
 from .base import (
     _get_active_plan,
     index_status_hint,
@@ -230,29 +230,48 @@ def plan_status_tool(args: dict, **kwargs) -> str:
 
 
 def plan_list_tool(args: dict, **kwargs) -> str:
-    """List all plans (including completed/aborted), newest first.
+    """List plans, newest first — Default nur OFFENE (seit 0.8.10).
 
-    Parameters:
-    - include_archived (bool, optional): auch archivierte Plaene zeigen
+    Parameter:
+    - filter (str, optional): open (Default) | finished | all
+    - all (bool, optional): Kurzform fuer filter=all (Historie)
+    - include_archived (bool, optional): auch archivierte Plaene einbeziehen
     - limit (int, optional): max. Eintraege (default 20, 0 = alle)
 
-    Die Ausgabe ist bewusst begrenzt: 81 Plaene erzeugten ~22k Zeichen
-    Tool-Result, davon 80 leere Dateien ohne Erkenntniswert.
+    Befund 22.12.: 444 Plaene, davon 418 fertig/abgebrochen — die letzten 20
+    waren fast immer alte abgeschlossene Plaene, offene Arbeit unsichtbar.
     """
     # include_archived="false" (String) ist truthy (Bughunt R16-B1, gleiche Klasse).
     from ..plan_templates import _as_bool as _flag
 
     include_archived = _flag(args.get("include_archived"), default=False)
+    filter_arg = str(args.get("filter") or "").strip().lower()
+    if _flag(args.get("all"), default=False) or filter_arg == "all":
+        filter_mode = "all"
+    elif filter_arg in ("", "open"):
+        filter_mode = "open"
+    elif filter_arg in ("finished", "completed"):
+        filter_mode = "finished"
+    else:
+        return fmt_err("filter muss open | finished | all sein (oder all=true)")
     try:
         limit = int(args.get("limit", 20) or 0)
     except (TypeError, ValueError):
         limit = 20
 
     all_plans = plan_core.list_plans(include_archived=include_archived)
+    if filter_mode == "open":
+        all_plans = [
+            p for p in all_plans
+            if not p.get("finished") and not p.get("is_archived")
+        ]
+    elif filter_mode == "finished":
+        all_plans = [p for p in all_plans if p.get("finished")]
     total = len(all_plans)
     shown = all_plans[:limit] if limit and limit > 0 else all_plans
     return fmt_ok({
         "status": "ok",
+        "filter": filter_mode,
         "count": len(shown),
         "total": total,
         "has_more": total > len(shown),

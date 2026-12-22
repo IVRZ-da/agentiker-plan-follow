@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import glob
+import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -25,7 +27,7 @@ from .coordination import (
     _save_plan_state_to_memory,
 )
 from .paths import assert_writable
-from .resolver import resolve_archive_dir
+from .resolver import resolve_archive_dir, resolve_plans_dir
 from .state import STATE
 from .task import _advance_linear, _advance_parallel_group, set_active_plan
 
@@ -427,6 +429,124 @@ def restore_plan(plan_id: str) -> dict:
 # ═══════════════════════════════════════════════════════════════════════════════
 # CRUD Handler Functions (moved from handlers_crud.py)
 # ═══════════════════════════════════════════════════════════════════════════════
+
+
+
+
+# ─── Alte Plaene archivieren (0.8.10) ────────────────────────────────────────
+
+_STALE_ARCHIVE_LIST_CAP = 30
+
+
+def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict:
+    """Plaene mit letzter Aktivitaet aelter als N Tage ins Archiv verschieben.
+
+    Aktivitaet = mtime der Plan-Datei. Geschont werden der aktive Plan dieser
+    Session und jeder Plan, auf den eine registrierte Session zeigt; leere oder
+    beschaedigte Dateien werden nie angefasst. ``dry_run=True`` (Default) meldet
+    nur. Rueckgabe: status preview|archived|error, count, candidates (max 30).
+    """
+    try:
+        days = int(older_than_days)
+    except (TypeError, ValueError):
+        return {"status": "error", "message": "older_than_days muss eine Ganzzahl sein"}
+    if days < 1:
+        return {"status": "error", "message": "older_than_days muss >= 1 sein"}
+
+    cutoff = time.time() - days * 86400
+    protected: set[str] = set()
+    active = STATE.active_plan_id
+    if active:
+        protected.add(str(active))
+    try:
+        from .. import coord_state
+
+        for sess in (coord_state.get_sessions() or {}).values():
+            pid = str((sess or {}).get("plan_id") or "") if isinstance(sess, dict) else ""
+            if pid:
+                protected.add(pid)
+    except Exception:
+        logger.debug("archive_stale: Sessions nicht lesbar", exc_info=True)
+    # Session-Register lesen: ueberlebt coord_state-Cleanup/Reload. Ein per
+    # remember_plan gebundener Plan darf nie archiviert werden (Review 0.8.10).
+    try:
+        from . import session_register
+
+        for reg in session_register.register_dir().glob("*.json"):
+            try:
+                daten = json.loads(reg.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            pid = str((daten or {}).get("plan_id") or "") if isinstance(daten, dict) else ""
+            if pid:
+                protected.add(pid)
+    except Exception:
+        logger.debug("archive_stale: Session-Register nicht lesbar", exc_info=True)
+
+    candidates: list[tuple[float, str]] = []
+    for path in resolve_plans_dir().glob("*.json"):
+        name = path.name
+        if name == "plans_index.json" or ".conflict-" in name or name.endswith(".bak"):
+            continue
+        try:
+            mtime = path.stat().st_mtime
+            if mtime >= cutoff:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        pid = str(data.get("plan_id") or "")
+        if not pid or pid != path.stem or not _safe_plan_id(pid):
+            continue
+        if not isinstance(data.get("tasks"), dict) or not data["tasks"]:
+            continue  # leere/beschaedigte Datei liegen lassen
+        if pid in protected:
+            continue
+        candidates.append((mtime, pid))
+
+    candidates.sort()
+    ids = [pid for _, pid in candidates]
+    result: dict = {
+        "status": "preview" if dry_run else "archived",
+        "older_than_days": days,
+        "dry_run": bool(dry_run),
+        "count": len(ids),
+        "candidates": ids[:_STALE_ARCHIVE_LIST_CAP],
+        "truncated": len(ids) > _STALE_ARCHIVE_LIST_CAP,
+        "protected": len(protected),
+    }
+    if dry_run or not ids:
+        return result
+
+    archived: list[str] = []
+    errors: list[str] = []
+    for pid in ids:
+        res = archive_plan(pid)
+        if res.get("status") == "archived":
+            archived.append(pid)
+        else:
+            errors.append(f"{pid}: {res.get('message', '?')}")
+    result["archived"] = len(archived)
+    result["archived_ids"] = archived[:_STALE_ARCHIVE_LIST_CAP]
+    if errors:
+        result["errors"] = errors[:10]
+    return result
+
+
+def plan_archive_stale_tool(args: dict, **kwargs) -> str:
+    """Tool-Wrapper: plan_admin(op=archive_stale, older_than_days=14, dry_run=true)."""
+    from ..plan_templates import _as_bool
+
+    dry_run = _as_bool(args.get("dry_run"), default=True)
+    raw_days = args.get("older_than_days")
+    days = 14 if raw_days in (None, "") else raw_days
+    result = archive_stale_plans(older_than_days=days, dry_run=dry_run)
+    if result.get("status") == "error":
+        return fmt_err(str(result.get("message") or "archive_stale fehlgeschlagen"),
+                       title="⛔ archive_stale")
+    return fmt_ok(result)
 
 
 def plan_abort_tool(args: dict, **kwargs) -> str:

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.8.10] — 2026-12-22
+
+### plan_list-Default offen + plan_admin(op=archive_stale)
+
+- **`plan_list` zeigt per Default nur offene Plaene** (`filter=open`: nicht fertig, nicht
+  archiviert). Historie explizit: `all=true`, `filter=finished` oder `filter=all`;
+  `include_archived=true` nimmt Archiv-Plaene dazu (mit `all=true`/`filter=finished`).
+  Antwort enthaelt `filter`. Befund 22.12.: 444 Plaene, 418 fertig/abgebrochen — die
+  letzten 20 waren fast immer alt; offene Arbeit war unsichtbar.
+- **`plan_admin(op=archive_stale)`**: `older_than_days` (default 14), `dry_run`
+  (default true) meldet nur; `dry_run=false` verschiebt ins Archiv. Kriterium mtime der
+  Plan-Datei; geschont: aktiver Plan, Plaene aus `coord_state`-Sessions und aus dem
+  Session-Register (`session_plans/`); leere/kaputte Dateien bleiben liegen; max. 30
+  IDs je Antwort (`truncated`).
+- Schema/Description/SKILL nachgezogen (`plan_list`-Properties, `plan_admin`-Op +
+  `older_than_days`/`dry_run`). SKILL v1.11.9.
+- Tests: neu `tests/test_plan_lifecycle.py` (9: Default-Filter, Archiv-Ausschluss,
+  Preview/Apply, String-`dry_run`, session_register-Schutz, Cap 30, Fehler, kaputte
+  Dateien); `tests/test_plan_admin.py` Schema-Update.
+
 ## [0.8.9] — 2026-12-22
 
 ### Cross-Session-Auto-Notify opt-in, Notify-TTL 1 Tag

@@ -77,8 +77,11 @@ def test_real_diff_without_snapshot(monkeypatch, tmp_path):
 def test_schema_has_op_enum_and_required():
     schema = schemas.PER_TOOL_SCHEMAS["plan_admin"]
     assert schema["required"] == ["op"]
-    assert set(schema["properties"]["op"]["enum"]) == {"export", "diff", "template"}
-    for param in ("plan_id", "output", "action", "name", "tasks", "description", "review_profile"):
+    assert set(schema["properties"]["op"]["enum"]) == {
+        "export", "diff", "template", "archive_stale",
+    }
+    for param in ("plan_id", "output", "action", "name", "tasks", "description",
+                  "review_profile", "older_than_days", "dry_run"):
         assert param in schema["properties"]
 
 

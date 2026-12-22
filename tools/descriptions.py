@@ -83,11 +83,15 @@ TOOL_DESCRIPTIONS = {
         "- op=diff: Aenderungen seit Session-Ende (plan_id optional, default: alle)\n"
         "- op=template: User-Templates verwalten; action=list|detail|save|delete, "
         "name, tasks, description, review_profile (Save nach ~/.hermes/plans/templates/).\n"
-        "Read-only ausser output-Datei und template save/delete."
+        "- op=archive_stale: Plaene ohne Aktivitaet seit older_than_days (default 14) "
+        "archivieren; dry_run default true, false verschiebt wirklich (Session-Plaene geschont).\n"
+        "Read-only ausser output-Datei, template save/delete und archive_stale mit dry_run=false."
     ),
     "plan_list": (
-        "List all plans (including completed and aborted ones), newest first. "
-        "Returns plan_id, goal, progress, and whether each plan is currently active. "
+        "List plans, newest first. Default filter=open (nur aktive offene); filter=finished "
+        "oder all=true fuer Historie; include_archived=true nimmt Archiv-Plaene dazu "
+        "(sinnvoll mit all=true/filter=finished). "
+        "Returns plan_id, goal, progress, finished and whether active. "
         "Use this to see what plans exist before calling plan_select()."
     ),
     "plan_abort": (

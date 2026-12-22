@@ -128,7 +128,8 @@ def test_readme_auto_block_ist_vollstaendig():
     assert mcp_start > auto_end
     block = README[auto_start:auto_end]
     assert "## Recent Changelog" in block
-    assert "## [0.8.8]" in block and "## [0.8.7]" in block
+    version = (PLUGIN_DIR / "VERSION").read_text(encoding="utf-8").strip()
+    assert f"## [{version}]" in block
 
 
 def test_mcp_abschnitt_ignoriert_inline_zitat_im_changelog(tmp_path):

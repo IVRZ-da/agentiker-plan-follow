@@ -165,8 +165,8 @@ PER_TOOL_SCHEMAS = {
         "properties": {
             "op": {
                 "type": "string",
-                "enum": ["export", "diff", "template"],
-                "description": "export=Plan als Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates",
+                "enum": ["export", "diff", "template", "archive_stale"],
+                "description": "export=Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates, archive_stale=alte Plaene archivieren",
             },
             "plan_id": {"type": "string", "description": "export/diff: Plan-ID (default: aktiver Plan / alle)"},
             "output": {
@@ -178,12 +178,19 @@ PER_TOOL_SCHEMAS = {
             "tasks": {"type": "array", "description": "template save: Task-Dicts"},
             "description": {"type": "string", "description": "template save: Template-Beschreibung"},
             "review_profile": {"type": "string", "description": "template save: Review-Profil"},
+            "older_than_days": {"type": "integer", "description": "archive_stale: Mindestalter in Tagen (default 14)"},
+            "dry_run": {"type": "boolean", "description": "archive_stale: nur melden, nicht verschieben (default true)"},
         },
         "required": ["op"],
     },
     "plan_list": {
         "type": "object",
-        "properties": {},
+        "properties": {
+            "filter": {"type": "string", "enum": ["open", "finished", "all"], "description": "open=offene Plaene (Default), finished=abgeschlossen, all=Historie"},
+            "all": {"type": "boolean", "description": "Kurzform fuer filter=all (Historie)"},
+            "include_archived": {"type": "boolean", "description": "auch archivierte Plaene zeigen (default: false)"},
+            "limit": {"type": "integer", "description": "max. Eintraege (default 20, 0 = alle)"},
+        },
     },
     "plan_abort": {
         "type": "object",

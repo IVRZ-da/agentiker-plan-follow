@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 28 tools · 6 hooks · 13 templates · 2561 tests · 0.8.9
+> 28 tools · 6 hooks · 13 templates · 2570 tests · 0.8.10
 
-[![Version](https://img.shields.io/badge/version-0.8.9-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2561%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.10-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2570%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.9-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2561%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.10-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2570%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.9
+**Version:** 0.8.10
 
-**Tests:** 2561 tests
+**Tests:** 2570 tests
 
 **Tools (28):**
 
@@ -167,7 +167,7 @@ Supply tasks via template=<name> (incl. fr... |
 - op=diff: Aenderungen seit Sessi... |
 | `plan_archive` | Move a plan to the archive directory (soft delete). |
 | `plan_delete` | Permanently delete a plan from disk. |
-| `plan_list` | List all plans (including completed and aborted ones), newest first. Returns plan_id, goal, progress, and whether each plan is currently active. Us... |
+| `plan_list` | List plans, newest first. Default filter=open (nur aktive offene); filter=finished oder all=true fuer Historie; include_archived=true nimmt Archiv-... |
 | `plan_restore` | Restore a plan from the archive back to the plans directory. |
 | `plan_search` | Search plans and tasks (case-insensitive) in goal, task_id, name, verify, files, kind and review_profile. Returns matches with snippet and total. |
 | `plan_select` | Switch to a different saved plan as the active one. |
@@ -216,6 +216,26 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.10] — 2026-12-22
+
+### plan_list-Default offen + plan_admin(op=archive_stale)
+
+- **`plan_list` zeigt per Default nur offene Plaene** (`filter=open`: nicht fertig, nicht
+  archiviert). Historie explizit: `all=true`, `filter=finished` oder `filter=all`;
+  `include_archived=true` nimmt Archiv-Plaene dazu (mit `all=true`/`filter=finished`).
+  Antwort enthaelt `filter`. Befund 22.12.: 444 Plaene, 418 fertig/abgebrochen — die
+  letzten 20 waren fast immer alt; offene Arbeit war unsichtbar.
+- **`plan_admin(op=archive_stale)`**: `older_than_days` (default 14), `dry_run`
+  (default true) meldet nur; `dry_run=false` verschiebt ins Archiv. Kriterium mtime der
+  Plan-Datei; geschont: aktiver Plan, Plaene aus `coord_state`-Sessions und aus dem
+  Session-Register (`session_plans/`); leere/kaputte Dateien bleiben liegen; max. 30
+  IDs je Antwort (`truncated`).
+- Schema/Description/SKILL nachgezogen (`plan_list`-Properties, `plan_admin`-Op +
+  `older_than_days`/`dry_run`). SKILL v1.11.9.
+- Tests: neu `tests/test_plan_lifecycle.py` (9: Default-Filter, Archiv-Ausschluss,
+  Preview/Apply, String-`dry_run`, session_register-Schutz, Cap 30, Fehler, kaputte
+  Dateien); `tests/test_plan_admin.py` Schema-Update.
+
 ## [0.8.9] — 2026-12-22
 
 ### Cross-Session-Auto-Notify opt-in, Notify-TTL 1 Tag
@@ -236,16 +256,6 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Review-Audit: Waiver und Invalidierung sichtbar
 
-
-## [0.8.7] — 2026-12-22
-
-### Doku: MCP-Server-Abschnitt in README
-
-- README bekommt einen MCP-Abschnitt (optional/manuell, `--transport stdio|http`,
-  127.0.0.1:8123, keine Authentifizierung, 6 Tools, bewusst nicht erweitert).
-- Generator (`scripts/generate_readme.py`) pflegt den Block idempotent ueber
-  `<!-- PLAN_FOLLOW_MCP -->`-Marker, damit er beim Regenerieren bleibt.
-- Tests: `test_readme_mcp_abschnitt` + Idempotenz-Test. SKILL v1.11.6.
 
 <!-- END README_AUTO -->
 

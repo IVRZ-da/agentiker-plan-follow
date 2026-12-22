@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.8
+version: 1.11.9
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.8
+# Plan-Follow Skill v1.11.9
 
-**Plugin-provided skill (plan_follow plugin, v0.8.9).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.10).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
@@ -27,9 +27,9 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 | `plan_review_save_result(task_id, status, summary, issues)` | Review-Ergebnis setzen — **deferred**, Aufruf über `tool_call` |
 | `plan_auto_review(task_id, profile, depth)` | Automatischer Review mit Coverage + Prompt-Builder |
 | `plan_review_profiles()` | Verfügbare Review-Profile anzeigen |
-| `plan_list(include_archived)` | Alle Pläne anzeigen (auch archivierte) |
+| `plan_list(filter, all, include_archived, limit)` | Pläne listen — Default nur offene; `all=true`/`filter=finished\|all` Historie; `include_archived` (mit `all=true`) |
 | `plan_search(query, plan_id, include_archived, limit)` | Pläne/Tasks durchsuchen (goal, Task-ID, Name, verify, files, kind, review_profile) — Treffer mit Snippet |
-| `plan_admin(op, plan_id, output, action, name, tasks, description, review_profile)` | **Ein Dispatcher für Verwaltung (seit 0.8.5):** `op=export` (Plan als Markdown, optional `output`), `op=diff` (Änderungen seit Session-Ende), `op=template` (User-Templates: `action=list|detail|save|delete`) |
+| `plan_admin(op, plan_id, output, action, name, tasks, description, review_profile, older_than_days, dry_run)` | **Dispatcher Verwaltung:** `op=export` (Markdown, `output`), `op=diff` (Änderungen seit Session-Ende), `op=template` (User-Templates), `op=archive_stale` (alte Pläne, `dry_run` default true) |
 | `plan_abort(task_id?)` | Task oder ganzen Plan abbrechen |
 | `plan_delete(plan_id)` | Plan von Disk löschen |
 | `plan_select(plan_id)` | Zwischen Plänen wechseln |
@@ -165,11 +165,9 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
     (über `APPLYABLE_FIX_KEYS`); ein Hinweis ohne Gewissheit gehört in `suggestion` — sonst
     schreibt der Auto-Fix in fremde Befehle, ohne etwas zu ändern. `applied_fixes` zählt nur
     echte Vorher/Nachher-Differenzen eines Tasks, nicht die Zahl der Schreibversuche.
-  - **Namensheuristiken brauchen `\b`-Wortgrenzen und einen Beleg.** `word in task_name`
-    erfasst „Ände**run**gen", „because" (`use`) und „Runner" (`run`) — fast jeder Code-Task
-    bekam einen Befund. Ohne nachweisbaren Kandidaten (früherer Task mit Vorarbeits-Namen im
-    selben Dateibereich) gibt es keine Meldung, und eine Empfehlung ist `cosmetic` statt
-    `important`: sie soll nie blockieren.
+  - **Namensheuristiken brauchen `\b`-Wortgrenzen und einen Beleg.** Ohne nachweisbaren
+    Kandidaten (früherer Task mit Vorarbeits-Namen im selben Bereich) keine Meldung;
+    Empfehlung `cosmetic` statt `important` — sie soll nie blockieren.
   - **Ein `grep -q …` als verify ist korrekt.** Exit 1 bei fehlendem Treffer ist genau das
     gewünschte Gate; nur wenn Fehlen grün sein soll, gehört `! grep -q …` hin. Ein Auto-Fix,
     der `&& echo '✅ found'` anhängt, ändert die Semantik nicht und schreibt in fremde Befehle.

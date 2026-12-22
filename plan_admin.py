@@ -16,20 +16,22 @@ from __future__ import annotations
 from ._fmt import fmt_err
 from .plan_templates import plan_template_tool
 from .tools.mini_ops import plan_diff_tool, plan_export_tool
+from .tools.plan_mgmt import plan_archive_stale_tool
 
 _ADMIN_OPS = {
     "export": plan_export_tool,
     "diff": plan_diff_tool,
     "template": plan_template_tool,
+    "archive_stale": plan_archive_stale_tool,
 }
 
 
 def plan_admin_tool(args: dict, **kwargs) -> str:
-    """Dispatcher: op=export | diff | template."""
+    """Dispatcher: op=export | diff | template | archive_stale."""
     op = str(args.get("op") or "").strip().lower()
     handler = _ADMIN_OPS.get(op)
     if handler is None:
         return fmt_err(
-            "plan_admin: op required (export | diff | template)"
+            "plan_admin: op required (export | diff | template | archive_stale)"
         )
     return handler(args, **kwargs)
