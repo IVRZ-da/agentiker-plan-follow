@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.6.18] — 2026-12-22
+
+### notifications.json: Lese-Cache, TTL fuer ungelesene, Waisen-Pruning
+
+- Befund: ~/.hermes/shared/notifications.json 14 MB / 31.363 Eintraege / ~500 Waisen,
+  alle `read=False`. `get_notifications(mark_read=False)` (jeder `pre_llm_call` ueber
+  `plan_hooks._get_coord_snapshot`) parste die Datei pro Turn neu: **122 ms/Turn**.
+- `coord_state._read_notifications_cached()`: stat-Cache (Pfad, Inode, Groesse,
+  mtime_ns); `_atomic_write` ersetzt per `os.replace` → neue Inode, Invalidierung sicher.
+  `get_notifications(mark_read=False)` liefert eine `list()`-Kopie.
+- `_prune_notifications_locked`: TTL (7 Tage) gilt fuer ALLE Eintraege, auch ungelesene
+  (der Banner setzt nie `read=True`, der read-Filter liess sie unbegrenzt wachsen).
+  `_cleanup_stale_sessions_locked` ruft den Prune immer, nicht nur wenn in diesem Lauf
+  eine Session stale wurde.
+- Tests: `TestNotificationCacheAndPrune` (5) in `tests/test_coord_state.py`;
+  `test_banner_liest_grosse_notifications_datei_nur_einmal` (2000 Sessions / 20k
+  Eintraege, warm avg <= 25 ms) in `tests/test_hook_latency.py`.
+
+### Hook-Manifest + toter Waechter-Test
+
+- `plugin.yaml` `hooks:` auf 6 (`pre_verify`, `subagent_stop` fehlten; == registrierte
+  Hooks == `provides_hooks`).
+- `tests/test_hook_names.py`: `_find_hermes_root()` (HERMES_SRC → venv →
+  `~/.hermes/hermes-agent` → alte `parents[3]`-Tiefe). Vorher fanden die drei
+  Manifest-Tests Hermes nicht und skippten still (3 der 7 Skips).
+
+### Doku-Drift
+
+- `scripts/generate_readme.py`: `EXTRA_TOOLS` (`stage` steht nicht in PLAN_TOOLS),
+  Kategorie "Plan Stage — Stage-Gate", Beschreibung aus `STAGE_SCHEMA`.
+  README: Tools (43), `stage`-Zeile, neue plan_update-Beschreibung.
+- `skills/SKILL.md`: Description 43 Tools / 6 Hooks, "## Hooks (6)" inkl.
+  on_session_end / on_session_finalize / pre_verify / subagent_stop.
+- `tests/test_doc_tool_drift.py`: README-Tool-Tabelle == `provides_tools`, Kopf-Toolzahl,
+  SKILL-Zahlen gegen Manifest/Templates, Hook-Abschnitte.
+
+### plan_update-Schema 2.742 → 1.490 Zeichen
+
+- Der Payload zaehlt die Description doppelt (Tool-Schema + description-Feld): Beschreibung
+  in `tools/descriptions.py` gekuerzt, `tools/schemas.py` kompakt; Vertrag 0.6.7 bleibt
+  (status-Enum, `additionalProperties: false`, `task_id` optional, alle keys).
+- Budget-Test (`BUDGET_CHARS = 1500`) in `tests/test_update_schema_contract.py`;
+  audit `--max-chars plan_update=1500` exit 0. Bleibt deferred (Entscheidung im Test).
+
+### Weitere Fixes (Release-Stabilisierung unter xdist)
+
+- `tools/base.py::plan_corrupt_info()` meldet den ZULETZT erkannten beschaedigten Plan
+  (`next(reversed(_CORRUPT_PLANS.items()))`) — vorher den aeltesten offenen Eintrag.
+  Unter xdist variiert die Worker-Reihenfolge, `test_base_cache` war dadurch flaky.
+  Fixture leert `_CORRUPT_PLANS`, neuer Test `test_corrupt_info_meldet_zuletzt_erkannten_plan`.
+- `tests/test_hook_latency.py`: Cache-Nachweis deterministisch (0x `_atomic_read` fuer
+  notifications.json im warmen Banner), Zeitbudget nur noch die weite Schranke (100 ms)
+  statt 25 ms — unter `-n auto` + Coverage war das knapp.
+- `scripts/generate_readme.py`: `get_test_count()`-Override — `-n auto` in addopts aendert
+  die collect-Ausgabe ("Tests: ?" in der README).
+
+### Tests: pytest-xdist
+
+- `pyproject.toml`: dev += `pytest-xdist>=3`, addopts `-q -n auto --dist loadscope`.
+  Volle Suite 90 s → 35 s. `CONTRIBUTING.md`: Hinweis + serielle Ausweichzeile.
+
+### Limitations
+
+- `-n auto` setzt xdist voraus; ohne: `pytest -p no:xdist -o addopts=""`.
+- Der Drift-Test prueft die README-Tool-Tabelle, nicht den Testzahl-Badge
+  (`generate_readme.py --check` schreibt die README — kein Test-Aufruf).
+- Ungelesene Notifications aelter als 7 Tage verfallen jetzt (vorher nie).
+- Release-Stand: 2706 passed, 4 skipped (test_memory_integration, bedingt auf
+  installiertes fts5_memory), Coverage 91.67 % (Gate 90).
+
 ## [0.6.17] — 2026-12-21
 
 ### Peer-Review-Profil `peer-reviewer` + Dashboard-Konfiguration

@@ -171,7 +171,7 @@ def test_observer_refresh_budget_auf_grossem_repo(tmp_path):
 
 NOTIF_SESSIONS = 2000
 NOTIF_PER_SESSION = 10
-WARM_BANNER_BUDGET_MS = 25.0
+WARM_BANNER_BUDGET_MS = 100.0  # gleiches Budget wie AVG_BUDGET_MS (xdist/Coverage-Last)
 
 
 def test_banner_liest_grosse_notifications_datei_nur_einmal(tmp_path, monkeypatch):
@@ -179,8 +179,9 @@ def test_banner_liest_grosse_notifications_datei_nur_einmal(tmp_path, monkeypatc
 
     get_notifications(mark_read=False) wird im pre_llm_call gerufen und parste
     die Datei neu (live: 31.363 Eintraege / 14 MB = 122 ms pro Turn). Der
-    stat-Cache in coord_state macht daraus O(1); gemessen werden die warmen
-    Laeufe — ohne Cache laege der Durchschnitt bei der Parse-Zeit der Datei.
+    stat-Cache in coord_state macht daraus O(1). Deterministischer Beleg: im
+    warmen Lauf darf notifications.json nicht mehr gelesen werden; das
+    Zeitbudget ist nur die weite Schranke (unter -n auto/Coverage wackelig).
     """
     from datetime import datetime, timezone
 
@@ -205,6 +206,16 @@ def test_banner_liest_grosse_notifications_datei_nur_einmal(tmp_path, monkeypatc
     assert cold and "CURRENT TASK: t1" in cold
     assert "📬 1 Nachricht" in cold, "eigene Nachricht muss im Banner stehen"
 
+    notif_reads: list[int] = []
+    orig_atomic_read = coord_state._atomic_read
+
+    def _counting_read(path):
+        if Path(path) == coord_state.NOTIFICATIONS_FILE:
+            notif_reads.append(1)
+        return orig_atomic_read(path)
+
+    monkeypatch.setattr(coord_state, "_atomic_read", _counting_read)
+
     warm: list[float] = []
     for _ in range(5):
         plan_hooks._last_task_key = ()
@@ -213,6 +224,9 @@ def test_banner_liest_grosse_notifications_datei_nur_einmal(tmp_path, monkeypatc
         out = plan_hooks.on_pre_llm_call(session_id="s-lat")
         warm.append((time.perf_counter() - t0) * 1000)
         assert out
+    assert not notif_reads, (
+        "warmer Banner hat notifications.json erneut gelesen — stat-Cache greift nicht"
+    )
     avg_ms = sum(warm) / len(warm)
     assert avg_ms <= WARM_BANNER_BUDGET_MS, (
         f"Banner warm avg {avg_ms:.1f} ms > {WARM_BANNER_BUDGET_MS} ms — "

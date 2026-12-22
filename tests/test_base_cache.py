@@ -19,10 +19,15 @@ def base_mod():
     base.STATE.active_plan = None
     base.STATE.active_plan_id = ""
     base.STATE.active_plan_sig = None
+    # Prozessweiter Zustand: ein kaputter Plan aus einem frueheren Test (unter
+    # xdist ein anderer Worker-Mix) liess plan_corrupt_info() die falsche ID
+    # melden -> Test war reihenfolgeabhaengig.
+    base._CORRUPT_PLANS.clear()
     yield base
     base.STATE.active_plan = None
     base.STATE.active_plan_id = ""
     base.STATE.active_plan_sig = None
+    base._CORRUPT_PLANS.clear()
 
 
 def _write_plan(base_mod, plan_id: str, goal: str) -> dict:
@@ -192,3 +197,17 @@ class TestKaputteDateiImCache:
 
         assert base_mod._get_active_plan() is None
         assert base_mod.STATE.active_plan is None
+
+    def test_corrupt_info_meldet_zuletzt_erkannten_plan(self, base_mod):
+        """Zwei beschaedigte Plaene: plan_corrupt_info nennt den zuletzt erkannten.
+
+        next(iter(_CORRUPT_PLANS)) lieferte den aeltesten Eintrag — der Banner
+        zeigte nach mehreren kaputten Plaenen die falsche ID und der Test oben
+        war unter xdist reihenfolgeabhaengig.
+        """
+        for pid in ("p-alt", "p-neu"):
+            path = base_mod._plan_path(pid)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{kaputt", encoding="utf-8")
+            assert base_mod._load_plan(pid) is None
+        assert base_mod.plan_corrupt_info()["plan_id"] == "p-neu"

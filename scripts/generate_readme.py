@@ -93,6 +93,34 @@ TOOL_CATEGORY_MAP = {
 
 class PlanFollowReadmeGenerator(ReadmeGenerator):
 
+    def get_test_count(self) -> str:
+        """Testzahl robust gegen die addopts (-n auto/xdist aendert die collect-Ausgabe).
+
+        Seit 0.6.18 steht `-q -n auto --dist loadscope` in pyproject addopts. Die
+        Basis-Methode ruft `pytest --collect-only -q` und parst "N tests collected" —
+        mit xdist faellt diese Zeile weg und die README bekam "Tests: ?". Hier ohne
+        addopts/xdist sammeln.
+        """
+        import os
+        import subprocess
+
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env["PYTHONPATH"] = str(self.plugin_dir.parent)
+        try:
+            r = subprocess.run(
+                [sys.executable, "-m", "pytest", "tests/", "--collect-only", "-q",
+                 "-p", "no:xdist", "-o", "addopts="],
+                capture_output=True, text=True, timeout=120,
+                cwd=str(self.plugin_dir), env=env,
+            )
+        except Exception:
+            return "?"
+        for line in (r.stdout or "").strip().splitlines():
+            m = re.search(r"(\d+)\s+(?:tests?\s+)?(?:collected|selected)", line)
+            if m:
+                return m.group(1) + " tests"
+        return "?"
+
     def get_tools(self) -> list[dict]:
         """Extract tools from __init__.py PLAN_TOOLS + descriptions."""
         tools = []

@@ -938,7 +938,11 @@ def plan_corrupt_info() -> Optional[dict]:
     """
     if not _CORRUPT_PLANS:
         return None
-    pid, reason = next(iter(_CORRUPT_PLANS.items()))
+    # Zuletzt eingetragener Plan (dict ist insertion-ordered). next(iter(...))
+    # lieferte den AELTESTEN offenen Eintrag: nach mehreren beschaedigten
+    # Plaenen im selben Prozess (Tests unter xdist) meldete der Banner den
+    # falschen — und Tests, die auf ihre eigene plan_id pruefen, wurden flaky.
+    pid, reason = next(reversed(_CORRUPT_PLANS.items()))
     return {"plan_id": pid, "reason": reason}
 
 

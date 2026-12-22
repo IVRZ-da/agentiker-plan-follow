@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 43 tools · 6 hooks · 13 templates · 2699 tests · 0.6.17
+> 43 tools · 6 hooks · 13 templates · 2711 tests · 0.6.18
 
-[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2699%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.18-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2711%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2710%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.18-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2711%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.17
+**Version:** 0.6.18
 
-**Tests:** 2710 tests
+**Tests:** 2711 tests
 
 **Tools (43):**
 
@@ -229,6 +229,27 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.18] — 2026-12-22
+
+### notifications.json: Lese-Cache, TTL fuer ungelesene, Waisen-Pruning
+
+- Befund: ~/.hermes/shared/notifications.json 14 MB / 31.363 Eintraege / ~500 Waisen,
+  alle `read=False`. `get_notifications(mark_read=False)` (jeder `pre_llm_call` ueber
+  `plan_hooks._get_coord_snapshot`) parste die Datei pro Turn neu: **122 ms/Turn**.
+- `coord_state._read_notifications_cached()`: stat-Cache (Pfad, Inode, Groesse,
+  mtime_ns); `_atomic_write` ersetzt per `os.replace` → neue Inode, Invalidierung sicher.
+  `get_notifications(mark_read=False)` liefert eine `list()`-Kopie.
+- `_prune_notifications_locked`: TTL (7 Tage) gilt fuer ALLE Eintraege, auch ungelesene
+  (der Banner setzt nie `read=True`, der read-Filter liess sie unbegrenzt wachsen).
+  `_cleanup_stale_sessions_locked` ruft den Prune immer, nicht nur wenn in diesem Lauf
+  eine Session stale wurde.
+- Tests: `TestNotificationCacheAndPrune` (5) in `tests/test_coord_state.py`;
+  `test_banner_liest_grosse_notifications_datei_nur_einmal` (2000 Sessions / 20k
+  Eintraege, warm avg <= 25 ms) in `tests/test_hook_latency.py`.
+
+### Hook-Manifest + toter Waechter-Test
+
+
 ## [0.6.17] — 2026-12-21
 
 ### Peer-Review-Profil `peer-reviewer` + Dashboard-Konfiguration
@@ -237,11 +258,6 @@ Supply the tasks either as template=<name>... |
 ## [0.6.16] — 2026-12-21
 
 ### Latenz-Budget fuer den Turn-Banner
-
-
-## [0.6.15] — 2026-12-21
-
-### Mini-Ops: plan_search, plan_diff, plan_export
 
 
 <!-- END README_AUTO -->
