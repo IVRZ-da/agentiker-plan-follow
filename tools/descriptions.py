@@ -114,12 +114,12 @@ TOOL_DESCRIPTIONS = {
         "History shows all tracked time entries."
     ),
     "plan_simulate": (
-        "Simulate a plan to find critical path and parallelization opportunities. "
+        "Simulate an EXISTING plan to find the critical path and parallelization opportunities. "
         "Parameters:\n"
         "- plan_id (str, optional): Plan ID to simulate (defaults to active plan).\n"
-        "Analyzes the dependency graph, finds the critical path (longest chain), "
-        "and suggests optimal parallelization. "
-        "Use this BEFORE plan_create to optimize task ordering."
+        "Analyzes the dependency graph, finds the critical path (longest chain) and suggests "
+        "parallel_groups. Run it after plan_create, before starting tasks with depends_on chains "
+        "or before hand-building parallel_groups."
     ),
     "plan_sync": (
         "Sync plans with external systems. "
@@ -180,9 +180,10 @@ TOOL_DESCRIPTIONS = {
         "Set or view a due date for a task. "
         "Parameters:\n"
         "- task_id (str, optional): Task ID. If empty, shows current task's due date.\n"
-        "- due (str, optional): ISO-8601 date (e.g. '2026-06-25'). "
+        "- due (str, optional): ISO-8601 (e.g. '2026-06-25') or relative ('+2d', '+1w', 'morgen', 'tomorrow'). "
         "Omit to view current due date. Pass empty string to clear.\n"
-        "The pre_llm_call hook shows a 🟡 DEADLINE SOON or 🔴 DEADLINE OVERDUE warning."
+        "Set it as soon as a deadline is named (due is also accepted per task in plan_create). "
+        "The pre_llm_call hook then shows a 🟡 DEADLINE SOON or 🔴 DEADLINE OVERDUE warning."
     ),
     "plan_archive": (
         "Move a plan to the archive directory (soft delete). "

@@ -17,9 +17,11 @@ PER_TOOL_SCHEMAS = {
                 "type": ["array", "object", "string"],
                 "description": (
                     "Task-Liste: [{id, name, files[], globs[], verify, review_profile, depends_on[], "
-                    "kind, stage}]. name ist Pflicht (id wird sonst vergeben, title gilt als name). "
+                    "kind, stage, due}]. name ist Pflicht (id wird sonst vergeben, title gilt als name). "
                     "review_profile: none|unit-test|api-route|ui-component|security|full. "
                     "stage=false schaltet das Stage-Gate fuer den Task aus. "
+                    "due: ISO-Datum (2026-06-25) oder relativ (+2d, +1w, morgen) — Banner warnt "
+                    "DEADLINE SOON/OVERDUE. "
                     "Dict {task_id: {...}} und JSON-String werden normalisiert. "
                     "Gewinnt gegen template."
                 ),

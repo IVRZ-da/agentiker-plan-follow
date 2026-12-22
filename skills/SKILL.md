@@ -36,7 +36,8 @@ Seit v1.4.2 Module-Split: `plan_core.py` (1774 Zeilen) → `tools/` Subpackage m
 | `plan_delete(plan_id)` | Plan von Disk löschen |
 | `plan_select(plan_id)` | Zwischen Plänen wechseln |
 | `plan_validate(plan_id)` | Plan-Struktur validieren (depends_on, Zyklen, orphan tasks, **Branch-Naming-Convention**) |
-| `plan_duedate(task_id, due)` | Fälligkeit setzen/anzeigen |
+| `plan_simulate(plan_id?)` | Kritischer Pfad + parallele Gruppen eines **existierenden** Plans — **Trigger:** nach `plan_create` bei `depends_on`-Ketten oder bevor du `parallel_groups` von Hand bildest |
+| `plan_duedate(task_id, due)` | Fälligkeit setzen/anzeigen — **Trigger:** Nutzer nennt eine Frist („bis Freitag", „morgen", „+2d") → sofort setzen; Banner warnt dann DEADLINE SOON/OVERDUE. Alternativ `due` direkt am Task in `plan_create` |
 | `plan_archive(plan_id)` | Plan archivieren |
 | `plan_restore(plan_id)` | Archivierten Plan wiederherstellen |
 | `plan_roadmap(cmd, action, name, phase, status, goal, phases, phase_data, priority, effort, impact, tasks)` | Roadmap YAML-Management (11 Subcommands) |

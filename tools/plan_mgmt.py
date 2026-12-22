@@ -245,6 +245,23 @@ def _parse_relative_date(s: str) -> str | None:
     return None
 
 
+def normalize_due_date(due_date: str) -> Optional[str]:
+    """Due-Angabe normalisieren: relativ (+2d, +1w, heute/morgen) oder ISO-8601.
+
+    Returns ISO-8601-Datum (YYYY-MM-DD) oder None, wenn die Angabe unbrauchbar ist.
+    Gemeinsam genutzt von set_task_due (plan_duedate) und create_plan (due am Task).
+    """
+    s = (due_date or "").strip()
+    if not s:
+        return None
+    parsed = _parse_relative_date(s)
+    if parsed:
+        return parsed
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return s
+    return None
+
+
 def set_task_due(task_id: str, due_date: str) -> dict:
     """Set a due date for a task.
 
@@ -263,17 +280,13 @@ def set_task_due(task_id: str, due_date: str) -> dict:
         return {"status": "error", "message": f"Task '{task_id}' not found."}
 
     if due_date:
-        # Try relative date parsing first
-        parsed = _parse_relative_date(due_date)
-        if parsed:
-            due_date = parsed
-        # Basic ISO-8601 validation
-        elif not (len(due_date) >= 10 and due_date[4] == "-" and due_date[7] == "-"):
+        normalized = normalize_due_date(due_date)
+        if normalized is None:
             return {
                 "status": "error",
                 "message": f"Invalid date format '{due_date}'. Expected: ISO-8601 (e.g. 2026-06-25), +2d, +1w, or 'tomorrow'.",
             }
-        plan["tasks"][task_id]["due"] = due_date
+        plan["tasks"][task_id]["due"] = normalized
     else:
         plan["tasks"][task_id].pop("due", None)
 

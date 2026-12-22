@@ -164,6 +164,19 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         # Verneinung wird persistiert; fehlt das Feld, ist Stage fuer Code-Tasks an.
         if t.get("stage") is False:
             entry["stage"] = False
+        # Frist direkt bei plan_create (0.7.1): "due" wurde hier bisher still
+        # verworfen; normalize_due_date loest relative Angaben auf und prueft ISO.
+        due_raw = t.get("due")
+        if due_raw:
+            from .plan_mgmt import normalize_due_date
+
+            due_norm = normalize_due_date(str(due_raw))
+            if due_norm is None:
+                raise ValueError(
+                    f"Task {t['id']}: ungueltiges due {due_raw!r} — erwartet ISO-8601 "
+                    "(2026-06-25) oder relativ (+2d, +1w, morgen)."
+                )
+            entry["due"] = due_norm
         # subtasks wurden hier bis 0.5.48 stillschweigend verworfen: der Task war
         # danach kein Compound mehr und expand_task scheiterte am fehlenden
         # Flag (Bughunt 2026-12-02, R13-06).

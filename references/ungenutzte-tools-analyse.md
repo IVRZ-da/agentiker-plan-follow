@@ -81,6 +81,10 @@ Das Kriterium „nie gerufen" allein rechtfertigt also keine Entscheidung.
 **Nicht alle 5 „zum Nutzen zwingen" — nur die, deren Output der Agent oder der Nutzer
 auch sieht.**
 
+**Entscheidung (Johannes, 2026-12-22):** plan_time → entfernen; plan_decompose +
+plan_sync → entfernen; Trigger fuer plan_duedate + plan_simulate + due in plan_create
+→ ja. Umsetzung: 0.7.1 (Trigger + due in plan_create), 0.8.0 (Entfernen der drei Tools).
+
 1. **plan_duedate behalten + Trigger setzen (0.7.x, klein).** SKILL-Zeile schaerfen
    („Frist im Auftrag → plan_duedate; Banner zeigt DEADLINE SOON/OVERDUE"). Optional
    `due` in plan_create-Tasks (dann uebernimmt die Plan-Erstellung die Frist ohne
