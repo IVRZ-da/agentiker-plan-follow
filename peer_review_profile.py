@@ -171,8 +171,14 @@ def _default_installer(dist_dir: Path, name: str) -> Path:
     return _default_profile_dir(name)
 
 
-def _write_model_into_profile(profile_dir: Path, model: str, provider: str) -> bool:
-    """Schreibt model.default / model.provider in <profile>/config.yaml (atomar)."""
+def _write_model_into_profile(
+    profile_dir: Path, model: str, provider: str, *, only_empty: bool = False
+) -> bool:
+    """Schreibt model.default / model.provider in <profile>/config.yaml (atomar).
+
+    ``only_empty=True``: nur leere/fehlende Felder ergaenzen (existierendes
+    Profil) — gesetzte Werte werden NIE ueberschrieben. Rueckgabe: ob geschrieben.
+    """
     if not model and not provider:
         return False
     import yaml
@@ -188,10 +194,15 @@ def _write_model_into_profile(profile_dir: Path, model: str, provider: str) -> b
             logger.debug("peer_review_profile: config.yaml nicht lesbar: %s", e)
     model_raw = data.get("model")
     block: dict = model_raw if isinstance(model_raw, dict) else {}
-    if model:
+    changed = False
+    if model and (not only_empty or not str(block.get("default") or "").strip()):
         block["default"] = model
-    if provider:
+        changed = True
+    if provider and (not only_empty or not str(block.get("provider") or "").strip()):
         block["provider"] = provider
+        changed = True
+    if not changed:
+        return False
     data["model"] = block
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = cfg_path.with_name(f"{cfg_path.name}.tmp-{os.getpid()}")
@@ -210,9 +221,14 @@ def ensure_peer_review_profile(
     settings: Optional[dict] = None,
     host_config: Optional[dict] = None,
     profile_exists_fn: Optional[Callable[[str], bool]] = None,
+    profile_dir_fn: Optional[Callable[[str], Path]] = None,
     installer: Optional[Callable[[Path, str], Path]] = None,
 ) -> dict:
     """Legt das Profil ``peer-reviewer`` idempotent an (nie ueberschreiben).
+
+    Existiert das Profil, bleibt es unangetastet bis auf leere Modell-/Provider-
+    Felder: ein leeres ``model.default``/``model.provider`` wird aus Settings
+    bzw. Host ergaenzt, ein gesetzter Wert nie ueberschrieben (``model_filled``).
 
     Rueckgabe: ``{"status": "already_exists"|"installed"|"no_distribution"|"error", ...}``.
     Wirft nicht — der Aufrufer (Hook/Register) darf nie am Profil scheitern.
@@ -220,22 +236,42 @@ def ensure_peer_review_profile(
     dist_dir = distribution_dir(plugin_root)
     if not (dist_dir / "distribution.yaml").is_file():
         return {"status": "no_distribution", "path": str(dist_dir)}
-    exists = profile_exists_fn or _default_profile_exists
-    try:
-        if exists(PROFILE_NAME):
-            return {"status": "already_exists", "profile": PROFILE_NAME}
-    except Exception as e:  # Existenzpruefung kaputt: lieber nichts anlegen
-        return {"status": "error", "stage": "exists", "error": str(e)}
 
-    try:
+    def _resolve() -> tuple[str, str]:
         plan_settings = read_plugin_settings(host_config) if settings is None else settings
         cfg = _load_hermes_config() if host_config is None else host_config
-        resolved_model, resolved_provider = resolve_model_provider(
+        return resolve_model_provider(
             plan_settings if isinstance(plan_settings, dict) else {},
             cfg if isinstance(cfg, dict) else {},
             model=model,
             provider=provider,
         )
+
+    exists = profile_exists_fn or _default_profile_exists
+    try:
+        if exists(PROFILE_NAME):
+            filled = False
+            resolved_model = resolved_provider = ""
+            try:
+                resolved_model, resolved_provider = _resolve()
+                dir_fn = profile_dir_fn or _default_profile_dir
+                filled = _write_model_into_profile(
+                    dir_fn(PROFILE_NAME), resolved_model, resolved_provider, only_empty=True
+                )
+            except Exception as e:
+                logger.debug("peer_review_profile: leere Modellfelder nicht ergaenzt: %s", e)
+            return {
+                "status": "already_exists",
+                "profile": PROFILE_NAME,
+                "model_filled": filled,
+                "model": resolved_model,
+                "provider": resolved_provider,
+            }
+    except Exception as e:  # Existenzpruefung kaputt: lieber nichts anlegen
+        return {"status": "error", "stage": "exists", "error": str(e)}
+
+    try:
+        resolved_model, resolved_provider = _resolve()
         install = installer or _default_installer
         profile_dir = Path(install(dist_dir, PROFILE_NAME))
         written = _write_model_into_profile(profile_dir, resolved_model, resolved_provider)

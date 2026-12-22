@@ -10,9 +10,10 @@ es idempotent installiert (`scripts/setup_peer_review_profile.py`). Das Modell
 steht NICHT fest im Plugin: Dashboard-Feld `peer_review` (JSON
 `{"model": "", "provider": ""}`, Settings → Plugins → plan_follow; gespeichert
 unter `plugins.entries.agentiker-plan-follow.settings.peer_review.*`, Alt-Bestand
-`plan_follow` wird gelesen), leer = Modell/Provider des Hosts. Die Settings
-wirken nur bei der Neuanlage; ein bestehendes Profil wird nie ueberschrieben
-(manuell in `<profil>/config.yaml` aendern oder loeschen und neu anlegen).
+`plan_follow` wird gelesen), leer = Modell/Provider des Hosts. Ein gesetzter Wert
+wird nie ueberschrieben; leere Modell-/Provider-Felder ergaenzt das Plugin beim
+Laden (eigene Werte manuell in `<profil>/config.yaml` aendern oder Profil
+loeschen und neu anlegen).
 
 ```
 hermes -p peer-reviewer -z "<vollstaendiger Review-Prompt>"

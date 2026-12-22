@@ -20,9 +20,14 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import re
 import sys
 from pathlib import Path
+
+# Capability-Check ruft die echte register() auf — dabei darf kein echtes
+# peer-reviewer-Profil angelegt/geschrieben werden (0.6.17).
+os.environ["PLAN_FOLLOW_SETUP_PROFILE"] = "0"
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 MANIFEST = PLUGIN_DIR / "plugin.yaml"

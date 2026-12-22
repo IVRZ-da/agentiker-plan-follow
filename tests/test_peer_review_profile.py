@@ -256,11 +256,63 @@ def test_existierendes_profil_wird_nicht_ueberschrieben(plugin_root, tmp_path):
     calls = []
     res = prp.ensure_peer_review_profile(
         plugin_root,
+        settings={},
+        host_config={},
         profile_exists_fn=lambda name: True,
+        profile_dir_fn=lambda name: tmp_path / "gibt-es-nicht",
         installer=_installer(calls, tmp_path),
     )
     assert res["status"] == "already_exists"
+    assert res["model_filled"] is False
     assert calls == []
+
+
+def _existing_profile(tmp_path, model_default="", model_provider=""):
+    target = tmp_path / "hermes" / "profiles" / "peer-reviewer"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "model": {"default": model_default, "provider": model_provider},
+                "toolsets": '["terminal","file"]',
+            }
+        ),
+        encoding="utf-8",
+    )
+    return target
+
+
+def test_existierendes_profil_ergaenzt_leere_modellfelder(plugin_root, tmp_path):
+    target = _existing_profile(tmp_path)
+    calls = []
+    res = prp.ensure_peer_review_profile(
+        plugin_root,
+        settings={"peer_review": {"model": "m-neu", "provider": "p-neu"}},
+        host_config={},
+        profile_exists_fn=lambda name: True,
+        profile_dir_fn=lambda name: target,
+        installer=_installer(calls, tmp_path),
+    )
+    assert res["status"] == "already_exists" and res["model_filled"] is True
+    assert calls == []
+    cfg = yaml.safe_load((target / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg["model"] == {"default": "m-neu", "provider": "p-neu"}
+    assert json.loads(cfg["toolsets"]) == ["terminal", "file"]
+
+
+def test_existierendes_profil_gesetzte_werte_bleiben(plugin_root, tmp_path):
+    target = _existing_profile(tmp_path, model_default="eigenes", model_provider="eigener")
+    res = prp.ensure_peer_review_profile(
+        plugin_root,
+        settings={"peer_review": {"model": "m-neu", "provider": "p-neu"}},
+        host_config={},
+        profile_exists_fn=lambda name: True,
+        profile_dir_fn=lambda name: target,
+        installer=_installer([], tmp_path),
+    )
+    assert res["status"] == "already_exists" and res["model_filled"] is False
+    cfg = yaml.safe_load((target / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg["model"] == {"default": "eigenes", "provider": "eigener"}
 
 
 def test_install_schreibt_modell_und_provider_ins_profil(plugin_root, tmp_path):
@@ -329,7 +381,11 @@ def test_zweiter_lauf_ist_idempotent_ueber_default_existenz(plugin_root, tmp_pat
     monkeypatch.setattr(prp, "_default_profile_exists", lambda name: True)
     calls = []
     res = prp.ensure_peer_review_profile(
-        plugin_root, settings={}, host_config={}, installer=_installer(calls, tmp_path)
+        plugin_root,
+        settings={},
+        host_config={},
+        profile_dir_fn=lambda name: tmp_path / "fehlt",
+        installer=_installer(calls, tmp_path),
     )
     assert res["status"] == "already_exists"
     assert calls == []

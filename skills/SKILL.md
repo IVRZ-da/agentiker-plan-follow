@@ -257,6 +257,6 @@ Vor jeder EXECUTE-Freigabe: Peer Review ueber das mitgelieferte Profil
 SOUL.md und Skill `peer-review`, Modell/Provider ueber das Dashboard-Feld
 `peer_review` (JSON `{"model","provider"}`, Settings -> Plugins -> plan_follow;
 gespeichert als `plugins.entries.agentiker-plan-follow.settings.peer_review.*`;
-leer = Host-Standard; wirkt nur bei der Neuanlage, bestehendes Profil bleibt
-unangetastet). Fakten ins `--context`-File bzw. in den Prompt. Aufrufbeispiele,
+leer = Host-Standard; gesetzte Werte im Profil werden nie ueberschrieben, leere
+Modell-/Provider-Felder ergaenzt das Plugin beim Laden). Fakten ins `--context`-File bzw. in den Prompt. Aufrufbeispiele,
 Ablauf und "mehrere Artefakte auf einmal" in `references/peer-review.md`.

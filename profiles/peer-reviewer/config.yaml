@@ -1,7 +1,7 @@
 # Vorlage für das Profil peer-reviewer (plan_follow).
 # Modell/Provider schreibt das Plugin beim Anlegen aus den Settings
-# plugins.entries.plan_follow.settings.peer_review.{model,provider}
-# (Hermes-Dashboard: Settings -> Plugins -> plan_follow); leer = Host-Standard.
+# (Dashboard-Feld peer_review: plugins.entries.agentiker-plan-follow.settings.peer_review.*);
+# leer = Host-Standard. Ein gesetzter Wert wird nie ueberschrieben.
 model:
   default: ""
   provider: ""

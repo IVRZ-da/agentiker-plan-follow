@@ -38,6 +38,13 @@
   `peer_review` (der Settings-Hub liest Schema-Keys flach; dotted zeigte leer),
   Doku-Pfade korrigiert, Skript-Beispiel ohne hartes Modell, e2e-Skip ueber
   `HERMES_SRC` statt hartem Pfad.
+- Nachtrag (vor Release-Verifikation, Live-Profil kam mit leerem `model` aus
+  einem frueheren Pre-Commit-Lauf): existiert das Profil mit leeren
+  `model.default`/`model.provider`, ergaenzt `ensure_peer_review_profile` sie
+  beim Laden aus Settings/Host (`only_empty`, gesetzte Werte nie ueberschrieben,
+  `model_filled`); `scripts/gen_manifest_capabilities.py` setzt
+  `PLAN_FOLLOW_SETUP_PROFILE=0` (Capability-Check ruft `register()` und legte
+  sonst ein echtes Profil an); Tests 22 (`tests/test_peer_review_profile.py`).
 
 ## [0.6.16] — 2026-12-21
 

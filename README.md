@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 43 tools · 6 hooks · 13 templates · 2697 tests · 0.6.17
+> 43 tools · 6 hooks · 13 templates · 2699 tests · 0.6.17
 
-[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2697%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2699%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -70,11 +70,11 @@ Hermes-Dashboard → **Settings → Plugins → plan_follow** — ein Feld `peer
 (JSON `{"model": "", "provider": ""}`; gespeichert unter
 `plugins.entries.agentiker-plan-follow.settings.peer_review` in `config.yaml`,
 Alt-Bestand `plan_follow` wird weiter gelesen). Leer = Modell und Provider des
-Hosts (Default-Profil). Die Settings werden nur beim erstmaligen Anlegen des
-Profils uebernommen; ein bestehendes Profil wird nie ueberschrieben (Aenderungen
-dort direkt in `~/.hermes/profiles/peer-reviewer/config.yaml` unter
-`model.default`/`model.provider`, oder Profil loeschen und neu anlegen). Der
-Reviewer laeuft in frischem Kontext mit eigenem Profil:
+Hosts (Default-Profil). Gesetzte Werte im Profil werden nie ueberschrieben:
+leere `model.default`/`model.provider` ergaenzt das Plugin beim Laden aus
+Settings bzw. Host; eigene Werte bleiben unangetastet (Aenderungen dann direkt
+in `~/.hermes/profiles/peer-reviewer/config.yaml` oder Profil loeschen und neu
+anlegen). Der Reviewer laeuft in frischem Kontext mit eigenem Profil:
 
 ```bash
 hermes -p peer-reviewer -z "<Review-Prompt>"
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2697%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2699%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 **Version:** 0.6.17
 
-**Tests:** 2697 tests
+**Tests:** 2699 tests
 
 **Tools (42):**
 
