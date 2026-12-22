@@ -108,6 +108,32 @@ def test_sync_header_aktualisiert_veralteten_kopf(tmp_path):
     assert gen._sync_header() is False
 
 
+def test_readme_mcp_abschnitt():
+    """MCP-Server ist als optional/manuell dokumentiert (stdio/http, 127.0.0.1, keine Auth)."""
+    assert "<!-- PLAN_FOLLOW_MCP -->" in README
+    assert "## MCP-Server (optional, manuell)" in README
+    assert "--transport stdio" in README
+    assert "--transport http" in README
+    assert "127.0.0.1" in README
+    assert "Keine Authentifizierung" in README
+
+
+def test_readme_mcp_abschnitt_idempotent(tmp_path):
+    mod = _load_generate_readme()
+    if mod is None:
+        return  # CI ohne lokale generate_readme_base
+    gen = mod.PlanFollowReadmeGenerator(tmp_path)
+    (tmp_path / "README.md").write_text(
+        "> 1 tools · 1 hooks · 1 templates · 1 tests · 0.0.1\n\n"
+        "<!-- README_AUTO -->\n<!-- END README_AUTO -->\n",
+        encoding="utf-8",
+    )
+    assert gen._ensure_mcp_section() is True
+    assert gen._ensure_mcp_section() is False
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "## MCP-Server (optional, manuell)" in text
+
+
 # Kein "generate_readme.py --check"-Test: der --check vergleicht auch die gezaehlte
 # Testzahl im Badge/Kopf. Damit wuerde jede neue Testfunktion die Suite rot machen,
 # bis jemand die README neu generiert. Die Tool-Tabelle (oben) ist der Vertrag, der

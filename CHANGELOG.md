@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.7] — 2026-12-22
+
+### Doku: MCP-Server-Abschnitt in README
+
+- README bekommt einen MCP-Abschnitt (optional/manuell, `--transport stdio|http`,
+  127.0.0.1:8123, keine Authentifizierung, 6 Tools, bewusst nicht erweitert).
+- Generator (`scripts/generate_readme.py`) pflegt den Block idempotent ueber
+  `<!-- PLAN_FOLLOW_MCP -->`-Marker, damit er beim Regenerieren bleibt.
+- Tests: `test_readme_mcp_abschnitt` + Idempotenz-Test. SKILL v1.11.6.
+
 ## [0.8.6] — 2026-12-22
 
 ### Doku: kind-Semantik im Stage-Gate

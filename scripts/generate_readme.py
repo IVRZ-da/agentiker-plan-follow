@@ -77,6 +77,28 @@ TOOL_CATEGORY_MAP = {
 
 
 class PlanFollowReadmeGenerator(ReadmeGenerator):
+    MCP_START = "<!-- PLAN_FOLLOW_MCP -->"
+    MCP_END = "<!-- END PLAN_FOLLOW_MCP -->"
+    MCP_SECTION = """<!-- PLAN_FOLLOW_MCP -->
+## MCP-Server (optional, manuell)
+
+Der Plugin enthaelt einen MCP-Server mit 6 Tools (`list_plans`, `get_plan`,
+`get_active_plan`, `stage_status`, `create_plan_from_mcp`, `set_plan_status`).
+Er wird **nicht** automatisch gestartet und ist in `~/.hermes/config.yaml` unter
+`mcp_servers` nicht eingetragen.
+
+```bash
+# stdio (Default) — fuer Cursor / Claude Code / eigene MCP-Clients
+python3 "$HOME/.hermes/plugins/plan_follow/mcp_server.py" --transport stdio
+
+# HTTP (JSON-RPC, 127.0.0.1:8123)
+python3 "$HOME/.hermes/plugins/plan_follow/mcp_server.py" --transport http --host 127.0.0.1 --port 8123
+```
+
+**Keine Authentifizierung** — der HTTP-Transport bindet nur an `127.0.0.1` und darf
+nie oeffentlich exponiert werden. Die Tool-Flaeche ist bewusst klein (Lesen +
+Plan anlegen + Task-Status setzen); Erweiterung erst bei konkretem Client-Bedarf.
+<!-- END PLAN_FOLLOW_MCP -->"""
 
     def get_test_count(self) -> str:
         """Testzahl robust gegen die addopts (-n auto/xdist aendert die collect-Ausgabe).
@@ -114,7 +136,24 @@ class PlanFollowReadmeGenerator(ReadmeGenerator):
         noch "2699 tests · 0.6.17", von Hand nachgezogen).
         """
         changed = super().update_readme()
-        return self._sync_header() or changed
+        header_changed = self._sync_header()
+        mcp_changed = self._ensure_mcp_section()
+        return changed or header_changed or mcp_changed
+
+    def _ensure_mcp_section(self) -> bool:
+        """MCP-Abschnitt idempotent hinter dem AUTO-Block pflegen."""
+        path = self.readme_path
+        text = path.read_text(encoding="utf-8")
+        if self.MCP_START in text and self.MCP_END in text:
+            start = text.index(self.MCP_START)
+            end = text.index(self.MCP_END) + len(self.MCP_END)
+            if text[start:end] == self.MCP_SECTION:
+                return False
+            new_text = text[:start] + self.MCP_SECTION + text[end:]
+        else:
+            new_text = text.rstrip("\n") + "\n\n" + self.MCP_SECTION + "\n"
+        path.write_text(new_text, encoding="utf-8")
+        return True
 
     def _sync_header(self) -> bool:
         """Kopfzeile vor MARKER_START an Manifest/Templates/VERSION angleichen."""

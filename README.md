@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 28 tools · 6 hooks · 13 templates · 2542 tests · 0.8.6
+> 28 tools · 6 hooks · 13 templates · 2544 tests · 0.8.7
 
-[![Version](https://img.shields.io/badge/version-0.8.6-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.7-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2544%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.6-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2542%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.7-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2544%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.6
+**Version:** 0.8.7
 
-**Tests:** 2542 tests
+**Tests:** 2544 tests
 
 **Tools (28):**
 
@@ -216,155 +216,30 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
-## [0.8.6] — 2026-12-22
+## [0.8.7] — 2026-12-22
 
-### Doku: kind-Semantik im Stage-Gate
+### Doku: MCP-Server-Abschnitt in README
 
-- SKILL.md (v1.11.5): `kind` ist optional — leer + vorhandenes `verify` gilt als
-  Code-Task mit Grade S; `review_profile` (z. B. unit-test) oder release-Kinds
-  heben auf M bzw. L. Kein Default im Code (Stage-Grade bleibt wie bisher).
+- README bekommt einen MCP-Abschnitt (optional/manuell, `--transport stdio|http`,
+  127.0.0.1:8123, keine Authentifizierung, 6 Tools, bewusst nicht erweitert).
+- Generator (`scripts/generate_readme.py`) pflegt den Block idempotent ueber
+  `<!-- PLAN_FOLLOW_MCP -->
+## MCP-Server (optional, manuell)
 
-## [0.8.5] — 2026-12-22
-
-### Tool-Fläche: plan_admin-Dispatcher (export/diff/template)
-
-- **`plan_export` + `plan_diff` + `plan_template` → `plan_admin(op=...)` (breaking):**
-  alle drei 0 Aufrufe in 6 Wochen. Neuer Dispatcher `plan_admin.py`:
-  `op=export` (`plan_id`, `output`), `op=diff` (`plan_id`), `op=template`
-  (`action=list|detail|save|delete`, `name`, `tasks`, `description`, `review_profile`).
-  Fehlende/unbekannte op → klare Fehlermeldung; Implementierungen bleiben in
-  `tools/mini_ops.py` / `plan_templates.py`.
-- Schemas/Descriptions/Manifest/README-Mapping auf `plan_admin` umgestellt;
-  `plan_tools` re-exportiert nur noch `plan_admin_tool`.
-- SKILL-Tabelle: plan_diff/plan_export-Zeilen → plan_admin; fehlende
-  `plan_coord_cleanup`-Zeile ergänzt.
-- Tool-Fläche 30 → 28 Tools (27 PER_TOOL_SCHEMAS + stage); SKILL v1.11.4.
-- Tests: neu `tests/test_plan_admin.py` (Dispatch, Fehlerfall, Schema, Registrierung);
-  `test_mini_ops` prüft plan_admin statt der drei Einzelnamen.
-
-## [0.8.4] — 2026-12-22
-
-### Tool-Fläche: plan_todo entfernt
-
-- **`plan_todo` entfernt (breaking):** 0 Aufrufe in 6 Wochen, dupliziert das
-  Builtin `todo_list` (das selbst 0 Calls hatte); Fortschritt/Status zeigen
-  `plan_status`/`plan_current`. Entfernt: `plan_todo.py` (247 Z., 45-Z.-Handler),
-  Schema/Description/Manifest/README-Mapping, PLAN_TOOLS-Eintrag, todo-Reste in
-  `tools/task.py`-Kommentaren; `_register_skill`-Description ohne `/todo`.
-- Tool-Fläche 31 → 30 Tools (29 PER_TOOL_SCHEMAS + stage); SKILL v1.11.3.
-- Tests: `test_todo.py` gelöscht; `test_templates_and_todo.py` →
-  `test_templates_edge.py` (nur Templates); 14 plan_todo-Tests in 7 Dateien
-  entfernt (R13-19, R15-C4/C5, R16-B7/B11, Truthiness-Test, Init-Merge-Test).
-
-<!-- END README_AUTO -->
-
----
-
-## ⚠️ Limitations
-
-| Area | Limitation | Workaround |
-|------|-----------|------------|
-| **Session Isolation** | Plans not automatically shared across Hermes sessions | Use `plan_select()` to load a plan from disk in a new session |
-| **Review Profiles** | Only 6 built-in profiles available | Custom profiles require plugin modification |
-| **Git Branching** | Auto-commit only supports `plan_complete` context | Manual git operations for complex workflows |
-| **Due Dates** | Soft enforcement (banner warnings only) | Agent must self-enforce via `plan_verify` |
-| **Drift Detection** | Only compares git state against task scope | Not a full audit trail |
-| **Templates** | Free-form plans not supported | Task structure must match template format (by design) |
-
-## 🔍 Tools under `tool_search` (deferral)
-
-When Hermes' Tool Search is active (`tools.tool_search.enabled` is not `off`), plugin
-tools are not in the prompt. Only `tool_search`, `tool_describe` and `tool_call` are
-visible, and every `plan_*` tool sits behind that bridge — except the three hot-path
-controls (`plan_create`, `plan_current`, `plan_complete`), which this plugin keeps eager
-through its core-toolset rebind. Calling a deferred one directly fails with
-"not a directly-listed tool".
-
-The bridge takes a **`calls` array**, not named arguments:
-
-```json
-tool_call({"calls":[{"name":"plan_create",
-  "arguments":{"goal":"...","tasks":[...]}}]})
-```
-
-Batch related controls in one call — `plan_current` before `plan_complete`, for example —
-so the extra round trip is paid once instead of per tool:
-
-```json
-tool_call({"calls":[{"name":"plan_current","arguments":{}},
-                    {"name":"plan_complete","arguments":{"task_id":"n1"}}]})
-```
-
-The `pre_llm_call` nudge names the correct form for the current state: the direct tool
-name when no bridge is active, the copyable `calls` block when there is one.
-
-**Cost of turning it off.** `hermes config set tools.tool_search.enabled off` puts all 39
-schemas into every prompt (~11k tokens). If you only need the control path, keep the
-bridge: `plan_create`, `plan_current` and `plan_complete` are the three tools a plan loop
-actually calls, and they cost ~4.8k characters (~1.2k tokens) without the bridge.
-
-**Catalog note.** `hermes plugins validate` reports `no core override` for this plugin
-because it marks those three tools eager by way of `toolsets._HERMES_CORE_TOOLS`, which
-catalog rule 9 forbids. That rebind is the local-only path until Hermes offers a public
-eager seam.
-
-## 🤖 Subagent-Integration
-
-| Feature | Description |
-|---------|-------------|
-| **Review Subagent** | `plan_review` spawns an independent reviewer subagent via `delegate_task`, passing files, review profile, and scope |
-| **Auto-Review** | `plan_auto_review` prepares a complete review prompt — reads files, measures test coverage, and builds the `delegate_task` payload |
-| **Review Profiles** | 6 profile templates (none, unit-test, api-route, ui-component, security, full) that configure the reviewer's focus and depth |
-| **auto_peer_review** | Optional post-create review: `plan_create` auto-launches a peer review subagent when enabled |
-| **Session Isolation** | `pre_llm_call` hook uses in-memory cache only — no plan leakage across subagent task delegations |
-| **Plugin Hooks** | `pre_llm_call` + `post_tool_call` hooks integrate with the Hermes agent lifecycle for drift tracking, health checks, and coordination |
-| **Plan Validation** | `plan_validate` checks consistency across dependencies, cycles, profiles, and orphan tasks — useful for subagent workflow validation |
-| **Auto-Verify/Commit** | `plan_complete(task_id, auto_verify=True, auto_commit=True)` chains verification and git commit as a single subagent action |
-
-## Test Suite
+Der Plugin enthaelt einen MCP-Server mit 6 Tools (`list_plans`, `get_plan`,
+`get_active_plan`, `stage_status`, `create_plan_from_mcp`, `set_plan_status`).
+Er wird **nicht** automatisch gestartet und ist in `~/.hermes/config.yaml` unter
+`mcp_servers` nicht eingetragen.
 
 ```bash
-cd ~/.hermes/plugins/plan_follow
+# stdio (Default) — fuer Cursor / Claude Code / eigene MCP-Clients
+python3 "$HOME/.hermes/plugins/plan_follow/mcp_server.py" --transport stdio
 
-# Run tests
-python3 -m pytest tests/ -q --tb=short
-
-# With coverage
-python3 -m pytest tests/ --cov=. -q --tb=short
-
-# Ruff Lint
-python3 -m ruff check . --select F,E,T,W,I
-
-# README auto-generieren
-python3 scripts/generate_readme.py          # Update
-python3 scripts/generate_readme.py --check  # Verify (exit 1 if stale)
-
-# Pre-Commit Hook aktivieren
-git config core.hooksPath .githooks
+# HTTP (JSON-RPC, 127.0.0.1:8123)
+python3 "$HOME/.hermes/plugins/plan_follow/mcp_server.py" --transport http --host 127.0.0.1 --port 8123
 ```
 
-Currently: **1556 tests**, coverage enforced via pre-commit hook.
-
----
-
-## 📄 Changelog
-
-See [`CHANGELOG.md`](CHANGELOG.md) for full release history.
-
----
-
-## 🤝 Contributing
-
-1. Fork the repo
-2. Create a feature branch
-3. Add tests for your changes (Coverage ≥ 90%)
-4. Run `python3 -m pytest tests/ -q` — all tests must pass
-5. Open a PR
-
-See `CONTRIBUTING.md` for details.
-
----
-
-## 📄 License
-
-[MIT](LICENSE)
+**Keine Authentifizierung** — der HTTP-Transport bindet nur an `127.0.0.1` und darf
+nie oeffentlich exponiert werden. Die Tool-Flaeche ist bewusst klein (Lesen +
+Plan anlegen + Task-Status setzen); Erweiterung erst bei konkretem Client-Bedarf.
+<!-- END PLAN_FOLLOW_MCP -->
