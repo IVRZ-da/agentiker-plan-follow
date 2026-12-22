@@ -167,3 +167,54 @@ def test_observer_refresh_budget_auf_grossem_repo(tmp_path):
     assert avg_ms <= REFRESH_BUDGET_MS, (
         f"_refresh_snapshots avg {avg_ms:.1f} ms > {REFRESH_BUDGET_MS} ms"
     )
+
+
+NOTIF_SESSIONS = 2000
+NOTIF_PER_SESSION = 10
+WARM_BANNER_BUDGET_MS = 25.0
+
+
+def test_banner_liest_grosse_notifications_datei_nur_einmal(tmp_path, monkeypatch):
+    """Befund 2026-12-22: der Banner las notifications.json bei JEDEM Turn.
+
+    get_notifications(mark_read=False) wird im pre_llm_call gerufen und parste
+    die Datei neu (live: 31.363 Eintraege / 14 MB = 122 ms pro Turn). Der
+    stat-Cache in coord_state macht daraus O(1); gemessen werden die warmen
+    Laeufe — ohne Cache laege der Durchschnitt bei der Parse-Zeit der Datei.
+    """
+    from datetime import datetime, timezone
+
+    monkeypatch.setenv("HERMES_SESSION_ID", "s-lat")  # vor _setup_big: State-Slot = s-lat
+    _setup_big(tmp_path, "p-latency-notif")
+    now = datetime.now(timezone.utc).isoformat()
+    proto = {
+        "id": "x", "from": "s-other", "to": "s-other", "message": "m" * 200,
+        "kind": "info", "timestamp": now, "read": False,
+    }
+    data = {
+        f"s-other{i:04d}": [dict(proto) for _ in range(NOTIF_PER_SESSION)]
+        for i in range(NOTIF_SESSIONS)
+    }
+    data["s-lat"] = [dict(proto, to="s-lat")]
+    coord_state.NOTIFICATIONS_FILE.write_text(json.dumps(data), encoding="utf-8")
+    coord_state._NOTIF_CACHE.clear()
+
+    plan_hooks._last_task_key = ()
+    plan_hooks._banner_turn_counter = 0
+    cold = plan_hooks.on_pre_llm_call(session_id="s-lat")  # Cache kalt
+    assert cold and "CURRENT TASK: t1" in cold
+    assert "📬 1 Nachricht" in cold, "eigene Nachricht muss im Banner stehen"
+
+    warm: list[float] = []
+    for _ in range(5):
+        plan_hooks._last_task_key = ()
+        plan_hooks._banner_turn_counter = 0
+        t0 = time.perf_counter()
+        out = plan_hooks.on_pre_llm_call(session_id="s-lat")
+        warm.append((time.perf_counter() - t0) * 1000)
+        assert out
+    avg_ms = sum(warm) / len(warm)
+    assert avg_ms <= WARM_BANNER_BUDGET_MS, (
+        f"Banner warm avg {avg_ms:.1f} ms > {WARM_BANNER_BUDGET_MS} ms — "
+        "notifications.json wird offenbar erneut geparst"
+    )

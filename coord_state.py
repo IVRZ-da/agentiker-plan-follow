@@ -357,15 +357,25 @@ def _cleanup_stale_sessions_locked(max_age_minutes: int) -> int:
         sessions.pop(sid, None)
     if stale:
         _atomic_write(SESSIONS_FILE, sessions)
-        # Posteingaenge entfernter Sessions mitloeschen: notifications.json
-        # hatte weder TTL noch Pruning, 200 Nachrichten einer toten Session
-        # ueberlebten jeden Cleanup (Bughunt R16-C4).
-        _prune_notifications_locked(set(stale))
+    # TTL/Pruning IMMER durchsetzen, nicht nur wenn in DIESEM Lauf eine
+    # Session stale wurde: frueher entfernte _cleanup_stale_sessions_locked und
+    # _prune_notifications_locked nur die gerade stalen Sessions, Waaisen aus
+    # frueheren Laeufen und ungelesene Alt-Eintraege (der Banner liest mit
+    # mark_read=False und setzt nie read=True) blieben ewig liegen — 14 MB /
+    # 31.363 Eintraege / ~500 Waisen (Befund 2026-12-22).
+    _prune_notifications_locked(set(stale))
     return len(stale)
 
 
 def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 7) -> int:
-    """Notifications entfernter Sessions und alte gelesene verfallen lassen."""
+    """Notifications entfernter Sessions und alte Eintraege verfallen lassen.
+
+    Die TTL gilt fuer ALLE Eintraege, auch ungelesene: get_notifications
+    (mark_read=False) — der Turn-Banner — setzt nie read=True, ein
+    read-Filter liess sie deshalb unbegrenzt wachsen. Nach max_age_days ist
+    eine Nachricht an eine andere (oder tote) Session ohnehin nicht mehr
+    zustellbar.
+    """
     notifs = _atomic_read(NOTIFICATIONS_FILE)
     if not notifs:
         return 0
@@ -383,7 +393,7 @@ def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 7)
             except (ValueError, TypeError):
                 behalten.append(e)
                 continue
-            if e.get("read") and ts < grenze:
+            if ts < grenze:
                 entfernt += 1
                 continue
             behalten.append(e)
@@ -581,6 +591,34 @@ def _cleanup_stale_locks_locked(max_age_minutes: int) -> int:
 
 NOTIFICATIONS_FILE = SHARED_DIR / "notifications.json"
 
+# Lese-Cache fuer notifications.json. Der Turn-Banner ruft
+# get_notifications(mark_read=False) bei JEDEM pre_llm_call (session-spezifisch,
+# deshalb nicht im Coord-TTL-Cache). Ohne Cache wurde die Datei pro Turn neu
+# geparst: 31.363 Eintraege / 14 MB = 122 ms pro Turn (gemessen 2026-12-22).
+# Key = (Pfad, Inode, Groesse, mtime_ns): _atomic_write ersetzt per os.replace,
+# jede Aenderung bekommt eine neue Inode und ist damit sicher erkannt.
+# Nur reine Leser (mark_read=False) nutzen ihn, nie ein Read-modify-write.
+_NOTIF_CACHE: dict = {}
+_NOTIF_CACHE_LOCK = threading.Lock()
+
+
+def _read_notifications_cached() -> dict:
+    """notifications.json mit stat-basiertem Lese-Cache (nur fuer reine Leser)."""
+    path = NOTIFICATIONS_FILE
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    key = (str(path), st.st_ino, st.st_size, st.st_mtime_ns)
+    with _NOTIF_CACHE_LOCK:
+        entry = _NOTIF_CACHE.get("entry")
+        if entry is not None and entry[0] == key:
+            return entry[1]
+    data = _atomic_read(path)
+    with _NOTIF_CACHE_LOCK:
+        _NOTIF_CACHE["entry"] = (key, data)
+    return data
+
 
 def send_notification(
     from_session: str,
@@ -615,8 +653,11 @@ def send_notification(
 def get_notifications(session_id: str, mark_read: bool = True) -> list:
     """Get pending notifications for a session."""
     if not mark_read:
-        # Reiner Lesezugriff: nichts schreiben, keine Lock noetig.
-        return _atomic_read(NOTIFICATIONS_FILE).get(session_id, [])
+        # Reiner Lesezugriff: nichts schreiben, keine Lock noetig. Der
+        # stat-Cache macht den Banner-Blick auf notifications.json (jeder
+        # pre_llm_call) von O(Dateigroesse) zu O(1); die Rueckgabe ist eine
+        # flache Kopie, damit kein Aufrufer die gecachte Liste veraendert.
+        return list(_read_notifications_cached().get(session_id, []))
     with _state_lock():
         notifs = _atomic_read(NOTIFICATIONS_FILE)
         pending = notifs.pop(session_id, [])

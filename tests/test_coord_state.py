@@ -69,6 +69,13 @@ def clean_shared_state():
     """Clean shared state files before each test."""
     for f in [SESSIONS_FILE, LOCKS_FILE, NOTIFICATIONS_FILE]:
         f.unlink(missing_ok=True)
+    # Der stat-basierte Lese-Cache haengt an (Pfad, Inode, Groesse, mtime_ns);
+    # ein schnell neu angelegtes Fixture-File mit recycelter Inode soll in
+    # keinem Test einen Altstand sehen.
+    for name in ("plan_follow.coord_state", "coord_state"):
+        mod = sys.modules.get(name)
+        if mod is not None and hasattr(mod, "_NOTIF_CACHE"):
+            mod._NOTIF_CACHE.clear()
     yield
 
 
@@ -291,6 +298,77 @@ class TestNotifications:
         result = send_notification("a", "b", "Test")
         assert "timestamp" in result
         assert result["timestamp"]  # Nicht leer
+
+
+class TestNotificationCacheAndPrune:
+    """Lese-Cache (Turn-Banner) + TTL fuer ungelesene Alt-Eintraege/ Waisen."""
+
+    def test_read_cache_second_call_does_not_reread(self, monkeypatch):
+        import plan_follow.coord_state as cs
+
+        send_notification("alice", "bob", "Hi")
+        assert len(get_notifications("bob", mark_read=False)) == 1  # Cache warm
+        calls = []
+        orig = cs._atomic_read
+        monkeypatch.setattr(cs, "_atomic_read", lambda p: (calls.append(p), orig(p))[1])
+        assert len(get_notifications("bob", mark_read=False)) == 1
+        assert calls == [], "Cache-Hit darf notifications.json nicht neu parsen"
+
+    def test_read_cache_sees_new_notification(self):
+        send_notification("alice", "bob", "eins")
+        assert len(get_notifications("bob", mark_read=False)) == 1
+        send_notification("alice", "bob", "zwei")
+        assert len(get_notifications("bob", mark_read=False)) == 2
+
+    def test_read_cache_returns_copy(self):
+        send_notification("alice", "bob", "eins")
+        first = get_notifications("bob", mark_read=False)
+        first.clear()
+        assert len(get_notifications("bob", mark_read=False)) == 1
+
+    def test_prune_removes_unread_old_entries_and_orphans(self):
+        import json as _json
+        from datetime import datetime, timedelta, timezone
+
+        import plan_follow.coord_state as cs
+
+        alt = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        neu = datetime.now(timezone.utc).isoformat()
+
+        def e(nid, to, ts):
+            return {
+                "id": nid, "from": "a", "to": to, "message": "m",
+                "kind": "info", "timestamp": ts, "read": False,
+            }
+
+        NOTIFICATIONS_FILE.write_text(_json.dumps({
+            "dead-session": [e("1", "dead-session", alt)],
+            "bob": [e("2", "bob", alt), e("3", "bob", neu)],
+        }), encoding="utf-8")
+
+        entfernt = cs._prune_notifications_locked(set())
+        assert entfernt == 2
+        rest = _json.loads(NOTIFICATIONS_FILE.read_text(encoding="utf-8"))
+        assert "dead-session" not in rest
+        assert [x["id"] for x in rest["bob"]] == ["3"]
+
+    def test_cleanup_prunes_even_without_stale_sessions(self):
+        import json as _json
+        from datetime import datetime, timedelta, timezone
+
+        register_session("live")
+        alt = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        NOTIFICATIONS_FILE.write_text(_json.dumps({
+            "ghost": [{
+                "id": "1", "from": "a", "to": "ghost", "message": "alt",
+                "kind": "info", "timestamp": alt, "read": False,
+            }],
+        }), encoding="utf-8")
+
+        removed = cleanup_stale_sessions(max_age_minutes=999)
+        assert removed == 0
+        rest = _json.loads(NOTIFICATIONS_FILE.read_text(encoding="utf-8"))
+        assert rest == {}, "alte ungelesene Waise muss die TTL auch ohne stale Session entfernen"
 
 
 # ─── Plan-Tool Tests via direkter Import (10 Tests) ───────────────────────────
