@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.7.0] — 2026-12-22
+
+### BREAKING: 9 Git-Tools sind ein Dispatcher `plan_git(op=...)`
+
+- Entfernt: `plan_git_init`, `plan_git_push`, `plan_git_status`, `plan_git_sync`,
+  `plan_git_stash`, `plan_git_branch`, `plan_git_tag`, `plan_pr_create`, `plan_history`.
+  Ersatz (Args unveraendert, nur `op` davor):
+  `plan_git(op="init", commit_message=...)`, `op="push"` (remote, branch), `op="status"`,
+  `op="sync"` (remote, branch, push), `op="stash"` (action, message), `op="branch"`
+  (action, name, start_point), `op="tag"` (action, tag_name, message), `op="pr"`
+  (title, body, head, base, owner, repo_name), `op="history"` (plan_id, lines).
+- Begruendung: die 9 Tools wurden in 48.425 geloggten Calls 0x aufgerufen
+  (references/tool-fusion-analyse.md); Katalog 9 Zeilen (654 Z. ≈ 163 Tokens/Turn) -> 1;
+  Tool-Flaeche 43 -> 35, Schema-Summe 49.320 -> 44.425 Zeichen, `plan_git` 3.875
+  (Budget 4.000). Keine Aliasse (niemand rief die alten Namen).
+- `tools/git.py`: `GIT_HANDLERS` + `plan_git_tool(args, **kwargs)` (Dispatcher, unbekannter
+  op -> Fehler mit erlaubter Liste); die 9 Handler bleiben unveraendert und werden von
+  den Sub-Anrufen weiterbenutzt. Hinweistexte (git.py, coord_state.py) auf plan_git(op=...).
+- `tools/schemas.py` / `tools/descriptions.py`: 9 -> 1 (`op` required Enum + Union-Felder).
+- Doku: SKILL.md "Tools (35)", eine Dispatcher-Tabellenzeile; README regeneriert;
+  plugin.yaml via gen_manifest_capabilities (35 Tools, 6 Hooks).
+- Tests: `TestPlanGitDispatcher` (9 parametrisierte op-Routen, unbekannter/fehlender op,
+  None-args, kwargs, End-zu-End status); harte Zahlen 42/43 -> 34/35.
+
+### Analyse: 5 ungenutzte Plan-Tools (`references/ungenutzte-tools-analyse.md`)
+
+- Daten: 48.425 Calls (2026-11-10..22), 441 Plaene/2.696 Tasks; plan_time/duedate/
+  simulate(1)/decompose/sync praktisch 0; 4 von 5 fehlen im SKILL.md komplett;
+  plan_time hat keinen Consumer (time_tracking.json wird von keinem Tool gelesen).
+- Empfehlung: plan_duedate + plan_simulate behalten und per SKILL-Zeile/Description-Fix
+  triggern (simulate-Description "BEFORE plan_create" ist falsch); plan_time nur mit
+  Auto-Instrumentierung (Start/Stop + Anzeige) sonst entfernen; plan_decompose und
+  plan_sync in 0.8.0 entfernen (kein Trigger, kein Consumer, 504+499 Zeilen, 412 Test-Refs).
+
+### xdist-Flakes isoliert
+
+- `tests/conftest.py`: reset_shared_state ruft `plan_roadmap.reset_active_roadmap()` —
+  test_r14_fixes lekte die In-Memory-Roadmap in TestBuildRoadmapBanner.test_no_roadmap.
+- `tests/test_decompose_coverage.py::test_delegate_success`: patcht zusaetzlich
+  `plan_follow.plan_core._get_active_plan` (monkeypatch-Undo eines frueheren Tests
+  hinterlaesst ein echtes Modul-Attribut, das den tools.base-Patch aushebelt).
+
+### Limitations
+
+- Keine. Release-Stand: 2729 passed, 4 skipped (test_memory_integration), Coverage >= 91 %.
+
 ## [0.6.19] — 2026-12-22
 
 ### pre-commit-hook: Coverage-Meldung unterscheidet Testfehler von Coverage-Mangel
