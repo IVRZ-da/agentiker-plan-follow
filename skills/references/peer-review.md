@@ -3,8 +3,24 @@
 <!-- Ausgelagert aus skills/SKILL.md (0.6.13). Lazy: skill_view(name="plan-follow", file_path="references/peer-review.md") -->
 
 
-Johannes will vor der EXECUTE-Freigabe einen kritischen Zweitblick — **immer mit
-`deepseek-v4.1-flash`**, nicht mit MiniMax. Aufruf über `~/bin/peer-review`:
+Johannes will vor der EXECUTE-Freigabe einen kritischen Zweitblick. Dafuer
+liefert das Plugin die Profil-Distribution `profiles/peer-reviewer/` (Profil
+`peer-reviewer` mit SOUL.md und Skill `peer-review`); beim Laden/Anlegen wird
+es idempotent installiert (`scripts/setup_peer_review_profile.py`). Das Modell
+steht NICHT fest im Plugin: Dashboard-Feld `peer_review` (JSON
+`{"model": "", "provider": ""}`, Settings → Plugins → plan_follow; gespeichert
+unter `plugins.entries.agentiker-plan-follow.settings.peer_review.*`, Alt-Bestand
+`plan_follow` wird gelesen), leer = Modell/Provider des Hosts. Die Settings
+wirken nur bei der Neuanlage; ein bestehendes Profil wird nie ueberschrieben
+(manuell in `<profil>/config.yaml` aendern oder loeschen und neu anlegen).
+
+```
+hermes -p peer-reviewer -z "<vollstaendiger Review-Prompt>"
+scripts/setup_peer_review_profile.py --json        # Profil anlegen/pruefen (idempotent)
+```
+
+Ad-hoc auf dem Host bleibt `~/bin/peer-review` (Host-Skript, nicht Teil des
+Plugins) verfuegbar:
 
 ```
 peer-review                          # aktiver plan_follow-Plan

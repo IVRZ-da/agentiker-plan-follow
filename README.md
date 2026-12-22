@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 43 tools · 6 hooks · 13 templates · 2674 tests · 0.6.15
+> 43 tools · 6 hooks · 13 templates · 2697 tests · 0.6.17
 
-[![Version](https://img.shields.io/badge/version-0.6.15-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2674%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2697%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -57,6 +57,32 @@ cd agentiker-plan-follow
 pip install -e .
 ```
 
+### Peer-Review-Profil (`peer-reviewer`) und Dashboard-Konfiguration
+
+Das Plugin bringt die Profil-Distribution `profiles/peer-reviewer/` mit
+(SOUL.md, Skill `peer-review`, config.yaml-Vorlage). Beim Laden/Installieren
+wird das Profil `peer-reviewer` idempotent angelegt — existiert es schon,
+bleibt es unangetastet; manuell/pruefbar mit
+`scripts/setup_peer_review_profile.py` (`--json`, `--model`, `--provider`).
+
+Modell und Provider stehen NICHT fest im Plugin, sondern in den Plugin-Settings:
+Hermes-Dashboard → **Settings → Plugins → plan_follow** — ein Feld `peer_review`
+(JSON `{"model": "", "provider": ""}`; gespeichert unter
+`plugins.entries.agentiker-plan-follow.settings.peer_review` in `config.yaml`,
+Alt-Bestand `plan_follow` wird weiter gelesen). Leer = Modell und Provider des
+Hosts (Default-Profil). Die Settings werden nur beim erstmaligen Anlegen des
+Profils uebernommen; ein bestehendes Profil wird nie ueberschrieben (Aenderungen
+dort direkt in `~/.hermes/profiles/peer-reviewer/config.yaml` unter
+`model.default`/`model.provider`, oder Profil loeschen und neu anlegen). Der
+Reviewer laeuft in frischem Kontext mit eigenem Profil:
+
+```bash
+hermes -p peer-reviewer -z "<Review-Prompt>"
+```
+
+Zugangsdaten des Provider-Logins liegen im Profil (`~/.hermes/profiles/peer-reviewer/.env`
+bzw. Login); angelegt werden sie wie bei jedem Hermes-Profil vom Installierenden.
+
 ### Create and run a plan
 ```python
 # 1. Create a plan (template-based)
@@ -84,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.16-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2677%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2697%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.6.16
+**Version:** 0.6.17
 
-**Tests:** 2677 tests
+**Tests:** 2697 tests
 
 **Tools (42):**
 
@@ -196,6 +222,11 @@ Supply the tasks either as template=<name>... |
 
 ### Recent Changelog
 
+## [0.6.17] — 2026-12-21
+
+### Peer-Review-Profil `peer-reviewer` + Dashboard-Konfiguration
+
+
 ## [0.6.16] — 2026-12-21
 
 ### Latenz-Budget fuer den Turn-Banner
@@ -205,22 +236,6 @@ Supply the tasks either as template=<name>... |
 
 ### Mini-Ops: plan_search, plan_diff, plan_export
 
-
-## [0.6.14] — 2026-12-21
-
-### Stage-Bridge-Doku auf 0.6.12-Stand
-
-- `docs/STAGE_BRIDGE.md`: Adapter-Aufbau statt Vor-0.6.12-Prosa — Bridge ist
-  duenner Kompatibilitaets-Adapter (316 Zeilen), Logik in
-  `plan_stage/{state,gates,tool}.py`; Format/Migration (ab 0.6.10),
-  `save_stage_state` (Lock-Write + active.json-Sync), API-Tabelle um
-  `validate_ids`/`validate_state`/`guard_enabled` ergaenzt, Bridge-Abschnitt
-  in Betrieb, Verifikations-Kommando inkl. `test_bridge_characterization.py`.
-- `references/plan_stage.md`: Bridge-Eintrag auf den Adapter-Stand.
-- Tests: `tests/test_stage_bridge_doc.py` (7 Tests: Adapter-Prosa,
-  Zeilenangabe gegen die Datei, Negativ-Checks alter Aussagen, API-Tabelle
-  nennt nur echte Bridge-Attribute, keine duplizierte Logik in der Bridge,
-  Referenz nicht veraltet).
 
 <!-- END README_AUTO -->
 

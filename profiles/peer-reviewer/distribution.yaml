@@ -1,0 +1,12 @@
+name: peer-reviewer
+version: 0.1.0
+description: "Unabhängiger Peer-Reviewer für plan_follow — frischer Kontext, eigenes Profil mit SOUL.md und Skill peer-review."
+hermes_requires: ">=0.23.1"
+author: "Johannes Lettner"
+license: MIT
+distribution_owned:
+  - distribution.yaml
+  - profile.yaml
+  - config.yaml
+  - SOUL.md
+  - skills

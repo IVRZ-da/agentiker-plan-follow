@@ -348,11 +348,46 @@ def _inject_steering_hints() -> None:
         logger.warning("plan_follow: steering hints failed: %s", e)
 
 
+def _register_peer_review_profile(ctx: PluginContext) -> None:
+    """Profil ``peer-reviewer`` bei Laden/Installation anlegen (0.6.17, idempotent).
+
+    Modell/Provider: Settings ``peer_review.model`` / ``peer_review.provider``
+    (Dashboard: Settings -> Plugins -> plan_follow) ueber ``ctx.get_config``;
+    leer = Host-Standard. Existiert das Profil schon, bleibt es unangetastet.
+    Best effort: ein Fehler hier darf das Plugin nie am Laden hindern.
+    """
+    try:
+        from .peer_review_profile import ensure_peer_review_profile, setup_disabled
+
+        if setup_disabled():
+            return
+        model = provider = ""
+        try:
+            model = str(ctx.get_config("peer_review.model", default="") or "").strip()
+            provider = str(ctx.get_config("peer_review.provider", default="") or "").strip()
+        except Exception as e:
+            logger.debug("plan_follow: ctx.get_config nicht verfuegbar (%s)", e)
+        result = ensure_peer_review_profile(
+            Path(__file__).parent, model=model, provider=provider
+        )
+        status = result.get("status")
+        if status == "installed":
+            logger.info(
+                "plan_follow: Profil peer-reviewer angelegt (%s; Modell %s, Provider %s)",
+                result.get("profile_dir"), result.get("model") or "—", result.get("provider") or "—",
+            )
+        elif status not in ("already_exists", "no_distribution"):
+            logger.warning("plan_follow: Profil peer-reviewer nicht angelegt: %s", result.get("error"))
+    except Exception as e:  # pragma: no cover - darf register nie brechen
+        logger.debug("plan_follow: peer-reviewer-Profil-Setup uebersprungen: %s", e)
+
+
 def register(ctx: PluginContext) -> None:
     """Plugin entry point."""
     _mark_tools_eager()
     _register_tools(ctx)
     _register_hooks(ctx)
     _register_skill(ctx)
+    _register_peer_review_profile(ctx)
     _inject_steering_hints()
     logger.info("plan_follow plugin registered successfully")

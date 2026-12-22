@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.6.17] — 2026-12-21
+
+### Peer-Review-Profil `peer-reviewer` + Dashboard-Konfiguration
+
+- `plugin.yaml` `config_schema`: ein `dict`-Feld `peer_review`
+  (JSON `{"model": "", "provider": ""}`, Default `{}` = Host-Standard) →
+  Hermes-Dashboard Settings → Plugins → plan_follow. Gespeichert unter
+  `plugins.entries.agentiker-plan-follow.settings.peer_review.*` (echte
+  Manifest-ID; Alt-Bestand `plan_follow` wird weiter gelesen, `ctx.get_config`
+  via `peer_review.model` / `peer_review.provider`).
+- Profil-Distribution `profiles/peer-reviewer/` (`distribution.yaml`,
+  `profile.yaml`, `config.yaml`-Vorlage, `SOUL.md`,
+  `skills/peer-review/SKILL.md`) — eigener Reviewer-Agent mit SOUL und Skill,
+  Aufruf `hermes -p peer-reviewer -z "<prompt>"`.
+- `peer_review_profile.py` (neu): `ensure_peer_review_profile()` legt das Profil
+  idempotent an (existiert → `already_exists`, nie ueberschreiben), installiert
+  via `hermes_cli.profile_distribution.install_distribution` (Fallback
+  `hermes profile install <dir> --yes`), schreibt Modell/Provider aus den
+  Settings in `<profil>/config.yaml` (leer = Host-Modell), wirft nie.
+  Settings wirken nur bei der Neuanlage; bestehende Profile bleiben unangetastet.
+- `__init__.py`: `_register_peer_review_profile(ctx)` in `register()` — bei
+  Laden/Installation; aus unter `PLAN_FOLLOW_TEST_GUARD=1` oder
+  `PLAN_FOLLOW_SETUP_PROFILE=0`.
+- `scripts/setup_peer_review_profile.py` (neu): CLI (`--json`, `--model`,
+  `--provider`, `--plugin-root`).
+- Doku: `skills/SKILL.md` + `skills/references/` (`peer-review.md`) nennen kein
+  hartes Modell mehr, verweisen auf Profil + Dashboard-Feld; README-Abschnitt
+  „Peer-Review-Profil (peer-reviewer) und Dashboard-Konfiguration“.
+- Tests: `tests/test_peer_review_profile.py` (20 Tests) inkl. echter
+  hermes_cli-Installation in tmp-HERMES_HOME (`/tmp`; erster Lauf `installed`,
+  zweiter `already_exists`) und Dashboard-Roundtrip
+  (`hermes_cli.plugins_settings.plugin_settings_fields` liefert das
+  `peer_review`-dict als JSON-Feld zurueck).
+- Review-Fixes (deleg_f19a1afe): echte Plugin-ID `agentiker-plan-follow`
+  (Fallback `plan_follow`), dotted `config_schema`-Keys → `dict`-Feld
+  `peer_review` (der Settings-Hub liest Schema-Keys flach; dotted zeigte leer),
+  Doku-Pfade korrigiert, Skript-Beispiel ohne hartes Modell, e2e-Skip ueber
+  `HERMES_SRC` statt hartem Pfad.
+
 ## [0.6.16] — 2026-12-21
 
 ### Latenz-Budget fuer den Turn-Banner

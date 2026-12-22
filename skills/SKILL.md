@@ -252,6 +252,11 @@ Details und Fallen (`status: "passed"` oeffnet das Gate nicht, Issues zaehlen):
 
 ## Externer Peer Review (Standard bei jedem Nicht-Trivial-Plan)
 
-Vor jeder EXECUTE-Freigabe: `~/bin/peer-review` mit deepseek-v4.1-flash, Fakten ins
-`--context`-File. Aufrufbeispiele, Ablauf und "mehrere Artefakte auf einmal" in
-`references/peer-review.md`.
+Vor jeder EXECUTE-Freigabe: Peer Review ueber das mitgelieferte Profil
+`peer-reviewer` (`hermes -p peer-reviewer -z "<prompt>"`; eigenes Profil mit
+SOUL.md und Skill `peer-review`, Modell/Provider ueber das Dashboard-Feld
+`peer_review` (JSON `{"model","provider"}`, Settings -> Plugins -> plan_follow;
+gespeichert als `plugins.entries.agentiker-plan-follow.settings.peer_review.*`;
+leer = Host-Standard; wirkt nur bei der Neuanlage, bestehendes Profil bleibt
+unangetastet). Fakten ins `--context`-File bzw. in den Prompt. Aufrufbeispiele,
+Ablauf und "mehrere Artefakte auf einmal" in `references/peer-review.md`.
