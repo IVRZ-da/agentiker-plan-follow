@@ -24,10 +24,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=5", "pytest-xdist>=3", "ruff>=0.6"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Seriell lief die Suite 90-113 s; xdist (loadscope: Gruppen je Modul/Klasse,
+# kein Zerreissen von Fixtures) bringt sie auf ~20-30 s. Wer ohne xdist arbeiten
+# will: `pytest -p no:xdist -o addopts=""`.
+addopts = "-q -n auto --dist loadscope"
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",

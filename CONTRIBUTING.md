@@ -10,9 +10,12 @@ Hermes-Umgebung und findet dann weder `rich` noch `pytest`.
 # Interpreter bestimmen (der Pre-Commit-Hook nutzt denselben Weg)
 HERMES_PY="${HERMES_PYTHON:-$HOME/.hermes/hermes-agent/venv/bin/python3}"
 
-# Tests (voller Lauf, ~80 s)
+# Tests (voller Lauf, parallel via xdist aus addopts, ~25 s)
 cd ~/.hermes/plugins/plan_follow
 "$HERMES_PY" -m pytest tests/ -q
+
+# Seriell (ohne xdist, falls etwas parallel zickt)
+"$HERMES_PY" -m pytest tests/ -q -p no:xdist -o addopts=""
 
 # Einzelne Datei / Auswahl
 "$HERMES_PY" -m pytest tests/test_plan_create_contract.py -q -k normalize
@@ -25,9 +28,9 @@ ruff check .
 ```
 
 `pip install -e ".[dev]"` ist nur noetig, wenn du bewusst in einer eigenen
-Umgebung arbeiten willst (Optionale Extras: `pytest`, `pytest-cov`, `ruff`).
-Der Test-Suite ist es egal, solange `rich`, `PyYAML`, `pytest` und `pytest-cov`
-installiert sind.
+Umgebung arbeiten willst (Optionale Extras: `pytest`, `pytest-cov`, `pytest-xdist`,
+`ruff`). Der Test-Suite ist es egal, solange `rich`, `PyYAML`, `pytest`,
+`pytest-cov` und `pytest-xdist` installiert sind.
 
 ## Plugin Structure
 
