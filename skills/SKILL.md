@@ -1,6 +1,6 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 39 Tools, 4 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 43 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
 version: 1.9.0
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
@@ -110,7 +110,7 @@ Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
 | `remove-phase` | `phase` | Phase entfernen |
 | `delete` | `name` | Ganze Roadmap löschen |
 
-## Hooks (3)
+## Hooks (6)
 
 ### pre_llm_call — Task-Banner
 Injiziert einen Banner (alle 4 Turns bzw. sofort bei Task-Wechsel oder geänderter Zustands-Signatur) mit:
@@ -136,6 +136,18 @@ Bei erledigtem Plan ist der Banner stumm, bis auf zwei Zeilen, genau einmal pro 
 - Tool-Call-Tracking (duration, status, Kategorie)
 - Lock-Check bei schreibenden Zugriffen (andere Sessions blocken)
 - File-Logging in `.session-logs/` Verzeichnis
+
+### on_session_end — folgenlos
+Feuert am Ende jedes Turns (nicht am Session-Rand): räumt bewusst nichts auf.
+
+### on_session_finalize — Session-Grenze
+Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
+
+### pre_verify — Stage-Gate-Nudge
+`plan_stage.hooks`: meldet offene/rote Gates nach Edits (implement/verify).
+
+### subagent_stop — Review-Antwort
+`plan_stage.hooks`: Subagent-Review (JSON verdict+Nonce) → REVIEW.md + review-Gate.
 
 ## Verhalten
 

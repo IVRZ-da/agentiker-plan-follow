@@ -110,13 +110,13 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2705%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.6.17-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2710%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 **Version:** 0.6.17
 
-**Tests:** 2705 tests
+**Tests:** 2710 tests
 
-**Tools (42):**
+**Tools (43):**
 
 **Profiles:**
 
@@ -180,6 +180,13 @@ Supply the tasks either as template=<name>... |
 | `plan_select` | Switch to a different saved plan as the active one. |
 | `plan_suggest` | Suggest a plan decomposition for a goal by analyzing the project. |
 | `plan_template` | Manage user-defined plan templates. |
+
+
+### Plan Stage — Stage-Gate (1 Tools)
+
+| Tool | Description |
+|------|-------------|
+| `stage` | Stage-Gate fuer Code-Aufgaben: Stufen-State-Machine mit ausfuehrbaren Gates (verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/next/b... |
 
 
 ### Roadmap & Decomposition (3 Tools)

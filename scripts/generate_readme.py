@@ -27,7 +27,13 @@ TOOL_CATEGORIES = {
     "plan_git": "Git Integration — Branch, Commit, PR",
     "plan_cross_session": "Cross-Session — Locks, Notifications",
     "plan_time": "Time Tracking & Simulation",
+    # stage wird nicht in PLAN_TOOLS registriert (plan_stage/tool.py, eigener
+    # Handler), fehlte deshalb in der generierten Tabelle -> 42 statt 43.
+    "plan_stage": "Plan Stage — Stage-Gate",
 }
+
+# Tools, die nicht in PLAN_TOOLS stehen (eigener Handler, eigene Registrierung).
+EXTRA_TOOLS = ("stage",)
 
 TOOL_CATEGORY_MAP = {
     # Lifecycle
@@ -80,6 +86,8 @@ TOOL_CATEGORY_MAP = {
     # Time & Sim
     "plan_time": "plan_time",
     "plan_simulate": "plan_time",
+    # Stage
+    "stage": "plan_stage",
 }
 
 
@@ -100,12 +108,13 @@ class PlanFollowReadmeGenerator(ReadmeGenerator):
             # Match only "plan_xxx" inside the PLAN_TOOLS = [...] definition
             plan_tools_match = re.search(r'PLAN_TOOLS\s*=\s*\[(.*?)\]', text, re.DOTALL)
             tool_names = re.findall(r'"plan_\w+"', plan_tools_match.group(1) if plan_tools_match else "")
+            tool_names += [f'"{n}"' for n in EXTRA_TOOLS]
 
             for name in sorted(set(tool_names)):
                 name = name.strip('"')
                 cat_key = TOOL_CATEGORY_MAP.get(name, "plan_lifecycle")
                 category = TOOL_CATEGORIES.get(cat_key, "Other")
-                desc = descs.get(name, "—")
+                desc = descs.get(name) or self._extra_description(name)
                 # Shorten descriptions: first sentence only, strip "Parameters:..."
                 if "Parameters:" in desc:
                     desc = desc.split("Parameters:")[0].strip()
@@ -120,6 +129,18 @@ class PlanFollowReadmeGenerator(ReadmeGenerator):
                 tools.append({"name": name, "description": desc, "category": category})
 
         return tools
+
+    def _extra_description(self, name: str) -> str:
+        """Beschreibung fuer Tools ohne Eintrag in tools/descriptions.py (z.B. stage)."""
+        if name == "stage":
+            try:
+                sys.path.insert(0, str(self.plugin_dir.parent))
+                from plan_follow.plan_stage.tool import STAGE_SCHEMA
+
+                return str(STAGE_SCHEMA.get("description") or "—")
+            except Exception:
+                return "—"
+        return "—"
 
     def _read_descriptions(self) -> dict[str, str]:
         """Read descriptions from tools/descriptions.py."""
