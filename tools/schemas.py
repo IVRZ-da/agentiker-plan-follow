@@ -161,8 +161,8 @@ PER_TOOL_SCHEMAS = {
         "properties": {
             "op": {
                 "type": "string",
-                "enum": ["export", "diff", "template", "archive_stale", "analyze"],
-                "description": "export=Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates, archive_stale=alte Plaene archivieren, analyze=read-only Konsistenzbericht (Cap 50 Findings)",
+                "enum": ["export", "diff", "template", "archive_stale", "analyze", "stats"],
+                "description": "export=Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates, archive_stale=alte Plaene archivieren, analyze=read-only Konsistenzbericht (Cap 50 Findings), stats=read-only Kennzahlen (Status/Zykluszeit/Review/faellig)",
             },
             "plan_id": {"type": "string", "description": "export/diff: Plan-ID (default: aktiver Plan / alle)"},
             "output": {

@@ -78,7 +78,7 @@ def test_schema_has_op_enum_and_required():
     schema = schemas.PER_TOOL_SCHEMAS["plan_admin"]
     assert schema["required"] == ["op"]
     assert set(schema["properties"]["op"]["enum"]) == {
-        "export", "diff", "template", "archive_stale", "analyze",
+        "export", "diff", "template", "archive_stale", "analyze", "stats",
     }
     for param in ("plan_id", "output", "action", "name", "tasks", "description",
                   "review_profile", "older_than_days", "dry_run", "max_findings"):

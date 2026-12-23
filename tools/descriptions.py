@@ -87,8 +87,12 @@ TOOL_DESCRIPTIONS = {
         "Tasks ohne verify/files, verwaiste depends_on, offene Reviews/Waiver/Invalidiert, "
         "alte offene Tasks (>older_than_days), ueberfaellige due, Duplikat-Namen; max_findings "
         "default 50 (hard cap 50).\n"
+        "- op=stats: read-only Kennzahlen (plan_id optional, default aktiver Plan): Tasks "
+        "nach Status, Avg-/Median-Zykluszeit abgeschlossener Tasks (created_at->completed_at), "
+        "Review-Abdeckung, Waiver-/Invalidiert-Quote, ueberfaellige due; Tasks ohne "
+        "Zeitstempel werden ausgeschlossen und als missing gezaehlt.\n"
         "Read-only ausser output-Datei, template save/delete und archive_stale mit dry_run=false "
-        "(analyze schreibt nie)."
+        "(analyze/stats schreiben nie)."
     ),
     "plan_list": (
         "List plans, newest first. Default filter=open (nur aktive offene); filter=finished "

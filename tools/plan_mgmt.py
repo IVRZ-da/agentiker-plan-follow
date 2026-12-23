@@ -730,6 +730,164 @@ def analyze_plan_consistency(
     }
 
 
+def _stats_parse_dt(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def plan_stats(plan_id: str = "") -> dict:
+    """Read-only Kennzahlen eines Plans aus Task-Zeitstempeln (0.8.13, op=stats).
+
+    Missing-Policy: Tasks ohne (gueltigen) ``created_at``/``completed_at``
+    werden aus der jeweiligen Kennzahl ausgeschlossen und in ``missing``
+    gezaehlt (Alt-Tasks ohne Zeitstempel erscheinen dort). Zykluszeiten nur
+    fuer ``status=completed`` mit beiden Zeitstempeln und Delta >= 0.
+    """
+    pid = str(plan_id or "").strip() or str(STATE.active_plan_id or "")
+    if not pid:
+        return {"status": "error", "message": "Kein aktiver Plan und keine plan_id angegeben"}
+
+    from .base import _load_plan
+
+    plan = _load_plan(pid)
+    if not isinstance(plan, dict):
+        return {"status": "error", "message": f"Plan '{pid}' nicht gefunden"}
+    tasks = plan.get("tasks")
+    if not isinstance(tasks, dict):
+        tasks = {}
+
+    today = datetime.now(timezone.utc).date()
+    status_counts: dict[str, int] = {}
+    missing_created = 0
+    missing_completed = 0
+    missing_cycle = 0
+    invalid_cycle = 0
+    cycles: list[float] = []
+    review_required = 0
+    review_with_result = 0
+    review_pending = 0
+    waived = 0
+    invalidated = 0
+    overdue_due = 0
+    open_tasks = 0
+
+    for _tid, task in tasks.items():
+        if not isinstance(task, dict):
+            missing_created += 1
+            missing_completed += 1
+            continue
+        status = str(task.get("status") or "pending").strip().lower() or "pending"
+        status_counts[status] = status_counts.get(status, 0) + 1
+        is_open = status not in _ANALYZE_CLOSED_STATUSES
+        if is_open:
+            open_tasks += 1
+
+        created = _stats_parse_dt(task.get("created_at"))
+        completed = _stats_parse_dt(task.get("completed_at"))
+        if created is None:
+            missing_created += 1
+        if completed is None:
+            missing_completed += 1
+
+        if status == "completed":
+            if created is None or completed is None:
+                missing_cycle += 1
+            else:
+                delta = (completed - created).total_seconds()
+                if delta < 0:
+                    invalid_cycle += 1
+                else:
+                    cycles.append(delta)
+
+        profile = str(task.get("review_profile") or "none").strip().lower()
+        if profile not in ("none", ""):
+            review_required += 1
+            if task.get("review_result"):
+                review_with_result += 1
+            elif not task.get("review_waived") and not task.get("review_invalidated"):
+                review_pending += 1
+        if task.get("review_waived"):
+            waived += 1
+        if task.get("review_invalidated"):
+            invalidated += 1
+
+        if is_open:
+            due = _stats_parse_dt(task.get("due"))
+            if due is not None and due.astimezone(timezone.utc).date() < today:
+                overdue_due += 1
+
+    def _pct(part: int, base: int) -> float:
+        return round(part * 100.0 / base, 1) if base else 0.0
+
+    ordered = sorted(cycles)
+    if ordered:
+        n = len(ordered)
+        median = (ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2.0)
+        avg = sum(ordered) / n
+        cycle_time = {
+            "samples": n,
+            "avg_seconds": round(avg, 2),
+            "median_seconds": round(median, 2),
+            "min_seconds": round(ordered[0], 2),
+            "max_seconds": round(ordered[-1], 2),
+            "excluded_missing": missing_cycle,
+            "excluded_invalid": invalid_cycle,
+        }
+    else:
+        cycle_time = {
+            "samples": 0,
+            "avg_seconds": None,
+            "median_seconds": None,
+            "min_seconds": None,
+            "max_seconds": None,
+            "excluded_missing": missing_cycle,
+            "excluded_invalid": invalid_cycle,
+        }
+
+    return {
+        "status": "ok",
+        "plan_id": pid,
+        "read_only": True,
+        "tasks_total": len(tasks),
+        "tasks_by_status": dict(sorted(status_counts.items())),
+        "open_tasks": open_tasks,
+        "missing": {
+            "created_at": missing_created,
+            "completed_at": missing_completed,
+            "cycle": missing_cycle,
+        },
+        "cycle_time": cycle_time,
+        "review": {
+            "required": review_required,
+            "with_result": review_with_result,
+            "pending": review_pending,
+            "coverage_pct": _pct(review_with_result, review_required),
+            "waived": waived,
+            "waived_pct": _pct(waived, review_required),
+            "invalidated": invalidated,
+            "invalidated_pct": _pct(invalidated, review_required),
+        },
+        "overdue_due": overdue_due,
+    }
+
+
+def plan_admin_stats_tool(args: dict, **kwargs) -> str:
+    """Tool-Wrapper: plan_admin(op=stats, plan_id=...)."""
+    result = plan_stats(plan_id=str(args.get("plan_id") or ""))
+    if result.get("status") == "error":
+        return fmt_err(str(result.get("message") or "stats fehlgeschlagen"),
+                       title="⛔ stats")
+    return fmt_ok(result)
+
+
 def plan_admin_analyze_tool(args: dict, **kwargs) -> str:
     """Tool-Wrapper: plan_admin(op=analyze, plan_id=..., older_than_days=14)."""
     raw_days = args.get("older_than_days")
