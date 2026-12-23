@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.13] — 2026-12-23
+
+### Welle C: Qualitaet + Doku
+
+- **C1 Coverage-Core + Modul-Tests:** neue Testdateien fuer `plugin_api.py`,
+  `peer_review_profile.py`, `tools/session_register.py`, `tools/base.py`,
+  `__init__.py`, `plan_stage/gates.py`, `plan_stage/hooks.py` (+90 Tests).
+  Verbindliche Coverage-Schwelle in `.coveragerc` `[report] fail_under = 93`
+  (wirksam fuer lokale Laeufe und `scripts/pre-commit-hook`; der redundante
+  `[tool.coverage.report]`-Block in `pyproject.toml` ist entfernt, weil
+  coverage.py bei vorhandener `.coveragerc` nur diese liest). Volle Suite:
+  ~2.695 Tests, Coverage 93,8 % (TOTAL 10660/654).
+- **C3 Register-Nebenwirkungen entfernt:** Steering-Hint fuer `plan_create`
+  steht direkt in `tools/descriptions.py` (`TOOL_DESCRIPTIONS["plan_create"]`);
+  `_inject_steering_hints` + Laufzeit-Patch des globalen Registry-Schemas
+  sind geloescht. `ensure_peer_review_profile` fasst ein existierendes
+  `peer-reviewer`-Profil nicht mehr an (kein Backfill, kein Installer,
+  `model_filled=False`, Modell/Provider nur lesend); angelegt wird nur ein
+  fehlendes Profil.
+- **C4 `tools/task.py` gesplittet:** Logik in `tools/task_create.py`,
+  `tools/task_complete.py`, `tools/task_update.py`; `tools/task.py` ist reine
+  Re-Export-Fassade (alle bisherigen Namen inkl. privater Helfer und
+  Monkeypatch-Bruecken fuer `_save_plan`/`_load_plan`/`set_active_plan`
+  erhalten). Zyklen ueber Lazy-Wrapper geloest; Verhalten unveraendert.
+- **plan_create-Beschreibung gekuerzt** (Schema-Budget < 1850 Zeichen bleibt
+  eingehalten), README regeneriert.
+
 ## [0.8.12] — 2026-12-23
 
 ### Welle B: Tool-Surface + Audit

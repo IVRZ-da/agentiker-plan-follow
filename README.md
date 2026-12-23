@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2695 tests · 0.8.12
+> 27 tools · 6 hooks · 13 templates · 2695 tests · 0.8.13
 
-[![Version](https://img.shields.io/badge/version-0.8.12-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2695%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2695%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.12-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2695%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2695%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.12
+**Version:** 0.8.13
 
 **Tests:** 2695 tests
 
@@ -215,6 +215,11 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.13] — 2026-12-23
+
+### Welle C: Qualitaet + Doku
+
+
 ## [0.8.12] — 2026-12-23
 
 ### Welle B: Tool-Surface + Audit
@@ -224,26 +229,6 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Wellen A0–A2: Doku-Entlastung, Task-Zeitstempel, Hygiene/GC
 
-
-## [0.8.10] — 2026-12-22
-
-### plan_list-Default offen + plan_admin(op=archive_stale)
-
-- **`plan_list` zeigt per Default nur offene Plaene** (`filter=open`: nicht fertig, nicht
-  archiviert). Historie explizit: `all=true`, `filter=finished` oder `filter=all`;
-  `include_archived=true` nimmt Archiv-Plaene dazu (mit `all=true`/`filter=finished`).
-  Antwort enthaelt `filter`. Befund 22.12.: 444 Plaene, 418 fertig/abgebrochen — die
-  letzten 20 waren fast immer alt; offene Arbeit war unsichtbar.
-- **`plan_admin(op=archive_stale)`**: `older_than_days` (default 14), `dry_run`
-  (default true) meldet nur; `dry_run=false` verschiebt ins Archiv. Kriterium mtime der
-  Plan-Datei; geschont: aktiver Plan, Plaene aus `coord_state`-Sessions und aus dem
-  Session-Register (`session_plans/`); leere/kaputte Dateien bleiben liegen; max. 30
-  IDs je Antwort (`truncated`).
-- Schema/Description/SKILL nachgezogen (`plan_list`-Properties, `plan_admin`-Op +
-  `older_than_days`/`dry_run`). SKILL v1.11.9.
-- Tests: neu `tests/test_plan_lifecycle.py` (9: Default-Filter, Archiv-Ausschluss,
-  Preview/Apply, String-`dry_run`, session_register-Schutz, Cap 30, Fehler, kaputte
-  Dateien); `tests/test_plan_admin.py` Schema-Update.
 
 <!-- END README_AUTO -->
 
