@@ -950,7 +950,16 @@ def _save_plan_locked(plan: dict, expected_sig=None) -> None:
             existing = {}
         if isinstance(existing, dict) and existing.get("tasks"):
             try:
-                shutil.copy2(path, path.with_suffix(".json.bak"))
+                bak = path.with_suffix(".json.bak")
+                shutil.copy2(path, bak)
+                # copy2 uebernimmt die mtime des ALTEN Plans: ein seit >30 Tagen
+                # nicht gespeicherter Plan haette sonst einen "frischen" Backup
+                # mit altem Datum, den der TTL-Prunierer sofort loescht (Review
+                # a2, 23.12.). Backup-Zeitpunkt = jetzt.
+                try:
+                    os.utime(bak, None)
+                except OSError:
+                    pass
             except OSError:
                 logger.warning("plan backup failed for %s", path)
 

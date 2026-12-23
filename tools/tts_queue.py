@@ -304,13 +304,16 @@ def gc(
     liegt (Plan-Datei bleibt Wahrheit, siehe Modul-Docstring).
     """
     from .base import resolve_plans_dir
+    from .resolver import resolve_archive_dir
 
-    base = Path(plans_dir) if plans_dir is not None else Path(resolve_plans_dir())
+    gelesen_dir = Path(plans_dir) if plans_dir is not None else None
+    base = gelesen_dir if gelesen_dir is not None else Path(resolve_plans_dir())
+    archive = (gelesen_dir / "archived") if gelesen_dir is not None else Path(resolve_archive_dir())
 
     def _plan_exists(pid: str) -> bool:
         if not pid or pid == "*":
             return True
-        for cand in (base / f"{pid}.json", base / "archived" / f"{pid}.json"):
+        for cand in (base / f"{pid}.json", archive / f"{pid}.json"):
             try:
                 if cand.is_file():
                     return True
@@ -327,8 +330,16 @@ def gc(
         emitted = state.get("emitted") or {}
         new_emitted: dict = {}
         for key, value in emitted.items():
-            parts = str(key).split(":")
-            pid = parts[1] if len(parts) >= 2 and parts[0] == "epilogue" else str(key)
+            text = str(key)
+            # Plan-IDs koennen ':' enthalten (Altbestand): nur das bekannte
+            # "epilogue:"-Praefix abtrennen und den Session-Teil per rsplit
+            # entfernen — split(':')[1] wuerde 'foo:bar' zu 'foo' verkuerzen
+            # und den Merker eines existierenden Plans faelschlich loeschen.
+            if text.startswith("epilogue:"):
+                rest = text[len("epilogue:"):]
+                pid = rest.rsplit(":", 1)[0] if ":" in rest else rest
+            else:
+                pid = text
             if _plan_exists(pid):
                 new_emitted[key] = value
         events = []

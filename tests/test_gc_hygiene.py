@@ -116,3 +116,57 @@ def test_on_session_end_bleibt_folgenlos(monkeypatch):
     monkeypatch.setattr(tts_queue, "gc", lambda *a, **k: calls.append("gc") or {})
     plan_hooks.on_session_end(turn_id="t1", completed=True)
     assert calls == []
+
+
+def test_tts_gc_haelt_plan_id_mit_doppelpunkt(tmp_path):
+    """Legacy-Plan-IDs mit ':' duerfen nicht zu 'foo' abgeschnitten werden."""
+    pid = "foo:bar"
+    (tmp_path / f"{pid}.json").write_text("{}", encoding="utf-8")
+    tts_queue.reset()
+    tts_queue.commit_watermark(3, pid)
+    tts_queue.mark_emitted(tts_queue.epilogue_key(pid, "s1"))
+
+    res = tts_queue.gc(plans_dir=tmp_path)
+
+    assert res["removed"] == {"watermarks": 0, "emitted": 0, "events": 0}
+    state = tts_queue._read_unlocked()
+    assert pid in state["last_seq"]
+    assert tts_queue.epilogue_key(pid, "s1") in state["emitted"]
+
+
+def test_tts_gc_nutzt_konfiguriertes_archiv(monkeypatch, tmp_path):
+    plans = tmp_path / "plans"
+    archiv = tmp_path / "custom-archiv"
+    plans.mkdir()
+    archiv.mkdir()
+    (archiv / "alt-plan.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("plan_follow.plan_core.PLANS_DIR", plans)
+    monkeypatch.setattr("plan_follow.plan_core.ARCHIVE_DIR", archiv)
+    tts_queue.reset()
+    tts_queue.commit_watermark(4, "alt-plan")
+
+    res = tts_queue.gc()
+
+    assert res["removed"]["watermarks"] == 0
+    assert "alt-plan" in tts_queue._read_unlocked()["last_seq"]
+
+
+def test_frischer_backup_nach_langem_save_bleibt(monkeypatch, tmp_path):
+    """copy2 uebernimmt die alte mtime — der frische Backup darf nicht sofort verfallen."""
+    monkeypatch.setattr(plan_core, "PLANS_DIR", tmp_path)
+    monkeypatch.setattr(plan_core, "ARCHIVE_DIR", tmp_path / "archived")
+    monkeypatch.setattr(base_mod, "_bak_pruned_at", 0.0)
+    pid = "altplan"
+    path = tmp_path / f"{pid}.json"
+    plan = _plan_dict(pid)
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    _touch(path, 60)  # Plan seit 60 Tagen nicht gespeichert
+
+    plan["goal"] = "neu"
+    base_mod._save_plan(plan)
+
+    bak = tmp_path / f"{pid}.json.bak"
+    assert bak.exists()
+    assert time.time() - bak.stat().st_mtime < 5, "Backup-mtime muss Erstellzeit sein"
+    assert base_mod.prune_plan_backups(dir_path=tmp_path) == 0
+    assert bak.exists()
