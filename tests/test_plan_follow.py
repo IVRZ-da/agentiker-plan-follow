@@ -3525,3 +3525,20 @@ class TestPlanIdSanitizing:
 
         assert "/" not in pid and ":" not in pid
         assert (tmp_path / f"{pid}.json").exists(), "Datei muss am erwarteten Ort liegen"
+
+
+def test_plan_verify_ist_komplett_entfernt():
+    """0.8.12: plan_verify darf weder Export, Schema noch Description noch Registry-Eintrag sein."""
+    import plan_follow as plugin_init
+    from plan_follow import plan_tools
+    from plan_follow.tools.descriptions import TOOL_DESCRIPTIONS
+    from plan_follow.tools.schemas import PER_TOOL_SCHEMAS
+
+    assert not hasattr(plan_tools, "plan_verify_tool")
+    assert "plan_verify" not in PER_TOOL_SCHEMAS
+    assert "plan_verify" not in TOOL_DESCRIPTIONS
+    assert all(name != "plan_verify" for name, _handler in plugin_init.PLAN_TOOLS)
+    # interner Helper fuer Rueckwaertskompatibilitaet bleibt importierbar
+    from plan_follow.tools.auto import plan_verify_tool
+
+    assert callable(plan_verify_tool)
