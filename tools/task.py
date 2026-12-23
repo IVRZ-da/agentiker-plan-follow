@@ -54,6 +54,11 @@ def _default_review_profile() -> str:
     return os.environ.get("PLAN_FOLLOW_DEFAULT_REVIEW", "none").strip().lower() or "none"
 
 
+def _utc_now_iso() -> str:
+    """ISO-8601 UTC (Sekunden) fuer Task-Zeitstempel (A1, 0.8.11)."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optional[dict] = None,
                 repos: Optional[list[str]] = None, plan_id_override: str = "") -> Optional[str]:
     """Create a new plan and persist it. Returns plan_id (None bei leeren Tasks).
@@ -159,6 +164,8 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             # kind: review muss auf die Platte, sonst greift die Review-Ausnahme
             # nach einem Reload nicht mehr (is_review_task liest das Feld).
             "kind": t.get("kind", ""),
+            # A1 (0.8.11): optionale Zeitstempel; Altdaten ohne Felder bleiben gueltig.
+            "created_at": created,
         }
         # Stage-Opt-out per Flag (docs/STAGE_BRIDGE.md): nur die explizite
         # Verneinung wird persistiert; fehlt das Feld, ist Stage fuer Code-Tasks an.
@@ -227,6 +234,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
                     "review_profile": _default_review_profile(),
                     "review_result": None,
                     "depends_on": [],
+                    "created_at": created,
                 }
 
         plan["parallel_groups"] = {}
@@ -255,6 +263,8 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             if not tdef["depends_on"]:
                 plan["current_task"] = tid
                 tdef["status"] = "in_progress"
+                tdef["started_at"] = created
+                tdef["updated_at"] = created
                 break
 
     reset_tool_metrics()
@@ -472,6 +482,9 @@ def complete_task(task_id: str, review_waiver: Optional[dict] = None) -> dict:
 
     # Mark as completed
     task["status"] = "completed"
+    ts_completed = _utc_now_iso()
+    task["completed_at"] = ts_completed
+    task["updated_at"] = ts_completed
     if review_waiver:
         task["review_waived"] = dict(review_waiver)
         task.pop("review_invalidated", None)
@@ -561,6 +574,9 @@ def _activate_group(plan: dict, group: dict) -> Optional[str]:
         t = plan["tasks"].get(tid)
         if t and t.get("status") == "pending":
             t["status"] = "in_progress"
+            ts = _utc_now_iso()
+            t.setdefault("started_at", ts)
+            t["updated_at"] = ts
             _save_plan_state_to_memory(plan["plan_id"], tid, "in_progress")
             _auto_lock_task_files(t)
     return _find_next_in_group(plan, group)
@@ -677,6 +693,9 @@ def _advance_linear(plan: dict) -> None:
         reset_tool_metrics()
         plan["current_task"] = next_task
         plan["tasks"][next_task]["status"] = "in_progress"
+        ts_started = _utc_now_iso()
+        plan["tasks"][next_task].setdefault("started_at", ts_started)
+        plan["tasks"][next_task]["updated_at"] = ts_started
         _save_plan_state_to_memory(plan["plan_id"], next_task, "in_progress")
         _auto_lock_task_files(plan["tasks"][next_task])
     else:
@@ -921,6 +940,8 @@ def _apply_task_changes(task_id: str, task: dict, changes: dict, plan: dict) -> 
         if isinstance(val, str) and val in _SETTABLE_STATUSES and task.get("status") != val:
             task["status"] = val
             updated = True
+            if val == "in_progress" and not task.get("started_at"):
+                task["started_at"] = _utc_now_iso()
             # Abbrechen des current Task muss weiterziehen: sonst bleibt der
             # Plan auf einem abgebrochenen Task stehen, plan_complete meldet
             # "No active plan" und der Rest ist unerreichbar — der R13-22-
@@ -1012,6 +1033,10 @@ def mutate_task(task_id: str, changes: dict | None = None, plan_id: str = "",
         updated = True
     if not updated:
         return None
+
+    # A1 (0.8.11): jede echte Task-Mutation stempelt updated_at (nur bei updated=True).
+    if task is not None:
+        task["updated_at"] = _utc_now_iso()
 
     # bind VOR dem Save bestimmen: _save_plan setzt STATE.active_plan auf den
     # geschriebenen Plan, danach waere ein fremder plan_id "aktiv mit sich selbst".

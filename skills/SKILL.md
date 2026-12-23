@@ -172,6 +172,7 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
     gewünschte Gate; nur wenn Fehlen grün sein soll, gehört `! grep -q …` hin. Ein Auto-Fix,
     der `&& echo '✅ found'` anhängt, ändert die Semantik nicht und schreibt in fremde Befehle.
 - **TTS Marker:** `[TTS:event=plan_created]` bei create, `[TTS:event=task_completed]` bei complete
+- **Task-Zeitstempel (0.8.11):** optionale ISO-UTC-Felder `created_at`/`started_at`/`completed_at`/`updated_at` am Task; Altdaten ohne Felder bleiben gueltig.
 - **Cross-Session:** Sessions/Locks (opt-in `PLAN_FOLLOW_LOCKS=1`), Notifications via
   `coord_state.py`; Auto-Warnung an fremde Sessions opt-in `PLAN_FOLLOW_CROSS_NOTIFY=1`
   (Default aus, Notify-TTL 1 Tag).
