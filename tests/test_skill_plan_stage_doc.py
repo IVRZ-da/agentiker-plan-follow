@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_referenz_datei_existiert_und_deckt_die_regeln_ab():
-    text = (ROOT / "references" / "plan_stage.md").read_text(encoding="utf-8")
+    text = (ROOT / "skills" / "references" / "plan_stage.md").read_text(encoding="utf-8")
+    assert not (ROOT / "references" / "plan_stage.md").exists()
     for needle in (
         "stage=false", "docs", "research", "analysis", "spec", "ops",
         "auto_advanced", "review_result=pass", "STAGE_GATE_DATA_DIR",

@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "STAGE_BRIDGE.md"
 BRIDGE = ROOT / "plan_stage_bridge.py"
-REFERENZ = ROOT / "references" / "plan_stage.md"
+REFERENZ = ROOT / "skills" / "references" / "plan_stage.md"
 
 
 def _doc() -> str:

@@ -1,13 +1,13 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.9
+version: 1.11.10
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.9
+# Plan-Follow Skill v1.11.10
 
 **Plugin-provided skill (plan_follow plugin, v0.8.10).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
@@ -191,38 +191,9 @@ Plan sichern, Locks frei, Session abmelden, Diff-Snapshot, State-Slot frei.
 
 ## Architektur (seit v1.4.2)
 
-```
-plan_follow/
-├── __init__.py          — Plugin-Entry, 27 PER_TOOL_SCHEMAS, Steering Hints
-├── plan_core.py         — Re-Export Facade für tools/* (Rückwärtskompatibilität)
-├── plan_admin.py        — Dispatcher export/diff/template (seit 0.8.5)
-├── plan_tools.py        — Re-Export der 27 Tool-Handler (+ stage über plan_stage_bridge)
-├── plan_hooks.py        — pre_llm_call + post_tool_call
-├── plan_peer_review.py  — Auto Peer Review (8-Punkt-Checkliste + apply_findings)
-├── plan_review.py       — Review-Dispatch, Prompt-Builder, Coverage-Check, auto_review()
-├── plan_roadmap.py      — Roadmap YAML-CLI (11 Subcommands: status/show/to_plan/set/list/create/update/edit-phase/add-phase/remove-phase/delete)
-├── plan_templates.py    — Template-Engine (13 Built-in + User-Templates + YAML-Parser)
-├── plan_coverage.py     — pytest-cov Wrapper + Mutation Testing (mutmut)
-├── coord_state.py       — Cross-Session Koordination (Sessions, Locks, Notifications, atomic JSON)
-├── review_profiles.py   — 6 Review-Profil Definitionen
-├── _fmt.py              — Rich-Formatierung (fmt_ok/err/warn/table/banner/code/json)
-├── tools/               — plan_core Subpackage (10 + 3 Hilfsmodule)
-│   ├── base.py          — Module-State, Persistenz, Session-ID
-│   ├── coordination.py  — fts5-Memory-Spiegel, Git, Lock-Integration
-│   ├── task.py          — Task CRUD (create, complete, set_active)
-│   ├── status.py        — Status, Liste, Progress-Formatierung
-│   ├── plan_mgmt.py     — Abort, Delete, Due-Dates, Archive
-│   ├── auto.py          — Auto-Verify, Auto-Commit, Drift
-│   ├── review.py        — Review-Helper
-│   ├── health.py        — Health-Check
-│   ├── validation.py    — Plan-Validierung (DAG, orphan, profiles)
-│   ├── roadmap_data.py  — Roadmap-Datenfunktionen
-│   ├── state.py         — Shared mutable STATE (Singleton)
-│   ├── naming.py        — Plan-ID aus dem `goal` (nur `[a-z0-9-]`, kein Pfad)
-│   └── resolver.py      — Monkeypatch-safe Config-Resolution (einzige Pfadquelle)
-└── skills/
-    └── plan-follow.md   — Dieser Companion-Skill
-```
+Module und Verantwortlichkeiten: `references/architecture.md` (lazy laden mit
+`skill_view(name="plan-follow", file_path="references/architecture.md")`).
+`plan_core.py` ist Re-Export-Fassade, die Logik liegt im `tools/`-Subpackage.
 
 ## MCP-Server
 
@@ -261,10 +232,7 @@ Details und Fallen (`status: "passed"` oeffnet das Gate nicht, Issues zaehlen):
 ## Externer Peer Review (Standard bei jedem Nicht-Trivial-Plan)
 
 Vor jeder EXECUTE-Freigabe: Peer Review ueber das mitgelieferte Profil
-`peer-reviewer` (`hermes -p peer-reviewer -z "<prompt>"`; eigenes Profil mit
-SOUL.md und Skill `peer-review`, Modell/Provider ueber das Dashboard-Feld
-`peer_review` (JSON `{"model","provider"}`, Settings -> Plugins -> plan_follow;
-gespeichert als `plugins.entries.agentiker-plan-follow.settings.peer_review.*`;
-leer = Host-Standard; gesetzte Werte im Profil werden nie ueberschrieben, leere
-Modell-/Provider-Felder ergaenzt das Plugin beim Laden). Fakten ins `--context`-File bzw. in den Prompt. Aufrufbeispiele,
-Ablauf und "mehrere Artefakte auf einmal" in `references/peer-review.md`.
+`peer-reviewer` (`hermes -p peer-reviewer -z "<prompt>"`, Modell/Provider im
+Dashboard-Feld `peer_review`) oder `~/bin/peer-review`. Fakten ins `--context`-File,
+Findings mit Status FIXED/REJECTED dokumentieren. Aufrufe, Ablauf, Pitfalls:
+`references/peer-review.md`.

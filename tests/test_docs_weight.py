@@ -28,6 +28,8 @@ AUSGELAGERT = [
     "ops-infra-plaene-ohne-code.md",
     "review-workflow.md",
     "peer-review.md",
+    "plan_stage.md",
+    "architecture.md",
 ]
 
 
@@ -71,7 +73,13 @@ def test_keine_toten_doku_links():
     muster = re.compile(r"(?:references|docs/archive)/[A-Za-z0-9_.\-]+\.md")
     for datei in [ROOT / "CHANGELOG.md", *ROOT.glob("docs/**/*.md"), *ROOT.glob("references/*.md")]:
         for treffer in muster.findall(datei.read_text(encoding="utf-8")):
-            assert (ROOT / treffer).is_file(), f"{datei.name}: toter Link {treffer}"
+            ziel = ROOT / treffer
+            # Skill-Referenzen leben unter skills/references/ (seit 0.8.11);
+            # docs/-Links muessen aber zwingend im Root-Doku-Pfad existieren.
+            ok = ziel.is_file() or (
+                not treffer.startswith("docs/") and (SKILL_REF / Path(treffer).name).is_file()
+            )
+            assert ok, f"{datei.name}: toter Link {treffer}"
 
 
 def test_plan_roadmap_schema_budget():

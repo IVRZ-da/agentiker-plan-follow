@@ -205,19 +205,20 @@ def test_skill_nennt_die_echte_plugin_version():
 
 
 def test_skill_architektur_zahlen_stimmen():
-    """Architektur-Block nannte 24 PER_TOOL_SCHEMAS/24 Tool-Handler/12 Built-in (Stand 0.5.x)."""
+    """Architektur-Referenz nennt PER_TOOL_SCHEMAS/Tool-Handler/Built-in korrekt."""
     from plan_follow.plan_templates import BUILTIN_TEMPLATES
     from plan_follow.tools.schemas import PER_TOOL_SCHEMAS
 
+    arch = (PLUGIN_DIR / "skills" / "references" / "architecture.md").read_text(encoding="utf-8")
     erwartet = {
         "PER_TOOL_SCHEMAS": len(PER_TOOL_SCHEMAS),
         "Tool-Handler": len(PER_TOOL_SCHEMAS),
         "Built-in": len(BUILTIN_TEMPLATES),
     }
     for label, actual in erwartet.items():
-        m = re.search(rf"(\d+) {label}", SKILL_MD)
-        assert m, f"SKILL-Architektur ohne '{label}'"
-        assert int(m.group(1)) == actual, f"SKILL sagt {m.group(1)} {label}, echt {actual}"
+        m = re.search(rf"(\d+) {label}", arch)
+        assert m, f"architecture.md ohne '{label}'"
+        assert int(m.group(1)) == actual, f"architecture.md sagt {m.group(1)} {label}, echt {actual}"
 
 
 def test_skill_hooks_ueberschrift_und_abschnitte():
