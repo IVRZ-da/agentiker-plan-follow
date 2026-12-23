@@ -42,6 +42,14 @@ log_cli_level = "WARNING"
 line-length = 100
 target-version = "py311"
 
+# Coverage-Schwelle (0.8.13, c1b): verbindlich fuer volle Suite-Laeufe mit
+# Coverage. .coveragerc fuehrt die Quellen/Reports; die Schwelle gilt
+# zusaetzlich im Verify ueber --cov-fail-under=93.
+[tool.coverage.report]
+fail_under = 93
+precision = 2
+show_missing = true
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "S", "B", "SIM", "ARG", "PTH", "PL", "RUF"]
 ignore = [
