@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 27 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.13
+version: 1.11.14
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.13
+# Plan-Follow Skill v1.11.14
 
-**Plugin-provided skill (plan_follow plugin, v0.8.13).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.14).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 

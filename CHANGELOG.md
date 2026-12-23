@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.8.14] — 2026-12-23
+
+### Welle D: Metriken + Evidenz
+
+- **D1 `plan_admin(op=stats)`:** read-only Kennzahlen aus dem Plan-Dict
+  (nie Save, Bytes/mtime unveraendert): `tasks_total`, `tasks_by_status`,
+  `open_tasks`; `cycle_time {samples, avg_seconds, median_seconds,
+  min_seconds, max_seconds, excluded_missing, excluded_invalid}` (nur
+  `completed` mit beiden Stempeln und Delta >= 0); `review {required,
+  with_result, pending, coverage_pct, waived, waived_pct, invalidated,
+  invalidated_pct}`; `overdue_due` (offene Tasks, due UTC < heute);
+  Missing-Policy `missing {created_at, completed_at, cycle}` — Tasks ohne
+  gueltige Stempel (Alt-Tasks) werden ausgeschlossen und gezaehlt.
+- **D2 Verify-Evidenz:** `auto_verify_task` misst `duration_ms`;
+  `plan_complete(auto_verify)` schreibt per `mutate_task` (Lock/Konflikt)
+  `verify_last {ts, exit, duration_ms}` und `verify_history` (max 3) an den
+  Task — auch beim roten Pfad und Stage-Gate-Failed; skipped schreibt keine
+  Evidenz. `plan_status` zeigt `verify_last`/`verify_history`;
+  `plan_admin(op=stats)` ergaenzt `verify {runs, failed, failure_rate_pct,
+  tasks_with_evidence}` (exit != 0 = failed).
+- **D3 Akzeptanz-Checkliste:** optionales Task-Feld `acceptance` (Liste von
+  Strings) in `plan_create`/`plan_update` (String->Liste, Typvalidierung,
+  supported_keys); Templates feature/bugfix setzen Kriterien je Task
+  (builtin + YAML, expand_template substituiert); `plan_admin(op=analyze)`
+  meldet `missing_acceptance` (warning) fuer Tasks mit kind feature/bugfix
+  ohne nicht-leere acceptance-Liste + `summary.missing_acceptance`.
+  Schema-Budgets gehalten (plan_create < 1850, plan_update <= 1500 Zeichen).
+- README regeneriert; volle Suite ~2.7k Tests, Coverage ~93,8 %.
+
 ## [0.8.13] — 2026-12-23
 
 ### Welle C: Qualitaet + Doku
