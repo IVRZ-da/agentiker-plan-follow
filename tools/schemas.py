@@ -176,6 +176,7 @@ PER_TOOL_SCHEMAS = {
             "review_profile": {"type": "string", "description": "template save: Review-Profil"},
             "older_than_days": {"type": "integer", "description": "archive_stale/analyze: Mindestalter in Tagen (default 14)"},
             "dry_run": {"type": "boolean", "description": "archive_stale: nur melden, nicht verschieben (default true)"},
+            "force": {"type": "boolean", "description": "archive_stale: 7-Tage-Schutz fuer Plaene mit in_progress-Tasks umgehen (default false)"},
             "max_findings": {"type": "integer", "description": "analyze: Cap der Findings (default 50, max 50)"},
         },
         "required": ["op"],

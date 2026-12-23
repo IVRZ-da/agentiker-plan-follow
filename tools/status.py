@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -260,6 +261,7 @@ def plan_list_tool(args: dict, **kwargs) -> str:
         limit = 20
 
     all_plans = plan_core.list_plans(include_archived=include_archived)
+    stale_ids: list[str] = []
     if filter_mode == "open":
         all_plans = [
             p for p in all_plans
@@ -267,13 +269,33 @@ def plan_list_tool(args: dict, **kwargs) -> str:
         ]
     elif filter_mode == "finished":
         all_plans = [p for p in all_plans if p.get("finished")]
+    if filter_mode == "open":
+        # Stale-Hinweis (0.8.12): offene Plaene ohne Datei-Aktivitaet seit
+        # 14 Tagen. Zaehlt ALLE offenen (limit-unabhaengig); die Datei-mtime
+        # ist die Aktivitaet (jeder Save beruehrt sie).
+        stale_cutoff = time.time() - 14 * 86400
+        for p in all_plans:
+            try:
+                pfad = resolve_plans_dir() / f"{p.get('plan_id')}.json"
+                if pfad.stat().st_mtime < stale_cutoff:
+                    stale_ids.append(str(p.get("plan_id")))
+            except OSError:
+                continue
     total = len(all_plans)
     shown = all_plans[:limit] if limit and limit > 0 else all_plans
-    return fmt_ok({
+    payload = {
         "status": "ok",
         "filter": filter_mode,
         "count": len(shown),
         "total": total,
         "has_more": total > len(shown),
         "plans": shown,
-    })
+    }
+    if filter_mode == "open":
+        payload["stale_count"] = len(stale_ids)
+        if stale_ids:
+            payload["stale_hint"] = (
+                f"{len(stale_ids)} offene Plaene aelter als 14 Tage ohne Aktivitaet "
+                "(plan_admin op=analyze oder op=archive_stale)"
+            )
+    return fmt_ok(payload)

@@ -436,15 +436,23 @@ def restore_plan(plan_id: str) -> dict:
 # ─── Alte Plaene archivieren (0.8.10) ────────────────────────────────────────
 
 _STALE_ARCHIVE_LIST_CAP = 30
+_INPROGRESS_GRACE_DAYS = 7
 
 
-def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict:
+def archive_stale_plans(
+    older_than_days: int = 14,
+    dry_run: bool = True,
+    force: bool = False,
+) -> dict:
     """Plaene mit letzter Aktivitaet aelter als N Tage ins Archiv verschieben.
 
     Aktivitaet = mtime der Plan-Datei. Geschont werden der aktive Plan dieser
     Session und jeder Plan, auf den eine registrierte Session zeigt; leere oder
-    beschaedigte Dateien werden nie angefasst. ``dry_run=True`` (Default) meldet
-    nur. Rueckgabe: status preview|archived|error, count, candidates (max 30).
+    beschaedigte Dateien werden nie angefasst. Plaene mit in_progress-Tasks
+    werden zusaetzlich geschont, solange die mtime juenger als 7 Tage ist
+    (danach normaler Kandidat; ``force=True`` umgeht den 7-Tage-Schutz).
+    ``dry_run=True`` (Default) meldet nur. Rueckgabe: status preview|archived|
+    error, count, candidates (max 30), skipped_in_progress, force.
     """
     try:
         days = int(older_than_days)
@@ -484,6 +492,9 @@ def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict
         logger.debug("archive_stale: Session-Register nicht lesbar", exc_info=True)
 
     candidates: list[tuple[float, str]] = []
+    skipped_in_progress = 0
+    now_ts = time.time()
+    grace_cutoff = now_ts - _INPROGRESS_GRACE_DAYS * 86400
     for path in resolve_plans_dir().glob("*.json"):
         name = path.name
         if name == "plans_index.json" or ".conflict-" in name or name.endswith(".bak"):
@@ -504,6 +515,13 @@ def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict
             continue  # leere/beschaedigte Datei liegen lassen
         if pid in protected:
             continue
+        has_in_progress = any(
+            isinstance(t, dict) and t.get("status") == "in_progress"
+            for t in data["tasks"].values()
+        )
+        if has_in_progress and not force and mtime >= grace_cutoff:
+            skipped_in_progress += 1
+            continue
         candidates.append((mtime, pid))
 
     candidates.sort()
@@ -512,10 +530,13 @@ def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict
         "status": "preview" if dry_run else "archived",
         "older_than_days": days,
         "dry_run": bool(dry_run),
+        "force": bool(force),
         "count": len(ids),
         "candidates": ids[:_STALE_ARCHIVE_LIST_CAP],
         "truncated": len(ids) > _STALE_ARCHIVE_LIST_CAP,
         "protected": len(protected),
+        "skipped_in_progress": skipped_in_progress,
+        "in_progress_grace_days": _INPROGRESS_GRACE_DAYS,
     }
     if dry_run or not ids:
         return result
@@ -727,13 +748,14 @@ def plan_admin_analyze_tool(args: dict, **kwargs) -> str:
 
 
 def plan_archive_stale_tool(args: dict, **kwargs) -> str:
-    """Tool-Wrapper: plan_admin(op=archive_stale, older_than_days=14, dry_run=true)."""
+    """Tool-Wrapper: plan_admin(op=archive_stale, older_than_days=14, dry_run=true, force=false)."""
     from ..plan_templates import _as_bool
 
     dry_run = _as_bool(args.get("dry_run"), default=True)
+    force = _as_bool(args.get("force"), default=False)
     raw_days = args.get("older_than_days")
     days = 14 if raw_days in (None, "") else raw_days
-    result = archive_stale_plans(older_than_days=days, dry_run=dry_run)
+    result = archive_stale_plans(older_than_days=days, dry_run=dry_run, force=force)
     if result.get("status") == "error":
         return fmt_err(str(result.get("message") or "archive_stale fehlgeschlagen"),
                        title="⛔ archive_stale")

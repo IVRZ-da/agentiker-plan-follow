@@ -179,3 +179,95 @@ def test_archive_stale_ignoriert_kaputte_und_fremde_dateien(monkeypatch):
     res = archive_stale_plans(14, dry_run=True)
     assert res["status"] == "preview" and res["count"] == 0
     assert bad.exists() and empty.exists()
+
+
+# ─── B3 (0.8.12): in_progress-Schutz mit 7-Tage-Frist + Stale-Hinweis ────────
+
+
+def test_archive_stale_schont_frischen_in_progress_plan():
+    _write_plan("ip-frisch", ["in_progress"])
+    _age("ip-frisch", 3)
+    res = archive_stale_plans(1, dry_run=True)
+    assert res["status"] == "preview"
+    assert res["count"] == 0
+    assert res["skipped_in_progress"] == 1
+    assert res["in_progress_grace_days"] == 7
+    assert (plan_core.PLANS_DIR / "ip-frisch.json").is_file()
+
+
+def test_archive_stale_force_umgeht_in_progress_schutz():
+    _write_plan("ip-force", ["in_progress"])
+    _age("ip-force", 3)
+    preview = archive_stale_plans(1, dry_run=True, force=True)
+    assert preview["count"] == 1 and "ip-force" in preview["candidates"]
+    assert preview["force"] is True and preview["skipped_in_progress"] == 0
+
+    from plan_follow.plan_admin import plan_admin_tool
+
+    out = _parse(plan_admin_tool({
+        "op": "archive_stale", "older_than_days": 1,
+        "dry_run": False, "force": "true",
+    }))
+    assert out["status"] == "archived"
+    assert "ip-force" in out.get("archived_ids", [])
+    assert (plan_core.ARCHIVE_DIR / "ip-force.json").is_file()
+
+
+def test_archive_stale_alter_in_progress_nach_7_tagen_archivierbar():
+    _write_plan("ip-alt", ["in_progress"])
+    _age("ip-alt", 20)
+    res = archive_stale_plans(14, dry_run=True)
+    assert res["count"] == 1 and res["candidates"] == ["ip-alt"]
+    assert res["skipped_in_progress"] == 0
+
+    # 8 Tage: >7 (kein Schutz) aber <14 (default-Threshold) -> mit 5 Tagen Kandidat
+    _write_plan("ip-acht", ["in_progress"])
+    _age("ip-acht", 8)
+    res2 = archive_stale_plans(5, dry_run=True)
+    assert "ip-acht" in res2["candidates"] and res2["skipped_in_progress"] == 0
+
+
+def test_archive_stale_gemischt_frischer_und_alter_in_progress():
+    _write_plan("ip-frisch", ["in_progress"])
+    _age("ip-frisch", 2)
+    _write_plan("ip-alt", ["in_progress"])
+    _age("ip-alt", 15)
+    _write_plan("alt-pending", ["pending"])
+    _age("alt-pending", 15)
+
+    res = archive_stale_plans(1, dry_run=True)
+    assert set(res["candidates"]) == {"ip-alt", "alt-pending"}
+    assert res["skipped_in_progress"] == 1
+
+
+def test_plan_list_stale_hint_zaehlt_nur_offene_alte():
+    _write_plan("offen-alt", ["pending"])
+    _age("offen-alt", 20)
+    _write_plan("offen-neu", ["pending"])
+    _write_plan("fertig-alt", ["completed"])
+    _age("fertig-alt", 20)
+
+    out = _parse(status_mod.plan_list_tool({}))
+    assert out["filter"] == "open"
+    assert out["stale_count"] == 1
+    assert "1 offene Plaene aelter als 14 Tage" in out["stale_hint"]
+
+    fin = _parse(status_mod.plan_list_tool({"filter": "finished"}))
+    assert "stale_count" not in fin
+
+
+def test_plan_list_ohne_stale_kein_hint():
+    _write_plan("offen-frisch", ["pending"])
+    out = _parse(status_mod.plan_list_tool({}))
+    assert out["stale_count"] == 0
+    assert "stale_hint" not in out
+
+
+def test_plan_list_stale_hint_ist_limit_unabhaengig():
+    for idx in range(3):
+        _write_plan(f"alt-{idx}", ["pending"])
+        _age(f"alt-{idx}", 20)
+    out = _parse(status_mod.plan_list_tool({"limit": 1}))
+    assert len(out["plans"]) == 1
+    assert out["stale_count"] == 3
+    assert "3 offene Plaene" in out["stale_hint"]
