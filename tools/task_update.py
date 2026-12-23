@@ -362,6 +362,45 @@ def update_task(task_id: str, changes: dict, plan_id: str = "",
     return mutate_task(task_id, changes, plan_id, warnings_out=warnings_out)
 
 
+def record_verify_evidence(task_id: str, verify_result: dict | None,
+                           plan_id: str = "") -> bool:
+    """Schreibt Verify-Evidenz an den Task (0.8.13, D2).
+
+    ``verify_last = {ts, exit, duration_ms}`` und ``verify_history`` (max 3).
+    Nur echte Laeufe (status passed/failed) werden aufgezeichnet; ``skipped``
+    erzeugt keine Evidenz. Schreibpfad ist ``mutate_task`` (Lock, Konflikt-
+    pruefung, updated_at, Stage-Bridge). Wirft nie.
+    """
+    if not task_id or not isinstance(verify_result, dict):
+        return False
+    if str(verify_result.get("status") or "") not in ("passed", "failed"):
+        return False
+    try:
+        dur = verify_result.get("duration_ms")
+        duration_ms = max(0, int(dur)) if dur is not None else 0
+    except (TypeError, ValueError):
+        duration_ms = 0
+    entry = {
+        "ts": _utc_now_iso(),
+        "exit": verify_result.get("exit_code"),
+        "duration_ms": duration_ms,
+    }
+
+    def _apply(_plan: dict, task: dict) -> bool:
+        task["verify_last"] = dict(entry)
+        history = task.get("verify_history")
+        history = list(history) if isinstance(history, list) else []
+        history.append(dict(entry))
+        task["verify_history"] = history[-3:]
+        return True
+
+    try:
+        return mutate_task(task_id, {}, plan_id, apply=_apply) is not None
+    except Exception as exc:  # noqa: BLE001 — Evidenz darf Abschluss nie sprengen
+        logger.warning("record_verify_evidence fehlgeschlagen: %s", exc)
+        return False
+
+
 def set_active_plan(plan_id: str) -> bool:
     """Load a plan from disk and set it as active. Returns True on success."""
     plan = _load_plan(plan_id)

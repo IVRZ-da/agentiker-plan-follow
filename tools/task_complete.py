@@ -554,6 +554,12 @@ def _stage_verify_for_complete(plan_id, task_id) -> dict | None:
     return None
 
 
+def _record_verify_evidence(*args, **kwargs) -> bool:
+    """Lazy-Bruecke zu task_update.record_verify_evidence (Zyklus + Fassade)."""
+    from .task_update import record_verify_evidence as _impl
+    return _impl(*args, **kwargs)
+
+
 def plan_complete_tool(args: dict, **kwargs) -> str:
     """Complete the current task, verify it, advance to next."""
     task_id = args.get("task_id", "")
@@ -590,6 +596,7 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     if auto_verify:
         stage_verify_result = _stage_verify_for_complete(active_plan_id, task_id)
         if stage_verify_result is not None and stage_verify_result.get("status") == "failed":
+            _record_verify_evidence(task_id, stage_verify_result, active_plan_id or "")
             return fmt_err(
                 "Auto-verify failed (Stage-Gate) — task not completed.\n"
                 f"task_id: {task_id}  exit_code: {stage_verify_result.get('exit_code')}  "
@@ -680,6 +687,8 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
             time.sleep(3)  # Kurze Pause vor Retry
             verify_result = plan_core.auto_verify_task(verify_cmd, cwd=verify_cwd)
         if verify_result["status"] == "failed":
+            # Evidenz VOR dem Abbruch festhalten (D2, 0.8.13).
+            _record_verify_evidence(task_id, verify_result, active_plan_id or "")
             # Das Review-Ergebnis gehoert zum Stand VOR diesem Verify-Versuch.
             # Scheitert der Verify, ist es wertlos und wuerde das Gate dauerhaft
             # offen lassen (Bughunt 2026-11-22, P2/B-15).
@@ -715,6 +724,8 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
         drift_info["drift_reason"] = drift_report.get("reason", "")
 
     # Complete the task
+    if auto_verify:
+        _record_verify_evidence(task_id, verify_result, active_plan_id or "")
     try:
         result = plan_core.complete_task(task_id, review_waiver=review_waiver)
     except PlanConflictError as exc:

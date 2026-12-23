@@ -194,3 +194,24 @@ def test_schema_und_description_nennen_stats():
     from plan_follow.tools import descriptions, schemas
     assert "stats" in schemas.PER_TOOL_SCHEMAS["plan_admin"]["properties"]["op"]["enum"]
     assert "op=stats" in descriptions.TOOL_DESCRIPTIONS["plan_admin"]
+
+
+def test_stats_verify_fehlerquote_aus_history_und_last():
+    tasks = {
+        "a": _task(verify_history=[
+            {"ts": "2026-12-23T10:00:00+00:00", "exit": 0, "duration_ms": 1},
+            {"ts": "2026-12-23T10:01:00+00:00", "exit": 1, "duration_ms": 2},
+            {"ts": "2026-12-23T10:02:00+00:00", "exit": 0, "duration_ms": 3},
+        ]),
+        "b": _task(verify_last={"ts": "2026-12-23T10:03:00+00:00", "exit": 2,
+                                "duration_ms": 4}),
+        "c": _task(),  # keine Evidenz
+    }
+    _write_plan("stats-verify", tasks)
+    v = plan_stats("stats-verify")["verify"]
+    assert v == {
+        "runs": 4,
+        "failed": 2,
+        "failure_rate_pct": 50.0,
+        "tasks_with_evidence": 2,
+    }

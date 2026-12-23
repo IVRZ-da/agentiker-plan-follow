@@ -38,6 +38,11 @@ def get_plan_status() -> Optional[dict]:
             entry["review"] = "waived"
         elif tdef.get("review_invalidated"):
             entry["review"] = "invalidated"
+        # D2 (0.8.13): letzte Verify-Evidenz sichtbar machen.
+        if isinstance(tdef.get("verify_last"), dict):
+            entry["verify_last"] = dict(tdef["verify_last"])
+        if isinstance(tdef.get("verify_history"), list) and tdef["verify_history"]:
+            entry["verify_history"] = list(tdef["verify_history"])
         if status == "blocked":
             deps = [d for d in tdef.get("depends_on", [])
                     if plan["tasks"].get(d, {}).get("status") != "completed"]

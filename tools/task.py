@@ -87,6 +87,7 @@ from .task_update import (
     mutate_task,
     plan_select_tool,
     plan_update_tool,
+    record_verify_evidence,
     set_active_plan,
     update_task,
 )

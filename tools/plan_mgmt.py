@@ -778,6 +778,9 @@ def plan_stats(plan_id: str = "") -> dict:
     invalidated = 0
     overdue_due = 0
     open_tasks = 0
+    verify_runs = 0
+    verify_failed = 0
+    verify_tasks = 0
 
     for _tid, task in tasks.items():
         if not isinstance(task, dict):
@@ -818,6 +821,18 @@ def plan_stats(plan_id: str = "") -> dict:
             waived += 1
         if task.get("review_invalidated"):
             invalidated += 1
+
+        # D2: Verify-Fehlerquote aus Evidenz (verify_history, sonst verify_last).
+        entries = task.get("verify_history")
+        if not isinstance(entries, list) or not entries:
+            entries = [task["verify_last"]] if isinstance(task.get("verify_last"), dict) else []
+        task_entries = [e for e in entries if isinstance(e, dict)]
+        if task_entries:
+            verify_tasks += 1
+            for e in task_entries:
+                verify_runs += 1
+                if e.get("exit") != 0:
+                    verify_failed += 1
 
         if is_open:
             due = _stats_parse_dt(task.get("due"))
@@ -876,6 +891,12 @@ def plan_stats(plan_id: str = "") -> dict:
             "invalidated_pct": _pct(invalidated, review_required),
         },
         "overdue_due": overdue_due,
+        "verify": {
+            "runs": verify_runs,
+            "failed": verify_failed,
+            "failure_rate_pct": _pct(verify_failed, verify_runs),
+            "tasks_with_evidence": verify_tasks,
+        },
     }
 
 

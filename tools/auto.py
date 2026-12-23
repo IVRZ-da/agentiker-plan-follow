@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Optional
 
 from .. import plan_core
@@ -272,7 +273,13 @@ def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | Non
     Plan-Repo (siehe ``plan_verify_cwd``); ohne Angabe der Prozess-cwd.
     """
     if not verify_cmd or not verify_cmd.strip():
-        return {"status": "skipped", "message": "No verify command configured."}
+        return {"status": "skipped", "message": "No verify command configured.",
+                "duration_ms": 0}
+
+    _t0 = time.monotonic()
+
+    def _duration_ms() -> int:
+        return max(0, int(round((time.monotonic() - _t0) * 1000)))
 
     if timeout is None:
         timeout = _verify_timeout_default()
@@ -298,7 +305,8 @@ def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | Non
             env=_verify_env(),
         )
     except Exception as e:  # noqa: BLE001 — Startfehler = Verify fehlgeschlagen
-        return {"status": "failed", "message": str(e), "exit_code": None}
+        return {"status": "failed", "message": str(e), "exit_code": None,
+                "duration_ms": _duration_ms()}
 
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -315,6 +323,7 @@ def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | Non
             "stdout": (out or "")[-1000:],
             "stderr": (err or "")[-1000:],
             "killed_process_group": True,
+            "duration_ms": _duration_ms(),
         }
     except Exception as exc:  # noqa: BLE001 — Verify gilt rot, Tool darf nicht werfen
         _kill_process_group(proc)
@@ -322,6 +331,7 @@ def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | Non
             "status": "failed",
             "message": f"verify-Output nicht lesbar: {type(exc).__name__}: {exc}",
             "exit_code": None,
+            "duration_ms": _duration_ms(),
         }
 
     std_out = out[-1000:] if out else ""
@@ -331,6 +341,7 @@ def auto_verify_task(verify_cmd: str, timeout: int | None = None, cwd: str | Non
         "exit_code": proc.returncode,
         "stdout": std_out,
         "stderr": std_err,
+        "duration_ms": _duration_ms(),
     }
     hint = _environment_hint(std_err)
     if hint:
