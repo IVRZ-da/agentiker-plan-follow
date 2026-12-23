@@ -67,6 +67,9 @@ def test_prune_ttl_grenze_30_tage(tmp_path):
     drueber = tmp_path / "drueber.json.bak"
     knapp.write_text("{}", encoding="utf-8")
     drueber.write_text("{}", encoding="utf-8")
+    # aktive Plaene -> 30-Tage-TTL (nicht Waisen-TTL 14)
+    (tmp_path / "knapp.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "drueber.json").write_text("{}", encoding="utf-8")
     now = time.time()
     _touch(knapp, 29.5)
     _touch(drueber, 31)
@@ -74,6 +77,19 @@ def test_prune_ttl_grenze_30_tage(tmp_path):
     assert base_mod.prune_plan_backups(dir_path=tmp_path, now=now) == 1
     assert knapp.exists()
     assert not drueber.exists()
+
+
+def test_waise_verfaellt_nach_14_tagen(tmp_path):
+    jung = tmp_path / "waise-jung.json.bak"
+    alt = tmp_path / "waise-alt.json.bak"
+    for f in (jung, alt):
+        f.write_text("{}", encoding="utf-8")
+    _touch(jung, 10)
+    _touch(alt, 15)
+
+    assert base_mod.prune_plan_backups(dir_path=tmp_path) == 1
+    assert jung.exists()
+    assert not alt.exists()
 
 
 def test_prune_leeres_oder_fehlerndes_verzeichnis(tmp_path):

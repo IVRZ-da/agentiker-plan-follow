@@ -813,6 +813,7 @@ def plan_write_lock(plan_id: str, timeout: float = 5.0):
 
 
 _BAK_MAX_AGE_DAYS = 30
+_BAK_ORPHAN_AGE_DAYS = 14
 _BAK_PRUNE_INTERVAL = 3600.0
 _bak_pruned_at = 0.0
 
@@ -821,6 +822,7 @@ def prune_plan_backups(
     max_age_days: int = _BAK_MAX_AGE_DAYS,
     dir_path: Optional[Path] = None,
     now: Optional[float] = None,
+    orphan_age_days: int = _BAK_ORPHAN_AGE_DAYS,
 ) -> int:
     """Alte ``*.json.bak``-Backups der Plan-Dateien entfernen.
 
@@ -830,9 +832,15 @@ def prune_plan_backups(
     ``~/.hermes/plans`` (Befund 2026-12-22). Sehr alte Backups sind fuer die
     Recovery wertlos — TTL statt Anzahl, damit jeder Plan seine letzte Sicherung
     behaelt.
+
+    Waisen (keine passende ``<plan_id>.json`` mehr im Verzeichnis, z. B. nach
+    Archivieren/Loeschen) verfallen frueher: ``orphan_age_days`` (14) statt
+    ``max_age_days`` (30). Junge Backups bleiben in jedem Fall liegen.
     """
     directory = Path(dir_path) if dir_path is not None else Path(resolve_plans_dir())
-    cutoff = (time.time() if now is None else now) - max_age_days * 86400
+    now_ts = time.time() if now is None else now
+    cutoff = now_ts - max_age_days * 86400
+    orphan_cutoff = now_ts - orphan_age_days * 86400
     removed = 0
     try:
         kandidaten = list(directory.glob("*.json.bak"))
@@ -840,7 +848,9 @@ def prune_plan_backups(
         return 0
     for bak in kandidaten:
         try:
-            if bak.stat().st_mtime < cutoff:
+            plan_file = directory / (bak.name[: -len(".json.bak")] + ".json")
+            limit = cutoff if plan_file.is_file() else orphan_cutoff
+            if bak.stat().st_mtime < limit:
                 bak.unlink()
                 removed += 1
         except OSError:

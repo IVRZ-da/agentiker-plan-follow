@@ -532,6 +532,21 @@ def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict
     result["archived_ids"] = archived[:_STALE_ARCHIVE_LIST_CAP]
     if errors:
         result["errors"] = errors[:10]
+    # Hygiene (0.8.11): nach dem Archivieren liegen .bak-Waisen herum; alte
+    # Backups (TTL) und tts-Wasserzeichen nicht mehr existierender Plaene
+    # werden hier mit aufgeraeumt (best effort, Zaehler im Ergebnis).
+    try:
+        from .base import prune_plan_backups
+
+        result["backups_removed"] = prune_plan_backups()
+    except Exception:
+        logger.debug("archive_stale: bak prune failed", exc_info=True)
+    try:
+        from . import tts_queue
+
+        result["tts_gc"] = tts_queue.gc().get("removed")
+    except Exception:
+        logger.debug("archive_stale: tts gc failed", exc_info=True)
     return result
 
 

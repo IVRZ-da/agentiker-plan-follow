@@ -1743,6 +1743,22 @@ def on_session_finalize(**kwargs: Any) -> None:
         except Exception:
             logger.debug("on_session_finalize: diff snapshot failed", exc_info=True)
 
+        # 6. Hygiene am echten Sitzungsrand (0.8.11): alte .bak-Waisen (TTL) und
+        # tts-Wasserzeichen nicht mehr existierender Plaene aufraeumen. Bewusst
+        # hier statt in on_session_end (das feuert pro Turn, siehe oben).
+        try:
+            from .tools.base import prune_plan_backups
+
+            prune_plan_backups()
+        except Exception:
+            logger.debug("on_session_finalize: bak prune failed", exc_info=True)
+        try:
+            from .tools import tts_queue as _tts
+
+            _tts.gc()
+        except Exception:
+            logger.debug("on_session_finalize: tts gc failed", exc_info=True)
+
     except Exception as e:
         logger.warning("on_session_finalize failed (non-blocking): %s", e)
 

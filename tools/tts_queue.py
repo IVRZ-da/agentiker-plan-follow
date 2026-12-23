@@ -288,6 +288,71 @@ def reset() -> None:
         _write_unlocked(_empty_state())
 
 
+EVENT_TTL_DAYS = 14
+
+
+def gc(
+    max_age_days: int = EVENT_TTL_DAYS,
+    plans_dir=None,
+    now: Optional[float] = None,
+) -> dict:
+    """Aufraeumen: Watermarks/Merker fuer nicht mehr existierende Plaene + Event-TTL.
+
+    Befund 23.12.: 200 Events, 182 last_seq-Keys, 200 emitted-Keys / 123 KB; Keys
+    wuchsen mit jedem Plan, ohne dass je etwas entfernt wurde. Plaene gelten als
+    existent, wenn ``<plan_id>.json`` im Plaene-Verzeichnis oder in ``archived/``
+    liegt (Plan-Datei bleibt Wahrheit, siehe Modul-Docstring).
+    """
+    from .base import resolve_plans_dir
+
+    base = Path(plans_dir) if plans_dir is not None else Path(resolve_plans_dir())
+
+    def _plan_exists(pid: str) -> bool:
+        if not pid or pid == "*":
+            return True
+        for cand in (base / f"{pid}.json", base / "archived" / f"{pid}.json"):
+            try:
+                if cand.is_file():
+                    return True
+            except OSError:
+                return True
+        return False
+
+    now_ts = time.time() if now is None else now
+    cutoff = now_ts - max_age_days * 86400
+    with _locked():
+        state = _read_unlocked()
+        marks = state.get("last_seq") or {}
+        new_marks = {k: v for k, v in marks.items() if _plan_exists(str(k))}
+        emitted = state.get("emitted") or {}
+        new_emitted: dict = {}
+        for key, value in emitted.items():
+            parts = str(key).split(":")
+            pid = parts[1] if len(parts) >= 2 and parts[0] == "epilogue" else str(key)
+            if _plan_exists(pid):
+                new_emitted[key] = value
+        events = []
+        for event in state.get("events") or []:
+            try:
+                ts = float(event.get("ts") or 0)
+            except (TypeError, ValueError):
+                ts = 0.0
+            if ts and ts < cutoff:
+                continue
+            events.append(event)
+        removed = {
+            "watermarks": len(marks) - len(new_marks),
+            "emitted": len(emitted) - len(new_emitted),
+            "events": len(state.get("events") or []) - len(events),
+        }
+        if any(removed.values()):
+            state["last_seq"] = new_marks
+            state["emitted"] = new_emitted
+            state["events"] = events[-MAX_EVENTS:]
+            _write_unlocked(state)
+        return {"status": "ok", "removed": removed}
+
+
 def describe() -> Optional[str]:
     """Kurzbeschreibung fuer Diagnose (read-only)."""
     state = _read_unlocked()
