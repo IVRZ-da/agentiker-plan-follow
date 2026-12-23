@@ -80,8 +80,11 @@ def test_alle_finding_typen_und_summary():
     assert by_type["orphan_depends_on"][0]["task_id"] == "t_orphan"
     assert by_type["review_waived"][0]["severity"] == "info"
     assert {f["task_id"] for f in by_type["duplicate_name"]} == {"t_dup1", "t_dup2"}
-    # Severity-Sortierung: error zuerst
+    # Severity-Sortierung: error zuerst, dann warning, dann info (stabil)
     assert res["findings"][0]["severity"] == "error"
+    ranks = {"error": 0, "warning": 1, "info": 2}
+    sev_seq = [ranks[f["severity"]] for f in res["findings"]]
+    assert sev_seq == sorted(sev_seq)
     summary = res["summary"]
     assert summary["review_pending"] == 1
     assert summary["waived"] == 1 and summary["invalidated"] == 1
@@ -174,3 +177,39 @@ def test_plan_datei_mtime_bleibt_auch_bei_findings_unveraendert():
     os.utime(path, (1_600_000_000, 1_600_000_000))
     analyze_plan_consistency(plan_id="analyze-mtime")
     assert int(path.stat().st_mtime) == 1_600_000_000
+
+
+def test_task_mit_files_aber_ohne_verify_ist_ok():
+    tasks = {
+        "t_files": _task(name="Mit Files", verify="", files=["a.py"]),
+        "t_globs": _task(name="Mit Globs", verify="", files=[], globs=["src/*.py"]),
+    }
+    _write_plan("analyze-files", tasks)
+    res = analyze_plan_consistency(plan_id="analyze-files")
+    assert res["counts"]["type"].get("missing_verify", 0) == 0
+
+
+def test_ungueltige_zeitstempel_werden_ignoriert():
+    tasks = {
+        "t_created": {**_task(name="BadCreated"), "created_at": "kein-datum"},
+        "t_due": {**_task(name="BadDue"), "due": "morgen-irgendwann"},
+    }
+    _write_plan("analyze-badts", tasks)
+    res = analyze_plan_consistency(plan_id="analyze-badts")
+    types = res["counts"]["type"]
+    assert "stale_open_task" not in types and "overdue_due" not in types
+
+
+def test_overdue_due_vergleicht_utc_datum_nicht_lokales():
+    """due mit Nicht-UTC-Offset: lokales Datum = heute, UTC-Datum = gestern -> ueberfaellig."""
+    today_utc = datetime.now(timezone.utc).date()
+    yesterday = today_utc - timedelta(days=1)
+    utc_dt = datetime.combine(yesterday, datetime.min.time(), tzinfo=timezone.utc).replace(hour=23)
+    plus14 = timezone(timedelta(hours=14))
+    local_dt = utc_dt.astimezone(plus14)
+    assert local_dt.date() != utc_dt.date()
+    tasks = {"t_due": _task(name="TZ Overdue", due=local_dt.isoformat())}
+    _write_plan("analyze-tz", tasks)
+    res = analyze_plan_consistency(plan_id="analyze-tz")
+    overdue = [f for f in res["findings"] if f["type"] == "overdue_due"]
+    assert len(overdue) == 1 and overdue[0]["task_id"] == "t_due"

@@ -665,9 +665,11 @@ def analyze_plan_consistency(
                 add("stale_open_task", "warning", tid,
                     f"Offen seit {age} Tagen (> {days})")
             due = _parse_dt(task.get("due"))
-            if due is not None and due.date() < today:
-                add("overdue_due", "warning", tid,
-                    f"Faellig seit {due.date().isoformat()}")
+            if due is not None:
+                due_utc_date = due.astimezone(timezone.utc).date()
+                if due_utc_date < today:
+                    add("overdue_due", "warning", tid,
+                        f"Faellig seit {due_utc_date.isoformat()}")
 
         name = str(task.get("name") or "").strip().casefold()
         if name:
