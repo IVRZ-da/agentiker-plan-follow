@@ -61,9 +61,11 @@ def test_register_skills_ohne_datei(monkeypatch, tmp_path):
     assert called == []
 
 
-def test_inject_steering_hints_import_fehler(monkeypatch):
-    monkeypatch.setitem(sys.modules, "tools.registry", None)
-    plugin._inject_steering_hints()  # ImportError-Zweig geloggt
+def test_steering_hint_kommt_aus_description_quelle():
+    from plan_follow.tools.descriptions import TOOL_DESCRIPTIONS
+    desc = TOOL_DESCRIPTIONS["plan_create"]
+    assert "After creating a plan, call plan_current()" in desc
+    assert not hasattr(plugin, "_inject_steering_hints")
 
 
 def test_register_peer_review_profile_fehlerstatus(monkeypatch, caplog):

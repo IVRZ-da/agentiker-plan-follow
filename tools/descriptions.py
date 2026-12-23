@@ -9,7 +9,9 @@ TOOL_DESCRIPTIONS = {
         "Every verify command must be able to fail (no echo/true/$? masks).\n"
         "Auto peer review runs before persisting: may repair verify/files; a critical "
         "finding stops the plan (status=error).\n"
-        "Returns status, plan_id, current_task, compact peer_review."
+        "Returns status, plan_id, current_task, compact peer_review.\n"
+        "After creating a plan, call plan_current() to see the first task. Complete tasks in "
+        "order: plan_complete(task_id) when done, then plan_current() shows the next one."
     ),
     "plan_current": (
         "Show the current task. ONLY ONE task is returned at a time — "

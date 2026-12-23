@@ -4,7 +4,7 @@ import logging
 import pathlib
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -139,63 +139,18 @@ class TestRegisterSkill:
             assert "plan" in skill["description"].lower()
 
 
-# ─── _inject_steering_hints ───────────────────────────────────────────────────
+# ─── Steering-Hint in der Description-Quelle (0.8.13, c3) ────────────────────
 
-class TestInjectSteeringHints:
-    def test_does_not_deregister_builtin_tools(self):
-        """Kein deregister: das Builtin heisst ``todo_list``, ein Tool ``todo`` gibt es nicht."""
-        from plan_follow.__init__ import _inject_steering_hints
-        registry = MagicMock()
-        registry.get_entry.return_value = None
-        with patch.dict("sys.modules", {"tools.registry": MagicMock(registry=registry)}):
-            _inject_steering_hints()
-        registry.deregister.assert_not_called()
+class TestSteeringHintQuelle:
+    def test_hint_steht_in_plan_create_description(self):
+        from plan_follow.tools.descriptions import TOOL_DESCRIPTIONS
+        desc = TOOL_DESCRIPTIONS["plan_create"]
+        assert "After creating a plan, call plan_current()" in desc
+        assert "plan_complete(task_id)" in desc
 
-    def test_adds_hint_to_plan_create(self):
-        """plan_create gets a steering hint appended."""
-        from plan_follow.__init__ import _inject_steering_hints
-        mock_entry = MagicMock()
-        mock_entry.schema = {"description": "Create a plan."}
-        registry = MagicMock()
-        registry.get_entry.return_value = mock_entry
-
-        with patch.dict("sys.modules", {"tools.registry": MagicMock(registry=registry)}):
-            _inject_steering_hints()
-
-        registry.get_entry.assert_any_call("plan_create")
-        assert "plan_current" in mock_entry.schema["description"]
-
-    def test_handles_import_error(self):
-        """Silently handles ImportError when tools.registry not available."""
-        from plan_follow.__init__ import _inject_steering_hints
-        with patch.dict("sys.modules", {}):
-            # Should not raise
-            _inject_steering_hints()
-
-    def test_handles_registry_exception(self, caplog):
-        """Handles generic exception from registry gracefully."""
-        from plan_follow.__init__ import _inject_steering_hints
-        registry = MagicMock()
-        registry.get_entry.side_effect = RuntimeError("Registry error")
-
-        with patch.dict("sys.modules", {"tools.registry": MagicMock(registry=registry)}):
-            _inject_steering_hints()  # darf nicht raisen
-        assert "steering hints failed" in caplog.text
-
-    def test_skips_hint_when_already_present(self):
-        """Does not add duplicate hint to plan_create description."""
-        from plan_follow.__init__ import _inject_steering_hints
-        hint = "\n\nAfter creating a plan, call plan_current() to see the first task. Complete tasks in order: plan_complete(task_id) when done, then plan_current() shows the next one."  # noqa: E501
-        mock_entry = MagicMock()
-        mock_entry.schema = {"description": "Basic creation." + hint}
-        registry = MagicMock()
-        registry.get_entry.return_value = mock_entry
-
-        with patch.dict("sys.modules", {"tools.registry": MagicMock(registry=registry)}):
-            _inject_steering_hints()
-
-        # Description should not be modified since hint is already present
-        assert mock_entry.schema["description"] == "Basic creation." + hint
+    def test_kein_registry_patch_mehr(self):
+        import plan_follow
+        assert not hasattr(plan_follow, "_inject_steering_hints")
 
 
 # ─── register ─────────────────────────────────────────────────────────────────
@@ -208,15 +163,13 @@ class TestRegister:
 
         with patch("plan_follow.__init__._register_tools") as mock_tools, \
              patch("plan_follow.__init__._register_hooks") as mock_hooks, \
-             patch("plan_follow.__init__._register_skill") as mock_skill, \
-             patch("plan_follow.__init__._inject_steering_hints") as mock_hints:
+             patch("plan_follow.__init__._register_skill") as mock_skill:
 
             register(ctx)
 
         mock_tools.assert_called_once_with(ctx)
         mock_hooks.assert_called_once_with(ctx)
         mock_skill.assert_called_once_with(ctx)
-        mock_hints.assert_called_once()
 
     def test_creates_log_message(self, caplog):
         """Register logs success message."""
@@ -226,8 +179,7 @@ class TestRegister:
 
         with patch("plan_follow.__init__._register_tools"), \
              patch("plan_follow.__init__._register_hooks"), \
-             patch("plan_follow.__init__._register_skill"), \
-             patch("plan_follow.__init__._inject_steering_hints"):
+             patch("plan_follow.__init__._register_skill"):
 
             register(ctx)
 

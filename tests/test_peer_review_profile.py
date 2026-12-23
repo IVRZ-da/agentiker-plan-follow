@@ -282,22 +282,25 @@ def _existing_profile(tmp_path, model_default="", model_provider=""):
     return target
 
 
-def test_existierendes_profil_ergaenzt_leere_modellfelder(plugin_root, tmp_path):
+def test_existierendes_profil_wird_nicht_angefasst(plugin_root, tmp_path):
+    """Regression c3: vorhandenes Profil bleibt byte-identisch, kein Backfill."""
     target = _existing_profile(tmp_path)
+    vorher = (target / "config.yaml").read_bytes()
     calls = []
+    dir_calls = []
     res = prp.ensure_peer_review_profile(
         plugin_root,
         settings={"peer_review": {"model": "m-neu", "provider": "p-neu"}},
         host_config={},
         profile_exists_fn=lambda name: True,
-        profile_dir_fn=lambda name: target,
+        profile_dir_fn=lambda name: dir_calls.append(name) or target,
         installer=_installer(calls, tmp_path),
     )
-    assert res["status"] == "already_exists" and res["model_filled"] is True
-    assert calls == []
-    cfg = yaml.safe_load((target / "config.yaml").read_text(encoding="utf-8"))
-    assert cfg["model"] == {"default": "m-neu", "provider": "p-neu"}
-    assert json.loads(cfg["toolsets"]) == ["terminal", "file"]
+    assert res["status"] == "already_exists" and res["model_filled"] is False
+    assert res["model"] == "m-neu" and res["provider"] == "p-neu"
+    assert calls == [] and dir_calls == []
+    assert (target / "config.yaml").read_bytes() == vorher
+    assert not list(target.glob("config.yaml.tmp-*"))
 
 
 def test_existierendes_profil_gesetzte_werte_bleiben(plugin_root, tmp_path):

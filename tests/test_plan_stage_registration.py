@@ -119,8 +119,7 @@ def test_register_entrypoint_registriert_stage():
 
     ctx = RegistryCtx()
     with patch.object(plan_follow, "_mark_tools_eager"), \
-            patch.object(plan_follow, "_register_skill"), \
-            patch.object(plan_follow, "_inject_steering_hints"):
+            patch.object(plan_follow, "_register_skill"):
         plan_follow.register(ctx)
     assert "stage" in ctx.tools
     assert "pre_verify" in ctx.hooks

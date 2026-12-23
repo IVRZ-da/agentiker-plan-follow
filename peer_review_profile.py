@@ -226,9 +226,10 @@ def ensure_peer_review_profile(
 ) -> dict:
     """Legt das Profil ``peer-reviewer`` idempotent an (nie ueberschreiben).
 
-    Existiert das Profil, bleibt es unangetastet bis auf leere Modell-/Provider-
-    Felder: ein leeres ``model.default``/``model.provider`` wird aus Settings
-    bzw. Host ergaenzt, ein gesetzter Wert nie ueberschrieben (``model_filled``).
+    Existiert das Profil, wird es NIE angefasst (kein Schreibzugriff, kein
+    Backfill, kein Installer): ``model_filled`` ist dann ``False``, Modell und
+    Provider werden nur lesend aufgeloest. Angelegt und beschrieben wird nur
+    ein fehlendes Profil.
 
     Rueckgabe: ``{"status": "already_exists"|"installed"|"no_distribution"|"error", ...}``.
     Wirft nicht — der Aufrufer (Hook/Register) darf nie am Profil scheitern.
@@ -250,20 +251,18 @@ def ensure_peer_review_profile(
     exists = profile_exists_fn or _default_profile_exists
     try:
         if exists(PROFILE_NAME):
-            filled = False
+            # Bestehendes Profil ist unantastbar: kein Schreibzugriff, kein
+            # Backfill, kein Installer. Modell/Provider nur lesend aufloesen
+            # (Anzeige in Status/Rueckgabe).
             resolved_model = resolved_provider = ""
             try:
                 resolved_model, resolved_provider = _resolve()
-                dir_fn = profile_dir_fn or _default_profile_dir
-                filled = _write_model_into_profile(
-                    dir_fn(PROFILE_NAME), resolved_model, resolved_provider, only_empty=True
-                )
             except Exception as e:
-                logger.debug("peer_review_profile: leere Modellfelder nicht ergaenzt: %s", e)
+                logger.debug("peer_review_profile: Modell/Provider nicht lesbar: %s", e)
             return {
                 "status": "already_exists",
                 "profile": PROFILE_NAME,
-                "model_filled": filled,
+                "model_filled": False,
                 "model": resolved_model,
                 "provider": resolved_provider,
             }

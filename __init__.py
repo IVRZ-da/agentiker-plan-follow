@@ -309,28 +309,6 @@ def _register_skill(ctx: PluginContext) -> None:
     logger.info("plan_follow: Companion-Skill registriert (%s)", skill_path.name)
 
 
-def _inject_steering_hints() -> None:
-    """Add usage hints to tool descriptions.
-
-    Kein Deregister des Builtin ``todo_list``: das Tool heisst nicht ``todo``,
-    ein Deregister waere ein No-op mit irrefuehrender Logzeile.
-    """
-    try:
-        from tools.registry import registry
-
-        hints = [
-            ("plan_create", "\n\nAfter creating a plan, call plan_current() to see the first task. Complete tasks in order: plan_complete(task_id) when done, then plan_current() shows the next one."),
-        ]
-        for tool_name, hint_text in hints:
-            entry = registry.get_entry(tool_name)
-            if entry and "description" in entry.schema and hint_text not in entry.schema.get("description", ""):
-                entry.schema["description"] = entry.schema.get("description", "") + hint_text
-    except ImportError:
-        logger.warning("plan_follow: could not import tools.registry — steering hints skipped")
-    except Exception as e:
-        logger.warning("plan_follow: steering hints failed: %s", e)
-
-
 def _register_peer_review_profile(ctx: PluginContext) -> None:
     """Profil ``peer-reviewer`` bei Laden/Installation anlegen (0.6.17, idempotent).
 
@@ -372,5 +350,4 @@ def register(ctx: PluginContext) -> None:
     _register_hooks(ctx)
     _register_skill(ctx)
     _register_peer_review_profile(ctx)
-    _inject_steering_hints()
     logger.info("plan_follow plugin registered successfully")
