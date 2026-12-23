@@ -550,6 +550,180 @@ def archive_stale_plans(older_than_days: int = 14, dry_run: bool = True) -> dict
     return result
 
 
+_ANALYZE_MAX_FINDINGS = 50
+_ANALYZE_CLOSED_STATUSES = ("completed", "aborted", "done", "skipped")
+_ANALYZE_SEVERITY_RANK = {"error": 0, "warning": 1, "info": 2}
+
+
+def analyze_plan_consistency(
+    plan_id: str = "",
+    older_than_days: int = 14,
+    max_findings: int = _ANALYZE_MAX_FINDINGS,
+) -> dict:
+    """Read-only Konsistenzbericht fuer einen Plan (0.8.12, plan_admin op=analyze).
+
+    Prueft ohne jeden Schreibzugriff:
+      * missing_verify (warning): offener Task ohne verify und ohne files/globs
+      * orphan_depends_on (error): depends_on verweist auf unbekannte Task-ID
+      * review_pending (warning): review_profile != none, kein Ergebnis/Waiver
+      * review_waived (info) / review_invalidated (warning) auf offenen Tasks
+      * stale_open_task (warning): created_at aelter als older_than_days
+      * overdue_due (warning): due vor heute (UTC)
+      * duplicate_name (warning): Task-Namen case-insensitiv doppelt
+    Findings werden nach Severity sortiert und auf max_findings (max 50) gekappt.
+    """
+    try:
+        days = int(older_than_days)
+    except (TypeError, ValueError):
+        return {"status": "error", "message": "older_than_days muss eine Ganzzahl sein"}
+    if days < 1:
+        return {"status": "error", "message": "older_than_days muss >= 1 sein"}
+    try:
+        cap = int(max_findings)
+    except (TypeError, ValueError):
+        cap = _ANALYZE_MAX_FINDINGS
+    cap = max(1, min(cap, _ANALYZE_MAX_FINDINGS))
+
+    pid = str(plan_id or "").strip() or str(STATE.active_plan_id or "")
+    if not pid:
+        return {"status": "error", "message": "Kein aktiver Plan und keine plan_id angegeben"}
+
+    from .base import _load_plan
+
+    plan = _load_plan(pid)
+    if not isinstance(plan, dict):
+        return {"status": "error", "message": f"Plan '{pid}' nicht gefunden"}
+    tasks = plan.get("tasks")
+    if not isinstance(tasks, dict):
+        tasks = {}
+
+    def _parse_dt(value):
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+
+    now = datetime.now(timezone.utc)
+    today = now.date()
+    cutoff = now - timedelta(days=days)
+    findings: list[dict] = []
+
+    def add(kind: str, severity: str, task_id: str, message: str) -> None:
+        findings.append({"type": kind, "severity": severity,
+                         "task_id": task_id, "message": message})
+
+    open_count = 0
+    review_pending = 0
+    waived = 0
+    invalidated = 0
+    names: dict[str, list[str]] = {}
+
+    for tid, task in tasks.items():
+        if not isinstance(task, dict):
+            continue
+        status = str(task.get("status") or "pending")
+        is_open = status not in _ANALYZE_CLOSED_STATUSES
+        if is_open:
+            open_count += 1
+
+        verify = str(task.get("verify") or "").strip()
+        files = task.get("files") or []
+        globs = task.get("globs") or []
+        if is_open and not verify and not files and not globs:
+            add("missing_verify", "warning", tid,
+                "Offener Task ohne verify und ohne files/globs")
+
+        for dep in task.get("depends_on") or []:
+            if str(dep) not in tasks:
+                add("orphan_depends_on", "error", tid,
+                    f"depends_on verweist auf unbekannte Task-ID '{dep}'")
+
+        profile = str(task.get("review_profile") or "none").strip().lower()
+        if is_open:
+            if task.get("review_waived"):
+                waived += 1
+                add("review_waived", "info", tid,
+                    "Review-Waiver gesetzt — Review wurde uebersprungen")
+            if task.get("review_invalidated"):
+                invalidated += 1
+                add("review_invalidated", "warning", tid,
+                    "Review-Ergebnis wurde invalidiert (Dateien nach Review geaendert)")
+            if (profile not in ("none", "") and not task.get("review_result")
+                    and not task.get("review_waived") and not task.get("review_invalidated")):
+                review_pending += 1
+                add("review_pending", "warning", tid,
+                    f"Review-Profil '{profile}' ohne review_result")
+            created = _parse_dt(task.get("created_at"))
+            if created is not None and created < cutoff:
+                age = (now - created).days
+                add("stale_open_task", "warning", tid,
+                    f"Offen seit {age} Tagen (> {days})")
+            due = _parse_dt(task.get("due"))
+            if due is not None and due.date() < today:
+                add("overdue_due", "warning", tid,
+                    f"Faellig seit {due.date().isoformat()}")
+
+        name = str(task.get("name") or "").strip().casefold()
+        if name:
+            names.setdefault(name, []).append(str(tid))
+
+    for name, tids in names.items():
+        if len(tids) > 1:
+            for tid in tids:
+                add("duplicate_name", "warning", tid,
+                    f"Name doppelt ({', '.join(tids)})")
+
+    findings.sort(key=lambda f: (_ANALYZE_SEVERITY_RANK.get(f["severity"], 9),
+                                 f["type"], str(f["task_id"])))
+    by_severity: dict[str, int] = {}
+    by_type: dict[str, int] = {}
+    for item in findings:
+        by_severity[item["severity"]] = by_severity.get(item["severity"], 0) + 1
+        by_type[item["type"]] = by_type.get(item["type"], 0) + 1
+    total = len(findings)
+    return {
+        "status": "ok",
+        "plan_id": pid,
+        "older_than_days": days,
+        "read_only": True,
+        "total": total,
+        "returned": min(total, cap),
+        "truncated": total > cap,
+        "findings": findings[:cap],
+        "counts": {"severity": by_severity, "type": by_type},
+        "summary": {
+            "tasks": len(tasks),
+            "open_tasks": open_count,
+            "review_pending": review_pending,
+            "waived": waived,
+            "invalidated": invalidated,
+        },
+    }
+
+
+def plan_admin_analyze_tool(args: dict, **kwargs) -> str:
+    """Tool-Wrapper: plan_admin(op=analyze, plan_id=..., older_than_days=14)."""
+    raw_days = args.get("older_than_days")
+    days = 14 if raw_days in (None, "") else raw_days
+    raw_cap = args.get("max_findings")
+    cap = _ANALYZE_MAX_FINDINGS if raw_cap in (None, "") else raw_cap
+    result = analyze_plan_consistency(
+        plan_id=str(args.get("plan_id") or ""),
+        older_than_days=days,
+        max_findings=cap,
+    )
+    if result.get("status") == "error":
+        return fmt_err(str(result.get("message") or "analyze fehlgeschlagen"),
+                       title="⛔ analyze")
+    return fmt_ok(result)
+
+
 def plan_archive_stale_tool(args: dict, **kwargs) -> str:
     """Tool-Wrapper: plan_admin(op=archive_stale, older_than_days=14, dry_run=true)."""
     from ..plan_templates import _as_bool

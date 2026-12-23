@@ -161,8 +161,8 @@ PER_TOOL_SCHEMAS = {
         "properties": {
             "op": {
                 "type": "string",
-                "enum": ["export", "diff", "template", "archive_stale"],
-                "description": "export=Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates, archive_stale=alte Plaene archivieren",
+                "enum": ["export", "diff", "template", "archive_stale", "analyze"],
+                "description": "export=Markdown, diff=Aenderungen seit Session-Ende, template=User-Templates, archive_stale=alte Plaene archivieren, analyze=read-only Konsistenzbericht (Cap 50 Findings)",
             },
             "plan_id": {"type": "string", "description": "export/diff: Plan-ID (default: aktiver Plan / alle)"},
             "output": {
@@ -174,8 +174,9 @@ PER_TOOL_SCHEMAS = {
             "tasks": {"type": "array", "description": "template save: Task-Dicts"},
             "description": {"type": "string", "description": "template save: Template-Beschreibung"},
             "review_profile": {"type": "string", "description": "template save: Review-Profil"},
-            "older_than_days": {"type": "integer", "description": "archive_stale: Mindestalter in Tagen (default 14)"},
+            "older_than_days": {"type": "integer", "description": "archive_stale/analyze: Mindestalter in Tagen (default 14)"},
             "dry_run": {"type": "boolean", "description": "archive_stale: nur melden, nicht verschieben (default true)"},
+            "max_findings": {"type": "integer", "description": "analyze: Cap der Findings (default 50, max 50)"},
         },
         "required": ["op"],
     },

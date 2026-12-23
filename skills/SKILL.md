@@ -28,7 +28,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 | `plan_review_profiles()` | Verfügbare Review-Profile anzeigen |
 | `plan_list(filter, all, include_archived, limit)` | Pläne listen — Default nur offene; `all=true`/`filter=finished\|all` Historie; `include_archived` (mit `all=true`) |
 | `plan_search(query, plan_id, include_archived, limit)` | Pläne/Tasks durchsuchen (goal, Task-ID, Name, verify, files, kind, review_profile) — Treffer mit Snippet |
-| `plan_admin(op, plan_id, output, action, name, tasks, description, review_profile, older_than_days, dry_run)` | **Dispatcher Verwaltung:** `op=export` (Markdown, `output`), `op=diff` (Änderungen seit Session-Ende), `op=template` (User-Templates), `op=archive_stale` (alte Pläne, `dry_run` default true) |
+| `plan_admin(op, plan_id, output, action, name, tasks, description, review_profile, older_than_days, dry_run, max_findings)` | **Dispatcher Verwaltung:** `op=export` (Markdown, `output`), `op=diff` (Änderungen seit Session-Ende), `op=template` (User-Templates), `op=archive_stale` (alte Pläne, `dry_run` default true), `op=analyze` (read-only Konsistenzbericht, Cap 50 Findings) |
 | `plan_abort(task_id?)` | Task oder ganzen Plan abbrechen |
 | `plan_delete(plan_id)` | Plan von Disk löschen |
 | `plan_select(plan_id)` | Zwischen Plänen wechseln |

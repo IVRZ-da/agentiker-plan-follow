@@ -80,7 +80,12 @@ TOOL_DESCRIPTIONS = {
         "name, tasks, description, review_profile (Save nach ~/.hermes/plans/templates/).\n"
         "- op=archive_stale: Plaene ohne Aktivitaet seit older_than_days (default 14) "
         "archivieren; dry_run default true, false verschiebt wirklich (Session-Plaene geschont).\n"
-        "Read-only ausser output-Datei, template save/delete und archive_stale mit dry_run=false."
+        "- op=analyze: read-only Konsistenzbericht (plan_id optional, default aktiver Plan): "
+        "Tasks ohne verify/files, verwaiste depends_on, offene Reviews/Waiver/Invalidiert, "
+        "alte offene Tasks (>older_than_days), ueberfaellige due, Duplikat-Namen; max_findings "
+        "default 50 (hard cap 50).\n"
+        "Read-only ausser output-Datei, template save/delete und archive_stale mit dry_run=false "
+        "(analyze schreibt nie)."
     ),
     "plan_list": (
         "List plans, newest first. Default filter=open (nur aktive offene); filter=finished "
