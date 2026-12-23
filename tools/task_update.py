@@ -43,7 +43,7 @@ def _validate_changes(changes: dict, plan: dict | None = None) -> list[str]:
     plan_complete und plan_verify mit KeyError 'status' sterben.
     """
     problems: list[str] = []
-    for key in ("files", "depends_on", "globs"):
+    for key in ("files", "depends_on", "globs", "acceptance"):
         if key in changes and not isinstance(changes[key], (str, list, tuple)):
             problems.append(
                 f"'{key}' muss Liste oder String sein, ist {type(changes[key]).__name__}"
@@ -181,7 +181,7 @@ def _apply_task_changes(task_id: str, task: dict, changes: dict, plan: dict) -> 
     # Typen normalisieren: files/depends_on als String wurden bis 0.5.55
     # zeichenweise gespeichert (auto_commit iterierte dann ueber "src/main.py"
     # und staggte den ganzen Worktree — Bughunt R15-B8).
-    for key in ("files", "depends_on", "globs"):
+    for key in ("files", "depends_on", "globs", "acceptance"):
         if key in changes:
             norm = _as_str_list(changes[key])
             if norm is not None and task.get(key) != norm:
@@ -344,7 +344,7 @@ def mutate_task(task_id: str, changes: dict | None = None, plan_id: str = "",
 def update_task(task_id: str, changes: dict, plan_id: str = "",
                 warnings_out: list[str] | None = None) -> dict | None:
     """Update a task's properties (files, globs, verify, depends_on, name, kind, stage,
-    status, review_profile).
+    status, review_profile, acceptance).
 
     Also supports updating plan-level properties (parallel_groups) by passing
     parallel_groups in changes — these are applied to the plan, not the task.
@@ -434,7 +434,7 @@ def set_active_plan(plan_id: str) -> bool:
 
 def plan_update_tool(args: dict, **kwargs) -> str:
     """Update a task's properties (files, globs, verify, depends_on, name, kind, stage,
-    status, review_profile).
+    status, review_profile, acceptance).
 
     Supports optional plan_id to update a different plan than the active one.
     Seit 0.6.7 darf task_id fehlen, wenn changes nur planweite Keys enthaelt
@@ -466,7 +466,7 @@ def plan_update_tool(args: dict, **kwargs) -> str:
     # Warnungen kommen gesammelt ueber warnings_out zurueck.
     supported_keys = (
         "files", "globs", "verify", "depends_on", "name", "review_profile",
-        "kind", "stage", "status", "parallel_groups",
+        "kind", "stage", "status", "parallel_groups", "acceptance",
     )
     unknown = [k for k in changes if k not in supported_keys]
     if unknown:
@@ -475,7 +475,7 @@ def plan_update_tool(args: dict, **kwargs) -> str:
         return fmt_err(
             f"Unbekannte Keys in changes: {', '.join(sorted(str(k) for k in unknown))}. "
             f"Supported keys: files, globs, verify, depends_on, name, review_profile, "
-            f"kind, stage, status, parallel_groups"
+            f"kind, stage, status, parallel_groups, acceptance"
         )
     stage_warnings: list[str] = []
     try:
@@ -515,7 +515,7 @@ def plan_update_tool(args: dict, **kwargs) -> str:
             f"Task '{task_id}' not found, no changes applied, "
             f"or 'changes' contains no supported keys. "
             f"Supported keys: files, globs, verify, depends_on, name, review_profile, "
-            f"kind, stage, status, parallel_groups"
+            f"kind, stage, status, parallel_groups, acceptance"
         )
 
     payload: dict[str, object] = {"status": "updated", "task_id": task_id}

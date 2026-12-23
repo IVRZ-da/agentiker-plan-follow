@@ -643,6 +643,7 @@ def analyze_plan_consistency(
     review_pending = 0
     waived = 0
     invalidated = 0
+    missing_acceptance = 0
     names: dict[str, list[str]] = {}
 
     for tid, task in tasks.items():
@@ -659,6 +660,17 @@ def analyze_plan_consistency(
         if is_open and not verify and not files and not globs:
             add("missing_verify", "warning", tid,
                 "Offener Task ohne verify und ohne files/globs")
+
+        kind = str(task.get("kind") or "").strip().lower()
+        if kind in ("feature", "bugfix"):
+            acc = task.get("acceptance")
+            valid_acc = isinstance(acc, list) and any(
+                isinstance(item, str) and item.strip() for item in acc
+            )
+            if not valid_acc:
+                missing_acceptance += 1
+                add("missing_acceptance", "warning", tid,
+                    f"Task mit kind '{kind}' ohne acceptance-Kriterien")
 
         for dep in task.get("depends_on") or []:
             if str(dep) not in tasks:
@@ -726,6 +738,7 @@ def analyze_plan_consistency(
             "review_pending": review_pending,
             "waived": waived,
             "invalidated": invalidated,
+            "missing_acceptance": missing_acceptance,
         },
     }
 

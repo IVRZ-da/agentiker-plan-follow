@@ -7,13 +7,19 @@ tasks:
     files: ["*spec.ts"]
     verify: "{{test_command}} -- --grep 'new test'"
     depends_on: []
+    acceptance:
+      - "Test reproduziert den Bug (rot)"
   - id: b2
     name: "GREEN: Fix implementieren"
     files: ["src/"]
     verify: "{{test_command}}"
     depends_on: [b1]
+    acceptance:
+      - "Fix implementiert, reproduzierender Test gruen"
   - id: b3
     name: "REFACTOR: Code aufräumen"
     files: ["src/"]
     verify: "{{lint_command}}"
     depends_on: [b2]
+    acceptance:
+      - "Refactor ohne Verhaltensaenderung, Lint gruen"

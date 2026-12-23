@@ -34,9 +34,9 @@ TOOL_DESCRIPTIONS = {
         "Returns a progress overview with counts and blocked-by reasons."
     ),
     "plan_update": (
-        "Update a task's properties without aborting the plan. task_id (str, optional); "
-        "changes: files, globs, verify, depends_on, name, kind, stage, status, review_profile, "
-        "parallel_groups; completed nur via plan_complete."
+        "Update task; task_id (str, optional); changes: files, globs, verify, depends_on, "
+        "name, kind, stage, status, review_profile, parallel_groups, acceptance. "
+        "completed via plan_complete."
     ),
     "plan_auto_review": (
         "Prepare a complete review in one call — reads files, measures test coverage, "
@@ -85,7 +85,8 @@ TOOL_DESCRIPTIONS = {
         "(danach Kandidat), force=true umgeht diesen Schutz; skipped_in_progress im Ergebnis.\n"
         "- op=analyze: read-only Konsistenzbericht (plan_id optional, default aktiver Plan): "
         "Tasks ohne verify/files, verwaiste depends_on, offene Reviews/Waiver/Invalidiert, "
-        "alte offene Tasks (>older_than_days), ueberfaellige due, Duplikat-Namen; max_findings "
+        "alte offene Tasks (>older_than_days), ueberfaellige due, Duplikat-Namen, "
+        "feature/bugfix ohne acceptance; max_findings "
         "default 50 (hard cap 50).\n"
         "- op=stats: read-only Kennzahlen (plan_id optional, default aktiver Plan): Tasks "
         "nach Status, Avg-/Median-Zykluszeit abgeschlossener Tasks (created_at->completed_at), "

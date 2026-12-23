@@ -7,18 +7,27 @@ tasks:
     files: ["src/"]
     verify: "{{typecheck_command}}"
     depends_on: []
+    acceptance:
+      - "Spec/API-Vertrag dokumentiert"
   - id: f2
     name: "Implementierung"
     files: ["src/"]
     verify: "{{typecheck_command}}"
     depends_on: [f1]
+    acceptance:
+      - "Implementierung erfuellt Spec"
+      - "Typecheck gruen"
   - id: f3
     name: "Tests schreiben"
     files: ["*spec.ts"]
     verify: "{{test_command}}"
     depends_on: [f2]
+    acceptance:
+      - "Neue Tests gruen, bestehende Suite gruen"
   - id: f4
     name: "Dokumentation"
     files: ["README.md", "docs/"]
     verify: "{{lint_command}}"
     depends_on: [f3]
+    acceptance:
+      - "Doku aktualisiert, Lint gruen"

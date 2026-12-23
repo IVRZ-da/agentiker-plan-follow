@@ -212,11 +212,14 @@ BUILTIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "description": "Bug-Fix mit TDD: RED → GREEN → REFACTOR",
         "tasks": [
             {"id": "b1", "name": "RED: Failenden Test schreiben", "files": ["*_test.go", "*spec.ts", "*test.py", "*_test.py"],
-             "verify": "bash -c 'if {{test_command}} 2>/dev/null; then echo \"❌ RED FAILED — Tests passed unexpectedly. RED test should reproduce the bug.\"; exit 1; else echo \"✅ RED: Test failed as expected — bug reproduced\"; exit 0; fi'", "depends_on": []},
+             "verify": "bash -c 'if {{test_command}} 2>/dev/null; then echo \"❌ RED FAILED — Tests passed unexpectedly. RED test should reproduce the bug.\"; exit 1; else echo \"✅ RED: Test failed as expected — bug reproduced\"; exit 0; fi'", "depends_on": [],
+             "acceptance": ["Test reproduziert den Bug (rot)"]},
             {"id": "b2", "name": "GREEN: Fix implementieren", "files": ["src/"],
-             "verify": "{{test_command}}", "depends_on": ["b1"]},
+             "verify": "{{test_command}}", "depends_on": ["b1"],
+             "acceptance": ["Fix implementiert, reproduzierender Test gruen"]},
             {"id": "b3", "name": "REFACTOR: Code aufräumen", "files": ["src/"],
-             "verify": "{{lint_command}}", "depends_on": ["b2"]},
+             "verify": "{{lint_command}}", "depends_on": ["b2"],
+             "acceptance": ["Refactor ohne Verhaltensaenderung, Lint gruen"]},
         ],
         "review_profile": "unit-test",
     },
@@ -224,13 +227,17 @@ BUILTIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "description": "Neues Feature: Spec → Implementierung → Tests → Docs",
         "tasks": [
             {"id": "f1", "name": "Spec schreiben / Types definieren", "files": ["src/"],
-             "verify": "{{typecheck_command}}", "depends_on": []},
+             "verify": "{{typecheck_command}}", "depends_on": [],
+             "acceptance": ["Spec/API-Vertrag dokumentiert"]},
             {"id": "f2", "name": "RED: Tests schreiben", "files": ["*_test.go", "*spec.ts", "*test.py", "*_test.py"],
-             "verify": "bash -c 'if {{test_command}} 2>/dev/null; then echo \"❌ RED FAILED — Tests passed unexpectedly. RED test should reproduce the bug.\"; exit 1; else echo \"✅ RED: Test failed as expected — bug reproduced\"; exit 0; fi'", "depends_on": ["f1"]},
+             "verify": "bash -c 'if {{test_command}} 2>/dev/null; then echo \"❌ RED FAILED — Tests passed unexpectedly. RED test should reproduce the bug.\"; exit 1; else echo \"✅ RED: Test failed as expected — bug reproduced\"; exit 0; fi'", "depends_on": ["f1"],
+             "acceptance": ["Tests schreiben den erwarteten Vertrag (rot)"]},
             {"id": "f3", "name": "GREEN: Implementierung", "files": ["src/"],
-             "verify": "{{test_command}}", "depends_on": ["f2"]},
+             "verify": "{{test_command}}", "depends_on": ["f2"],
+             "acceptance": ["Implementierung erfuellt Spec, Tests gruen"]},
             {"id": "f4", "name": "Dokumentation", "files": ["README.md", "docs/"],
-             "verify": "{{lint_command}}", "depends_on": ["f3"]},
+             "verify": "{{lint_command}}", "depends_on": ["f3"],
+             "acceptance": ["Doku aktualisiert, Lint gruen"]},
         ],
         "review_profile": "unit-test",
     },
@@ -598,7 +605,7 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
             # Substitute placeholders in multi-tasks too
             if merged_params:
                 for i, task in enumerate(result["tasks"]):
-                    for field in ("id", "name", "verify", "files", "depends_on", "review_profile"):
+                    for field in ("id", "name", "verify", "files", "depends_on", "review_profile", "acceptance"):
                         if field in task:
                             result["tasks"][i][field] = _substitute_params(task[field], merged_params)
             # Continue to p0 insertion below
@@ -674,7 +681,7 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
     # Substitute {{param}} placeholders in task fields
     if merged_params:
         for i, task in enumerate(result["tasks"]):
-            for field in ("id", "name", "verify", "files", "depends_on", "review_profile"):
+            for field in ("id", "name", "verify", "files", "depends_on", "review_profile", "acceptance"):
                 if field in task:
                     result["tasks"][i][field] = _substitute_params(task[field], merged_params)
 

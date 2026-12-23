@@ -35,7 +35,7 @@ def test_schema_stays_under_budget():
 def test_task_fields_are_documented_in_description():
     """Ohne items-Schema muessen die Feldnamen in der Beschreibung stehen."""
     desc = PER_TOOL_SCHEMAS["plan_create"]["properties"]["tasks"]["description"]
-    for field in ("id", "name", "files", "verify", "review_profile", "depends_on"):
+    for field in ("id", "name", "files", "verify", "review_profile", "depends_on", "acceptance"):
         assert field in desc, f"{field} fehlt in der tasks-Beschreibung"
 
 

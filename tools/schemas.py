@@ -16,11 +16,11 @@ PER_TOOL_SCHEMAS = {
                 # Schema-Budget pro Turn, validiert wird er dort ohnehin nicht.
                 "type": ["array", "object", "string"],
                 "description": (
-                    "Task-Liste [{id, name, files[], globs[], verify, review_profile, "
-                    "depends_on[], kind, stage, due}] (auch Dict/JSON-String). name Pflicht "
+                    "Tasks [{id, name, files[], globs[], verify, review_profile, acceptance[], "
+                    "depends_on[], kind, stage, due}] (Dict/JSON-String). name Pflicht "
                     "(title gilt als name), id optional. review_profile: none|unit-test|api-route|ui-component|security|full. "
                     "stage=false = kein Stage-Gate. due: ISO oder relativ (+2d, +1w, morgen). "
-                    "Gewinnt gegen template."
+                    "Gewinnt vs. template."
                 ),
             },
             "template": {
@@ -87,6 +87,7 @@ PER_TOOL_SCHEMAS = {
                 "properties": {
                     "files": {"type": "array", "items": {"type": "string"}},
                     "globs": {"type": "array", "items": {"type": "string"}},
+                    "acceptance": {"type": "array", "items": {"type": "string"}},
                     "verify": {"type": "string"},
                     "depends_on": {"type": "array", "items": {"type": "string"}},
                     "name": {"type": "string"},

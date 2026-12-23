@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2712 tests · 0.8.13
+> 27 tools · 6 hooks · 13 templates · 2719 tests · 0.8.13
 
-[![Version](https://img.shields.io/badge/version-0.8.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2712%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2719%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2712%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.13-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2719%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 **Version:** 0.8.13
 
-**Tests:** 2712 tests
+**Tests:** 2719 tests
 
 **Tools (27):**
 
@@ -203,7 +203,7 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_review_profiles` | Show all available review profiles with their names, descriptions, and checks. Use this to see what each profile validates before selecting one for... |
 | `plan_review_save_result` | Save a review result for a task. |
 | `plan_status` | Show all tasks with their current status (pending/in_progress/completed/blocked). Returns a progress overview with counts and blocked-by reasons. |
-| `plan_update` | Update a task's properties without aborting the plan. task_id (str, optional); changes: files, globs, verify, depends_on, name, kind, stage, status... |
+| `plan_update` | Update task; task_id (str, optional); changes: files, globs, verify, depends_on, name, kind, stage, status, review_profile, parallel_groups, accept... |
 
 
 ### Validation & Deadlines (2 Tools)

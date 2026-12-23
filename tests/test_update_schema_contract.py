@@ -56,7 +56,7 @@ def test_schema_required_only_changes_task_id_optional():
 def test_schema_properties_cover_all_update_keys():
     props = set(_changes_props())
     expected = {"files", "globs", "verify", "depends_on", "name", "kind", "stage",
-                "status", "review_profile", "parallel_groups"}
+                "status", "review_profile", "parallel_groups", "acceptance"}
     assert expected <= props
     # completed ist bewusst nicht im Enum: das laeuft ueber plan_complete.
     assert "completed" not in _changes_props()["status"]["enum"]

@@ -152,6 +152,11 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             # A1 (0.8.11): optionale Zeitstempel; Altdaten ohne Felder bleiben gueltig.
             "created_at": created,
         }
+        # D3 (0.8.13): optionale Akzeptanzkriterien (Liste von Strings).
+        if "acceptance" in t:
+            acc_val = _as_str_list(t.get("acceptance"))
+            if acc_val is not None:
+                entry["acceptance"] = acc_val
         # Stage-Opt-out per Flag (docs/STAGE_BRIDGE.md): nur die explizite
         # Verneinung wird persistiert; fehlt das Feld, ist Stage fuer Code-Tasks an.
         if t.get("stage") is False:
@@ -437,6 +442,13 @@ def normalize_tasks(raw) -> tuple[list, list]:
             if isinstance(task.get("files"), str):
                 notes.append(f"Task '{tid}': files-String als Liste uebernommen")
             task["files"] = files_val
+        # D3 (0.8.13): acceptance ist Liste von Strings (optional; nur wenn gesetzt).
+        if "acceptance" in task:
+            acc_val = _as_str_list(task.get("acceptance"))
+            if acc_val is not None and acc_val != task.get("acceptance"):
+                if isinstance(task.get("acceptance"), str):
+                    notes.append(f"Task '{tid}': acceptance-String als Liste uebernommen")
+                task["acceptance"] = acc_val
         tasks.append(task)
     return tasks, notes
 
