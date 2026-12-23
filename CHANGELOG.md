@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.8.11] — 2026-12-23
+
+### Wellen A0–A2: Doku-Entlastung, Task-Zeitstempel, Hygiene/GC
+
+- **A0 Doku-Entlastung:** `skills/SKILL.md` von 18,3 auf 18,0 KiB gebracht (Limit 18 KiB
+  laut `tests/test_docs_weight.py`), Architektur-Block nach
+  `skills/references/architecture.md` ausgelagert, `references/plan_stage.md` nach
+  `skills/references/plan_stage.md` umgezogen (der `skill_view`-Pfad loest relativ zu
+  `skills/` auf — die Root-Datei war seit 0.6.13 blind). Drift-Tests pruefen jetzt echte
+  Existenz statt String-Vorkommen; Doku-Test fuer den echten Settings-Key
+  `agentiker-plan-follow` wieder erfuellt.
+- **A1 Task-Zeitstempel (additiv):** optionale ISO-UTC-Felder
+  `created_at`/`started_at`/`completed_at`/`updated_at` pro Task; gesetzt in
+  `create_plan`, `complete_task`, `mutate_task` (nur bei `updated=True`),
+  `_apply_task_changes` (`in_progress` setzt `started_at`), `_activate_group` und
+  `_advance_linear`. Altdaten ohne Felder bleiben gueltig.
+- **A2 Hygiene/GC:** `prune_plan_backups` unterscheidet Waisen-`.bak` (kein passender
+  Plan, TTL 14 Tage) von Backups aktiver Plaene (TTL 30 Tage); frisch erzeugte Backups
+  erhalten per `os.utime` die aktuelle mtime (vorher erbte `copy2` die alte Plan-mtime
+  und der Pruner loeschte sie sofort). `archive_stale` und `on_session_finalize` rufen
+  Prune + neues `tts_queue.gc()` auf; GC entfernt `last_seq`/`emitted`-Merker fuer
+  nicht mehr existierende Plaene (Plan-ID mit ':' bleibt korrekt, nutzt konfiguriertes
+  `ARCHIVE_DIR`) und Events aelter als 14 Tage. Zaehler `backups_removed`/`tts_gc` im
+  Ergebnis von `plan_admin(op=archive_stale)`.
+
+### Tests
+
+- Neu: `tests/test_task_timestamps.py` (6), `tests/test_gc_hygiene.py` (8), erweitert:
+  `tests/test_bak_prune.py` (Waisen-TTL, aktive TTL, Backup-mtime). Volle Suite:
+  2.585 passed, 0 skipped.
+
+### Limitations
+
+- `abort_plan`, `set_task_due` und MCP-`set_plan_status` schreiben Task-Status/Keys
+  direkt per `_save_plan` und stempeln `updated_at` (bzw. `started_at`) nicht — bewusst
+  ausserhalb des A1-Scopes (A1 deckt `plan_create`/`plan_update`/`plan_complete` ab).
+- `on_session_end` bleibt absichtlich folgenlos (feuert pro Turn); Hygiene laeuft am
+  echten Sitzungsrand `on_session_finalize`.
+- Waisen-`.bak` juenger als 14 Tage und Backups aktiver Plaene juenger als 30 Tage
+  bleiben liegen; GC laeuft nur bei `archive_stale` und Session-Ende, nicht pro Save.
+- `epilogue`-Keys mit Doppelpunkt in der Session-ID waeren mehrdeutig (Invariante:
+  Session-IDs enthalten kein ':').
+
 ## [0.8.10] — 2026-12-22
 
 ### plan_list-Default offen + plan_admin(op=archive_stale)
