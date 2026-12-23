@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 HOOK_PATH = Path(__file__).resolve().parent.parent / "scripts" / "pre-commit-hook"
-TOTAL_ABOVE = "TOTAL                       10957    922  91.59%"
+TOTAL_ABOVE = "TOTAL                       10957    657  94.00%"
 TOTAL_BELOW = "TOTAL                       10957   1200  88.00%"
 
 
@@ -31,7 +31,7 @@ def hook():
 def test_ueber_schwelle_meldet_testfehler(hook):
     msg = hook._coverage_failure_message(TOTAL_ABOVE, 90.0)
     assert "pytest rot: Tests fehlgeschlagen" in msg
-    assert "91.59%" in msg
+    assert "94.00%" in msg
     assert "unter der Schwelle" not in msg
     assert "Testfehler beheben" in msg
 
@@ -75,4 +75,4 @@ def test_check_coverage_bei_gruenem_lauf(hook, monkeypatch, capsys):
     ok = hook.check_coverage()
     out = capsys.readouterr().out
     assert ok is True
-    assert "Schwelle 90%" in out
+    assert "Schwelle 93%" in out

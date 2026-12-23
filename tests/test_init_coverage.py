@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 import types
 
 import plan_follow as plugin
 
 
-def test_mark_tools_eager_host_prozess(monkeypatch):
+def test_mark_tools_eager_host_prozess(monkeypatch, caplog):
     monkeypatch.setenv("HERMES_PLUGIN_HOST_PROCESS", "1")
-    plugin._mark_tools_eager()  # Warning-Zweig, kein Absturz
+    with caplog.at_level(logging.WARNING):
+        plugin._mark_tools_eager()
+    assert any("eager-Markierung" in r.getMessage() for r in caplog.records)
 
 
 def test_mark_tools_eager_tuple_konvertierung(monkeypatch):
@@ -63,15 +66,23 @@ def test_inject_steering_hints_import_fehler(monkeypatch):
     plugin._inject_steering_hints()  # ImportError-Zweig geloggt
 
 
-def test_register_peer_review_profile_fehlerstatus(monkeypatch):
+def test_register_peer_review_profile_fehlerstatus(monkeypatch, caplog):
     from plan_follow import peer_review_profile as prp
 
+    called = []
+
+    def fake_ensure(*args, **kwargs):
+        called.append((args, kwargs))
+        return {"status": "error", "error": "kaputt"}
+
     monkeypatch.setattr(prp, "setup_disabled", lambda: False)
-    monkeypatch.setattr(prp, "ensure_peer_review_profile",
-                        lambda *a, **k: {"status": "error", "error": "kaputt"})
+    monkeypatch.setattr(prp, "ensure_peer_review_profile", fake_ensure)
 
     class Ctx:
         def get_config(self, key, default=""):
             return ""
 
-    plugin._register_peer_review_profile(Ctx())
+    with caplog.at_level(logging.WARNING):
+        plugin._register_peer_review_profile(Ctx())
+    assert called and called[0][1]["model"] == "" and called[0][1]["provider"] == ""
+    assert any("nicht angelegt" in r.getMessage() for r in caplog.records)
