@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2605 tests · 0.8.11
+> 27 tools · 6 hooks · 13 templates · 2605 tests · 0.8.12
 
-[![Version](https://img.shields.io/badge/version-0.8.11-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2605%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.12-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2605%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.11-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2605%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.12-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2605%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.11
+**Version:** 0.8.12
 
 **Tests:** 2605 tests
 
@@ -215,6 +215,11 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.12] — 2026-12-23
+
+### Welle B: Tool-Surface + Audit
+
+
 ## [0.8.11] — 2026-12-23
 
 ### Wellen A0–A2: Doku-Entlastung, Task-Zeitstempel, Hygiene/GC
@@ -239,22 +244,6 @@ Supply tasks via template=<name> (incl. fr... |
 - Tests: neu `tests/test_plan_lifecycle.py` (9: Default-Filter, Archiv-Ausschluss,
   Preview/Apply, String-`dry_run`, session_register-Schutz, Cap 30, Fehler, kaputte
   Dateien); `tests/test_plan_admin.py` Schema-Update.
-
-## [0.8.9] — 2026-12-22
-
-### Cross-Session-Auto-Notify opt-in, Notify-TTL 1 Tag
-
-- **Auto-Warnung an fremde Sessions ist opt-in** (`PLAN_FOLLOW_CROSS_NOTIFY=1`, Default
-  aus): `plan_hooks._cross_notify_enabled()` gated die Schleife in `on_post_tool_call`;
-  die lokale Drift-Warnung der eigenen Session und manuelles `plan_notify` bleiben.
-  Befund 22.12.: 1.408 ungelesene Warnungen / 711 KB / 41 Empfaenger; der Banner liest
-  `mark_read=False` und setzt nie `read=true`, der Cooldown lebt nur im Prozess.
-- **Notify-TTL 1 Tag** statt 7 (`coord_state._prune_notifications_locked(max_age_days=1)`):
-  ungelesene Warnungen verfallen nach 24 h, statt 7 Tage liegen zu bleiben.
-- Tests: `tests/test_notify_flood.py` (+3: Default aus inkl. lokaler Warnung, Opt-in-Werte,
-  TTL 25 h/20 h; Hook-Tests mit Env-Opt-in), `tests/test_hooks_coverage.py` (2 Tests mit
-  Opt-in).
-- Doku: `skills/SKILL.md` Cross-Session-Zeile. SKILL v1.11.8.
 
 <!-- END README_AUTO -->
 

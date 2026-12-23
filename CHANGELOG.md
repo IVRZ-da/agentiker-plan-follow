@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.8.12] — 2026-12-23
+
+### Welle B: Tool-Surface + Audit
+
+- **B1 `plan_verify` entfernt (28 → 27 Tools):** 0 Calls in 6 Wochen; die
+  Drift-Pruefung laeuft seit 0.8.x in `plan_complete` (Git-Diff gegen Task-Scope).
+  Entfernt aus `PLAN_TOOLS`, `tools/schemas.py`, `tools/descriptions.py`,
+  `plan_tools.py` (Re-Export/`__all__`), `scripts/generate_readme.py`,
+  `plugin.yaml` (`provides_tools` + Beschreibung) und `skills/SKILL.md`; README
+  regeneriert. Der interne Helper `tools/auto.py::plan_verify_tool` bleibt fuer
+  Tests/Rueckwaertskompatibilitaet importierbar. 27 Tools = 26 `plan_*` + `stage`.
+- **B2 `plan_admin(op=analyze)`:** read-only Konsistenzbericht fuer einen Plan
+  (`plan_id` optional, Default aktiver Plan). Findings: `missing_verify`
+  (warning, offener Task ohne verify/files/globs), `orphan_depends_on` (error),
+  `review_pending` (warning), `review_waived` (info), `review_invalidated`
+  (warning), `stale_open_task` (created_at aelter `older_than_days`),
+  `overdue_due` (UTC-Datum), `duplicate_name` (case-insensitiv). Severity-
+  Sortierung, Cap 50 (`max_findings`, hart gekappt), `truncated`, `counts`
+  {severity,type}, `summary` {tasks,open_tasks,review_pending,waived,invalidated}.
+  Schreibt nie (weder Plan-Datei noch Index/.bak).
+- **B3 Stale-Hygiene:** `plan_list(filter=open)` liefert `stale_count` und bei
+  Bedarf `stale_hint` („X offene Plaene aelter als 14 Tage ohne Aktivitaet",
+  mtime-basiert, limit-unabhaengig). `archive_stale` schont Plaene mit
+  `in_progress`-Tasks nur, solange die mtime juenger als 7 Tage ist
+  (`in_progress_grace_days`), zaehlt uebersprungene in `skipped_in_progress` und
+  akzeptiert `force=true` (Tool-Wrapper parst `_as_bool`), um den 7-Tage-Schutz
+  zu umgehen; `older_than_days` bleibt Pflicht.
+- Schema/Description/SKILL/README fuer `plan_admin` nachgezogen (`analyze`,
+  `max_findings`, `force`, 27 Tools); Architektur-Referenz auf Stand 0.8.12.
+
+### Tests
+
+- `tests/test_plan_analyze.py` (12), `tests/test_plan_lifecycle.py` (+7),
+  `tests/test_plan_follow.py` (+1 Absicherung `plan_verify` komplett entfernt);
+  bestehende Zaehler-/Drift-Tests nachgezogen. Volle Suite: 2.605 passed.
+
+### Limitations
+
+- `op=analyze` analysiert genau einen Plan (Default: aktiver Plan) — kein
+  Multi-Plan-Scan; dafuer `plan_list` + Schleife.
+- Kosmetische Altkommentare in `_fmt.py`/`tools/task.py` nennen noch
+  `plan_verify` (kein Verhalten).
+- Config-Sync der neuen Settings-Felder folgt separat (b4-config-sync).
+
 ## [0.8.11] — 2026-12-23
 
 ### Wellen A0–A2: Doku-Entlastung, Task-Zeitstempel, Hygiene/GC
