@@ -284,7 +284,7 @@ def test_mini_ops_sind_registriert():
     for name in ("plan_diff", "plan_export", "plan_template"):
         assert name not in namen
         assert name not in PER_TOOL_SCHEMAS and name not in TOOL_DESCRIPTIONS
-    assert len(PLAN_TOOLS) == 27  # 0.8.3: -plan_suggest; 0.8.4: -plan_todo; 0.8.5: 3→1 plan_admin; +1 stage = 28
+    assert len(PLAN_TOOLS) == 26  # 0.8.3: -plan_suggest; 0.8.4: -plan_todo; 0.8.5: 3→1 plan_admin; 0.8.12: -plan_verify; +1 stage = 27
 
 
 def test_session_finalize_schreibt_snapshot(monkeypatch, tmp_path):

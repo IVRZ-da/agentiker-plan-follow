@@ -1,16 +1,17 @@
-# Architektur (plan_follow, Stand 0.8.10)
+# Architektur (plan_follow, Stand 0.8.12)
 
 Module und Verantwortlichkeiten. Seit v1.4.2 ist `plan_core.py` eine
 Re-Export-Fassade (Rueckwaertskompatibilitaet); die Logik liegt im
-`tools/`-Subpackage. 28 Tools = 27 `plan_*`-Tools + `stage` (ueber
-`plan_stage_bridge`), 6 Hooks.
+`tools/`-Subpackage. 27 Tools = 26 `plan_*`-Tools + `stage` (ueber
+`plan_stage_bridge`), 6 Hooks. `plan_verify` ist seit 0.8.12 entfernt
+(Drift prueft `plan_complete`).
 
 ```
 plan_follow/
-├── __init__.py          — Plugin-Entry, 27 PER_TOOL_SCHEMAS, Steering Hints
+├── __init__.py          — Plugin-Entry, 26 PER_TOOL_SCHEMAS, Steering Hints
 ├── plan_core.py         — Re-Export-Fassade fuer tools/* (Rueckwaertskompatibilitaet)
 ├── plan_admin.py        — Dispatcher export/diff/template/archive_stale (seit 0.8.5/0.8.10)
-├── plan_tools.py        — Re-Export der 27 Tool-Handler (+ stage ueber plan_stage_bridge)
+├── plan_tools.py        — Re-Export der 26 Tool-Handler (+ stage ueber plan_stage_bridge)
 ├── plan_hooks.py        — pre_llm_call + post_tool_call
 ├── plan_peer_review.py  — Auto Peer Review (8-Punkt-Checkliste + apply_findings)
 ├── plan_review.py       — Review-Dispatch, Prompt-Builder, Coverage-Check, auto_review()

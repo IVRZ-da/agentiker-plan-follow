@@ -62,10 +62,6 @@ PER_TOOL_SCHEMAS = {
         },
         "required": ["task_id"],
     },
-    "plan_verify": {
-        "type": "object",
-        "properties": {},
-    },
     "plan_status": {
         "type": "object",
         "properties": {},

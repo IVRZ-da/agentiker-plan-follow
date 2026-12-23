@@ -109,7 +109,6 @@ _mock_registry = {
     "plan_create": _MockEntry("plan_create"),
     "plan_current": _MockEntry("plan_current"),
     "plan_complete": _MockEntry("plan_complete"),
-    "plan_verify": _MockEntry("plan_verify"),
     "plan_status": _MockEntry("plan_status"),
     "plan_update": _MockEntry("plan_update"),
     "code_search": _MockEntry("code_search"),
@@ -837,8 +836,9 @@ class TestToolHandlerDispatch:
         result = _parse_result(plan_complete_tool({"task_id": "p0"}))
         assert result["status"] == "completed"
 
-    def test_plan_verify_handler_dispatch(self, reset_plans_dir):
-        from plan_follow.plan_tools import plan_create_tool, plan_verify_tool
+    def test_plan_verify_internal_helper_dispatch(self, reset_plans_dir):
+        from plan_follow.plan_tools import plan_create_tool
+        from plan_follow.tools.auto import plan_verify_tool
         plan_create_tool({"goal": "Test", "template": "fix"})
         result = _parse_result(plan_verify_tool({}))
         assert result["status"] in ("clean", "drift_detected")
@@ -863,7 +863,7 @@ class TestToolHandlerDispatch:
 
         from plan_follow import plan_tools
         for name in ["plan_create_tool", "plan_current_tool", "plan_complete_tool",
-                      "plan_verify_tool", "plan_status_tool", "plan_update_tool"]:
+                      "plan_status_tool", "plan_update_tool"]:
             handler = getattr(plan_tools, name)
             sig = inspect.signature(handler)
             params = list(sig.parameters.keys())
@@ -3057,7 +3057,7 @@ class TestToolsErrorBranches:
         assert result is not None
 
     def test_plan_verify_without_plan(self):
-        from plan_follow.plan_tools import plan_verify_tool
+        from plan_follow.tools.auto import plan_verify_tool
         output = plan_verify_tool({})
         result = _parse_result(output)
         # Tool returns drift_detected even without plan — accept any valid status
@@ -3370,8 +3370,9 @@ class TestPlanVerifyTool:
     """plan_verify_tool mit verify-command."""
 
     def test_verify_with_command(self, sample_tasks):
-        """plan_verify_tool nach plan_create mit verify-command."""
-        from plan_follow.plan_tools import plan_create_tool, plan_verify_tool
+        """plan_verify_tool (interner Helper) nach plan_create mit verify-command."""
+        from plan_follow.plan_tools import plan_create_tool
+        from plan_follow.tools.auto import plan_verify_tool
         plan_create_tool({
             "goal": "Verify Test",
             "tasks": [{"id": "w1", "name": "Verify task", "verify": "echo 'ok'"}],
@@ -3381,8 +3382,8 @@ class TestPlanVerifyTool:
         assert result.get("status") or "Error" not in output
 
     def test_verify_no_plan(self):
-        """plan_verify_tool ohne aktiven Plan."""
-        from plan_follow.plan_tools import plan_verify_tool
+        """plan_verify_tool (interner Helper) ohne aktiven Plan."""
+        from plan_follow.tools.auto import plan_verify_tool
         output = plan_verify_tool({})
         result = _parse_result(output)
         # Tool gibt immer einen status zurück (drift_detected o.ä.)

@@ -35,7 +35,6 @@ PLAN_TOOLS = [
     ("plan_create", plan_tools.plan_create_tool),
     ("plan_current", plan_tools.plan_current_tool),
     ("plan_complete", plan_tools.plan_complete_tool),
-    ("plan_verify", plan_tools.plan_verify_tool),
     ("plan_status", plan_tools.plan_status_tool),
     ("plan_update", plan_tools.plan_update_tool),
     ("plan_review", plan_tools.plan_review_tool),

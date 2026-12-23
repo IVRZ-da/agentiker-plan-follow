@@ -28,11 +28,6 @@ TOOL_DESCRIPTIONS = {
         "Before completing, checks review gate, runs auto-verify (if enabled), and checks git diff for drift. "
         "Returns verification results and the next task to work on."
     ),
-    "plan_verify": (
-        "Check for drift: compare current git changes against the plan's task scope. "
-        "Returns list of unplanned files if drift detected. "
-        "Call this before plan_complete to catch scope creep."
-    ),
     "plan_status": (
         "Show all tasks with their current status (pending/in_progress/completed/blocked). "
         "Returns a progress overview with counts and blocked-by reasons."

@@ -22,7 +22,6 @@ from .plan_admin import plan_admin_tool  # noqa: F401
 # Plan utilities
 from .plan_roadmap import plan_roadmap_handler  # noqa: F401
 from .plan_simulate import plan_simulate_tool  # noqa: F401
-from .tools.auto import plan_verify_tool  # noqa: F401
 
 # Git handlers
 from .tools.git import (  # noqa: F401
@@ -106,5 +105,4 @@ __all__ = [
     "plan_status_tool",
     "plan_update_tool",
     "plan_validate_tool",
-    "plan_verify_tool",
 ]

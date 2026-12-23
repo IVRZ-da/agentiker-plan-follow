@@ -33,7 +33,6 @@ _mock_registry = {
     "plan_create": _MockEntry("plan_create"),
     "plan_current": _MockEntry("plan_current"),
     "plan_complete": _MockEntry("plan_complete"),
-    "plan_verify": _MockEntry("plan_verify"),
     "plan_status": _MockEntry("plan_status"),
     "plan_update": _MockEntry("plan_update"),
     "code_search": _MockEntry("code_search"),

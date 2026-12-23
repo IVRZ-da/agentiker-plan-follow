@@ -2,7 +2,7 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 28 tools · 6 hooks · 13 templates · 2585 tests · 0.8.11
+> 27 tools · 6 hooks · 13 templates · 2585 tests · 0.8.11
 
 [![Version](https://img.shields.io/badge/version-0.8.11-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2585%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
@@ -116,7 +116,7 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 **Tests:** 2585 tests
 
-**Tools (28):**
+**Tools (27):**
 
 **Profiles:**
 
@@ -194,7 +194,7 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_simulate` | Simulate an EXISTING plan to find the critical path and parallelization opportunities. |
 
 
-### Status & Review — Track & Verify (7 Tools)
+### Status & Review — Track & Verify (6 Tools)
 
 | Tool | Description |
 |------|-------------|
@@ -204,7 +204,6 @@ Supply tasks via template=<name> (incl. fr... |
 | `plan_review_save_result` | Save a review result for a task. |
 | `plan_status` | Show all tasks with their current status (pending/in_progress/completed/blocked). Returns a progress overview with counts and blocked-by reasons. |
 | `plan_update` | Update a task's properties without aborting the plan. task_id (str, optional); changes: files, globs, verify, depends_on, name, kind, stage, status... |
-| `plan_verify` | Check for drift: compare current git changes against the plan's task scope. Returns list of unplanned files if drift detected. Call this before pla... |
 
 
 ### Validation & Deadlines (2 Tools)

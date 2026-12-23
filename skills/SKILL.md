@@ -1,6 +1,6 @@
 ---
 name: plan-follow
-description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 28 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
+description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 27 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
 version: 1.11.11
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
@@ -13,14 +13,13 @@ related_skills: [requesting-code-review, code-intel-code-review, plan-peer-revie
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
-## Tools (28)
+## Tools (27)
 
 | Tool | Funktion |
 |------|----------|
 | `plan_create(goal, repo, template, tasks, parallel_groups)` | Plan anlegen — entweder template (Vorlage) ODER tasks (eigene Tasks) angeben. **inkl. p0 (Peer Review) + TDD + Auto Peer Review + TTS** |
 | `plan_current()` | Zeigt den/die aktiven Task(s) |
-| `plan_complete(task_id, skip_review, skip_review_reason, auto_verify, auto_commit)` | Task abschliessen + Review-Gate + auto-verify + auto-commit + **TTS-Marker** |
-| `plan_verify()` | Drift-Check: ungeplante Änderungen? |
+| `plan_complete(task_id, skip_review, skip_review_reason, auto_verify, auto_commit)` | Task abschliessen + Review-Gate + auto-verify + auto-commit + **TTS-Marker** (inkl. Drift-Pruefung) |
 | `plan_status()` | Alle Tasks als Übersicht |
 | `plan_update(task_id?, changes)` | Task-Eigenschaften ändern; `task_id` darf fehlen, wenn `changes` nur `parallel_groups` enthält |
 | `plan_review(task_id, profile, depth)` | Review für aktuellen Task starten |
