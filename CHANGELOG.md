@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.16] — 2026-12-24
+
+### Bug-Hunt Runde 17, Welle 2 — Stage-Sicherheit + Zyklus
+
+- **R17-A3/A4 Session-Bindungs-Guards (`stage_tool`):** eine an einen erledigten/
+  abgebrochenen Task gebundene Session faellt nicht mehr auf den globalen
+  `active.json`-Pointer zurueck (Fehler „nicht mehr aktiv", op=status bleibt
+  erlaubt); ein explizit anderes `plan_id` wird nicht mit der gebundenen
+  `task_id` kombiniert (Fehler „an Plan X gebunden").
+- **R17-A5 `read_stage_state` validiert:** `validate_state` im Lesepfad —
+  ein manipuliertes dict mit `status: done` umgeht die Stage-Blockade in
+  `plan_complete` nicht mehr (StageBridgeError).
+- **R17-A6 `tree_fingerprint` ohne Repo:** hasht die deklarierten `files`
+  (vorher konstant `sha1("")`, stale-Erkennung tot). Repo-lose Alt-States
+  werden dadurch einmal stale — gewollt.
+- **R17-A7 `stage op=start` TOCTOU + restart-Lock:** `save_state(expect_absent=True)`
+  prueft die Existenz unter dem Task-Lock; `_op_restart` archiviert und startet
+  unter `_locked` (reentrant).
+- **R17-A8/B3 Stage-Verify: `auto_retry` + Review-Invalidierung:** frueher
+  Fehler-Return entfernt; Retry-Schleife auch fuer das Stage-Gate; bei rotem
+  Gate werden Evidenz geschrieben und `review_result` entwertet
+  (`review_invalidated.reason="verify_failed"`).
+- `docs/STAGE_BRIDGE.md` Zeilenangabe 316 -> 322.
+- Tests `tests/test_bughunt_r17_welle2.py` (7); volle Suite 2733 gruen.
+
 ## [0.8.15] — 2026-12-24
 
 ### Bug-Hunt Runde 17, Welle 1 — die drei P1 (Gate-/Datenintegritaet)

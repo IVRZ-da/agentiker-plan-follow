@@ -4,6 +4,8 @@
 
 - **Welle 1 (0.8.15, 2026-12-24):** R17-A1, R17-A2, R17-C1 gefixt; Regressionstests
   `tests/test_bughunt_r17_welle1.py` (7 Tests). Offen: 15 P2, 17 P3.
+- **Welle 2 (0.8.16, 2026-12-24):** R17-A3, A4, A5, A6, A7, A8, B3 gefixt;
+  `tests/test_bughunt_r17_welle2.py` (7 Tests). Offen: 8 P2, 17 P3.
 
 
 Projekt: /home/jo/dev/plugins/plan_follow · HEAD b95c8da · VERSION 0.8.14

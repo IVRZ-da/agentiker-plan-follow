@@ -31,6 +31,7 @@ from .paths import data_dir, plans_dir, state_path, task_dir
 from .state import (
     BACK_LIMIT,
     StageError,
+    _bound_active,
     _locked,
     _sync_active,
     _tmp_suffix,
@@ -241,7 +242,7 @@ def _op_start(args: dict) -> dict:
         state["worktree"] = worktree
         state["worktree_branch"] = worktree_branch
         state["main_repo"] = main_repo
-    save_state(state)
+    save_state(state, expect_absent=True)
     _write_brief(state)
     return {
         "ok": True, "op": "start", "task_id": task_id, "plan_id": plan_id,
@@ -828,24 +829,26 @@ def _op_restart(args: dict) -> dict:
     restart_args.setdefault("globs", list(state.get("globs") or []))
     restart_args.setdefault("verify", state.get("verify") or "")
     restart_args.setdefault("repo", state.get("main_repo") or state.get("repo") or "")
-    try:
-        archive.mkdir(parents=True)
-        for item in list(folder.iterdir()):
-            if item.name == ".lock" or item == archive:
-                continue
-            item.replace(archive / item.name)
-    except OSError as exc:
-        raise StageError(f"restart-Archiv fehlgeschlagen: {exc}") from exc
-    try:
-        result = _op_start(restart_args)
-    except Exception:
-        # Rollback: nichts darf verloren gehen, wenn der Neustart nicht validiert.
-        for item in list(archive.iterdir()):
+    # R17-A7: Archivierung + Neustart unter dem Task-Lock (reentrant im Thread).
+    with _locked(state_path(plan_id, state["task_id"])):
+        try:
+            archive.mkdir(parents=True)
+            for item in list(folder.iterdir()):
+                if item.name == ".lock" or item == archive:
+                    continue
+                item.replace(archive / item.name)
+        except OSError as exc:
+            raise StageError(f"restart-Archiv fehlgeschlagen: {exc}") from exc
+        try:
+            result = _op_start(restart_args)
+        except Exception:
+            # Rollback: nichts darf verloren gehen, wenn der Neustart nicht validiert.
+            for item in list(archive.iterdir()):
+                with contextlib.suppress(OSError):
+                    item.replace(folder / item.name)
             with contextlib.suppress(OSError):
-                item.replace(folder / item.name)
-        with contextlib.suppress(OSError):
-            archive.rmdir()
-        raise
+                archive.rmdir()
+            raise
     result["restarted"] = True
     result["archived"] = str(archive)
     return result
@@ -882,11 +885,28 @@ def stage_tool(args: dict, **kwargs: Any) -> str:
     work = dict(args) if isinstance(args, dict) else {}
     ctx_key = str(kwargs.get("conversation_id") or kwargs.get("session_id") or "").strip()
     if ctx_key and op != "start" and not str(work.get("task_id") or "").strip():
-        bound = load_active(ctx_key)
-        if bound:
-            work["task_id"] = bound["task_id"]
-            if not work.get("plan_id") and bound.get("plan_id"):
-                work["plan_id"] = bound["plan_id"]
+        bound, bound_state = _bound_active(ctx_key)
+        if bound and bound_state is None and op != "status":
+            # R17-A3: Session ist an einen erledigten/abgebrochenen Task gebunden —
+            # NICHT auf den globalen active.json-Pointer (fremde Session) fallen.
+            return _dumps({
+                "ok": False, "op": op,
+                "error": "Die Session ist an einen Task gebunden, der nicht mehr aktiv ist "
+                         "(done/aborted) — task_id explizit angeben oder op=start.",
+            })
+        if bound and bound_state is not None:
+            work_plan = str(work.get("plan_id") or "").strip()
+            bound_plan = str(bound_state.get("plan_id") or "").strip()
+            if work_plan and bound_plan and work_plan != bound_plan:
+                # R17-A4: gebundene task_id nicht auf ein anderes plan_id anwenden.
+                return _dumps({
+                    "ok": False, "op": op,
+                    "error": f"Die Session ist an Plan {bound_plan!r} gebunden, nicht an "
+                             f"{work_plan!r} — task_id explizit angeben.",
+                })
+            work["task_id"] = bound_state["task_id"]
+            if not work_plan and bound_plan:
+                work["plan_id"] = bound_plan
     try:
         result = handler(work)
     except StageError as exc:

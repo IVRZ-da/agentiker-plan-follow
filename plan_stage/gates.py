@@ -394,9 +394,17 @@ def tree_fingerprint(
             if (repo_dir / rel).exists():
                 candidates.add(rel)
         candidates = set(filter_skipped(sorted(candidates), str(repo_dir)))
+    else:
+        # R17-A6: ohne Repo sind die deklarierten Pfade der einzige Inhalt, der
+        # sich aendern kann. Ohne sie blieb der Fingerprint konstant (sha1("")),
+        # die stale-Erkennung war tot. Globs bleiben aussen vor (kein os.walk
+        # auf cwd/HOME).
+        for rel in files:
+            candidates.add(rel)
     digest = hashlib.sha1()
+    base_dir = repo_dir if (repo_dir is not None and repo_dir.is_dir()) else None
     for rel in sorted(candidates):
-        target = (repo_dir / rel) if repo_dir is not None else Path(rel)
+        target = (base_dir / rel) if base_dir is not None else Path(rel)
         digest.update(rel.encode("utf-8"))
         digest.update(b":")
         digest.update(_file_digest(target).encode("utf-8"))

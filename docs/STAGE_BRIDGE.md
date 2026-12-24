@@ -9,7 +9,7 @@ plan_follow gezogen (Phase 2, 0.6.0).
 
 Status: Phase 1 (Bruecke, 0.5.67) und Phase 2 (Code-Umzug nach `plan_stage/`,
 Tool `stage` + Hooks in plan_follow) sind geliefert. `plan_stage_bridge.py`
-ist seit 0.6.12 ein duenner Kompatibilitaets-Adapter (316 Zeilen) fuer
+ist seit 0.6.12 ein duenner Kompatibilitaets-Adapter (322 Zeilen) fuer
 `plan_create`/`plan_update`/`plan_complete`, `plan_hooks`, MCP-Server und
 Dashboard: die Logik lebt in `plan_stage/state.py` (Schema, Persistenz,
 Migration), `plan_stage/gates.py` (Repo-Aufloesung, Fingerprint, Gate-Helfer)
@@ -208,7 +208,7 @@ naechster: stage op=<op> task_id=<id>`.
   `force_reason` erlaubt dem Lead weitere Backs (History `by=force`, Antwort
   `forced: true`); ohne `force_reason` bleibt es beim Fehler „back-Limit erreicht“.
 - **Bridge (ab 0.6.12)**: `plan_stage_bridge` ist ein duenner Adapter
-  (316 Zeilen): Import/Re-Export aus `plan_stage.state` (`validate_ids`,
+  (322 Zeilen): Import/Re-Export aus `plan_stage.state` (`validate_ids`,
   `validate_state`, `create_state`, `read_state_file`, `mutate_state_file`,
   `save_state`, `str_list`, `migrate_state`, `now_iso`, Konstanten/Lock-Helfer),
   `plan_stage.gates` (`git_head`, `normalize_files`, `resolve_repo`, `_expand`,

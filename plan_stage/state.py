@@ -489,10 +489,16 @@ def _write_unlocked(state: dict, path: Path | None = None) -> Path:
     return path
 
 
-def save_state(state: dict) -> Path:
+def save_state(state: dict, expect_absent: bool = False) -> Path:
     validate_state(state)
     path = state_path(state.get("plan_id"), state["task_id"])
     with _locked(path):
+        # R17-A7: Existenzpruefung unter dem Task-Lock — das check-then-act im
+        # Aufrufer (op=start) liess zwei parallele Starts beide durch.
+        if expect_absent and path.exists():
+            raise StageError(
+                f"State existiert bereits fuer {state['task_id']!r} — stage op=status/abort"
+            )
         _write_unlocked(state)
     _sync_active(state)
     return path

@@ -602,23 +602,55 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     # auto_verify ist aktiv, faehrt plan_complete das Gate selbst; ein frischer
     # gruener verify-Gate-Eintrag wird wiederverwendet (kein zweiter Lauf).
     stage_verify_result = None
+    stage_attempts = 0
     if auto_verify:
         stage_verify_result = _stage_verify_for_complete(
             active_plan_id, task_id, plan_verify=current.get("verify")
         )
+        # R17-A8: auto_retry gilt auch fuer das Stage-Gate-Verify — sonst lief
+        # der Verify genau einmal und ein transienter Fehler blockierte.
         if stage_verify_result is not None and stage_verify_result.get("status") == "failed":
+            try:
+                max_stage_retries = int(args.get("auto_retry") or 0)
+            except (TypeError, ValueError):
+                return fmt_err(
+                    f"auto_retry muss eine Ganzzahl sein, ist {args.get('auto_retry')!r}",
+                    title="⛔ auto_retry ungueltig",
+                )
+            while (
+                stage_verify_result.get("status") == "failed"
+                and stage_attempts < max_stage_retries
+            ):
+                stage_attempts += 1
+                import time
+
+                time.sleep(3)
+                retried = _stage_verify_for_complete(
+                    active_plan_id, task_id, plan_verify=current.get("verify")
+                )
+                if retried is None:
+                    break
+                stage_verify_result = retried
+
+    stage_block = _stage_block_for(active_plan_id, task_id)
+    if stage_block:
+        if stage_verify_result is not None and stage_verify_result.get("status") == "failed":
+            # R17-B3: Evidenz festhalten UND das Review-Ergebnis verwerfen (wie im
+            # regulaeren Verify-Pfad) — ein rotes Gate macht den alten Review wertlos.
             _record_verify_evidence(task_id, stage_verify_result, active_plan_id or "")
+            from .review import invalidate_review_result
+
+            review_dropped = invalidate_review_result(task_id, reason="verify_failed")
             return fmt_err(
                 "Auto-verify failed (Stage-Gate) — task not completed.\n"
                 f"task_id: {task_id}  exit_code: {stage_verify_result.get('exit_code')}  "
+                f"retries: {stage_attempts}\n"
                 f"reason: {stage_verify_result.get('message') or stage_verify_result.get('reason') or ''}\n"
+                f"review_invalidated: {review_dropped}\n"
                 "Suggestion: Ursache fixen und plan_complete(task_id, auto_verify=true) erneut.\n\n"
                 + (stage_verify_result.get("stdout") or ""),
                 title="⛔ Verify rot",
             )
-
-    stage_block = _stage_block_for(active_plan_id, task_id)
-    if stage_block:
         return fmt_err(stage_block, title="⛔ Stage-Gate offen")
 
     # REVIEW GATE

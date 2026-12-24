@@ -184,8 +184,14 @@ def read_stage_state(plan_id: str | None, task_id: str) -> dict[str, Any] | None
     """Liest den Stage-State eines Tasks; None wenn keiner existiert.
 
     Kaputte Dateien und Fremdformate werfen StageBridgeError (nie still None).
+    Seit R17-A5 wird auch validiert: ein manipuliertes dict mit ``status: "done"``
+    darf die Stage-Blockade in plan_complete nicht umgehen.
     """
-    return _read_state_file(stage_state_path(plan_id, task_id))
+    state = _read_state_file(stage_state_path(plan_id, task_id))
+    if state is None:
+        return None
+    validate_state(state)
+    return state
 
 
 def guard_enabled() -> bool:
