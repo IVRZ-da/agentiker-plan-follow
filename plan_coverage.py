@@ -212,9 +212,13 @@ def measure_coverage(
         # Prüfe ob pytest-cov installiert ist (graceful degradation)
         try:
             import subprocess as _sp
+
+            from .tools.auto import _verify_env
+
             cov_check = _sp.run(
                 [sys.executable, "-m", "pytest", "--cov", "--version"],
                 capture_output=True, text=True, timeout=10, cwd=project_path,
+                env=_verify_env(),
             )
             if cov_check.returncode != 0:
                 return {
@@ -273,12 +277,15 @@ def measure_coverage(
             "--no-header",
         ]
 
+        from .tools.auto import _verify_env
+
         result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
             timeout=timeout,
             cwd=project_path,
+            env=_verify_env(),
         )
         # Ein roter Testlauf ist ein rotes Gate (Bughunt 2026-11-22, P1):
         # bis 0.5.40 wurde nur die Zahl gelesen — "rote Suite + 100 %" galt gruen.
@@ -499,9 +506,13 @@ def run_mutation_testing(
     # Prüfe ob mutmut installiert ist
     try:
         import subprocess
+
+        from .tools.auto import _verify_env
+
         result = subprocess.run(
             [sys.executable, "-m", "mutmut", "--version"],
             capture_output=True, text=True, timeout=10,
+            env=_verify_env(),
         )
         if result.returncode != 0:
             return {
@@ -521,9 +532,12 @@ def run_mutation_testing(
         if target_file:
             cmd.extend(["--paths-to-mutate", target_file])
 
+        from .tools.auto import _verify_env
+
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout,
             cwd=os.path.abspath(project_path),
+            env=_verify_env(),
         )
 
         # Parse Ergebnis

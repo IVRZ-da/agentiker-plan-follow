@@ -19,26 +19,42 @@ logger = logging.getLogger("plan_follow")
 # ─── Review Helpers ────────────────────────────────────────────────────────────
 
 
-def _scope_fingerprint(task: dict) -> str:
-    """Signatur des geprueften Umfangs: files + verify + review_profile.
+def _scope_fingerprint(task: dict, *, legacy: bool = False) -> str:
+    """Signatur des geprueften Umfangs: files + globs + verify + review_profile.
 
     Ein Review gilt fuer genau diesen Umfang. Waechst der Scope danach (Datei
     ergaenzt, verify geaendert), deckt das alte ``passed`` den neuen Stand nicht
     mehr ab (Bughunt R15-B17).
+
+    ``legacy=True`` rechnet das Format von vor 0.6.3 (ohne ``globs``-Schluessel) —
+    fuer Alt-Reviews, die beim Vergleich sonst nie mehr passen (R17-B2).
     """
-    payload = json.dumps(
-        {
-            "files": sorted(str(f) for f in (task.get("files") or [])),
-            "globs": sorted(str(g) for g in (task.get("globs") or [])),
-            "verify": task.get("verify") or "",
-            "review_profile": task.get("review_profile") or "none",
-        },
-        sort_keys=True, ensure_ascii=False,
-    )
+    fields = {
+        "files": sorted(str(f) for f in (task.get("files") or [])),
+        "verify": task.get("verify") or "",
+        "review_profile": task.get("review_profile") or "none",
+    }
+    if not legacy:
+        fields["globs"] = sorted(str(g) for g in (task.get("globs") or []))
+    payload = json.dumps(fields, sort_keys=True, ensure_ascii=False)
     # usedforsecurity=False: der Wert ist ein Cache-Schluessel, kein
     # Sicherheitsmerkmal — im FIPS-Modus wirft sha1() sonst ValueError und es
     # liesse sich kein Review speichern (Bughunt R16-C13).
     return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
+
+
+def _scope_matches(task: dict, stored_scope: str) -> bool:
+    """Passt ein gespeicherter Scope-Fingerprint zum aktuellen Task (R17-B2)?
+
+    Alte Fingerprints (vor dem globs-Schluessel) gelten weiter, solange der Task
+    keine globs hat — sonst wuerde jedes Alt-Review beim naechsten plan_update
+    entwertet.
+    """
+    if stored_scope == _scope_fingerprint(task):
+        return True
+    if not (task.get("globs") or []):
+        return stored_scope == _scope_fingerprint(task, legacy=True)
+    return False
 
 
 def save_review_result(task_id: str, result: dict) -> bool:
@@ -182,7 +198,7 @@ def is_review_passed(task: dict) -> bool:
     if result.get("status") != "passed":
         return False
     stored_scope = result.get("scope")
-    if stored_scope and stored_scope != _scope_fingerprint(task):
+    if stored_scope and not _scope_matches(task, stored_scope):
         # Der Scope hat sich seit dem Review geaendert (Datei ergaenzt, verify
         # umgestellt): das alte passed deckt den neuen Stand nicht ab
         # (Bughunt R15-B17). Alte Ergebnisse ohne ``scope`` bleiben gueltig.
@@ -224,7 +240,7 @@ def get_task_review_state(task: dict) -> str:
     status = result.get("status", "pending")
     if status in ("passed", "failed"):
         stored_scope = result.get("scope")
-        if status == "passed" and stored_scope and stored_scope != _scope_fingerprint(task):
+        if status == "passed" and stored_scope and not _scope_matches(task, stored_scope):
             return "stale"
         return status
     return "pending"

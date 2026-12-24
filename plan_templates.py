@@ -492,13 +492,30 @@ def save_user_template(name: str, tasks: list[dict],
         deps = t.get("depends_on") or []
         if isinstance(deps, str):
             deps = [deps]
-        cleaned.append({
+        entry = {
             "id": str(t.get("id", "")),
             "name": str(t.get("name", "")),
             "files": [str(f) for f in files],
             "verify": str(t.get("verify", "")),
             "depends_on": [str(d) for d in deps],
-        })
+        }
+        # R17-B4: D3-Felder (acceptance seit 0.8.13, globs, kind, stage,
+        # review_profile) nicht mehr still verwerfen.
+        for key in ("acceptance", "globs"):
+            val = t.get(key)
+            if isinstance(val, str):
+                val = [val]
+            if isinstance(val, (list, tuple)):
+                items = [str(v) for v in val if str(v).strip()]
+                if items:
+                    entry[key] = items
+        for key in ("kind", "review_profile"):
+            val = t.get(key)
+            if isinstance(val, str) and val:
+                entry[key] = val
+        if isinstance(t.get("stage"), bool):
+            entry["stage"] = t["stage"]
+        cleaned.append(entry)
 
     # YAML ueber safe_dump statt f-Strings: ein ':' in description oder ein "'"
     # in verify machte die Datei unlesbar, waehrend der Save 'saved' meldete

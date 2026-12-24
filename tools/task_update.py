@@ -16,7 +16,7 @@ from .base import (
 from .coordination import (
     _auto_lock_task_files,
 )
-from .review import _scope_fingerprint
+from .review import _scope_matches
 from .state import STATE
 from .task_complete import _advance_linear, _advance_parallel_group  # noqa: F401
 from .task_create import (  # noqa: F401
@@ -208,7 +208,7 @@ def _apply_task_changes(task_id: str, task: dict, changes: dict, plan: dict) -> 
     # Aendert sich der gepruefte Umfang, ist ein vorhandenes Review-Ergebnis
     # wertlos: es deckt den neuen Stand nicht ab (Bughunt R15-B17). Ein neuer
     # Scope-Fingerprint wird nur beim Speichern eines Reviews gesetzt.
-    if scope_before is not None and _scope_fingerprint(task) != scope_before:
+    if scope_before is not None and not _scope_matches(task, scope_before):
         task.pop("review_result", None)
         task["review_invalidated"] = {
             "at": datetime.now(timezone.utc).isoformat(),

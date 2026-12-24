@@ -507,7 +507,9 @@ def plan_git_tool(args: dict, **kwargs) -> str:
     Die Sub-Handler bleiben unveraendert; ``args`` ohne ``op`` wird durchgereicht.
     """
     args = args if isinstance(args, dict) else {}
-    op = args.get("op", "")
+    # R17-B5: op kann list/dict sein (TypeError bei dict.get) und soll tolerant
+    # normalisiert werden wie in plan_admin (strip/lower).
+    op = str(args.get("op") or "").strip().lower()
     handler = GIT_HANDLERS.get(op)
     if handler is None:
         erlaubt = ", ".join(GIT_HANDLERS)

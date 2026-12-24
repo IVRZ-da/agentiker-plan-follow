@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.17] — 2026-12-24
+
+### Bug-Hunt Runde 17, Welle 3 — Tools/Rendering/Coverage
+
+- **R17-B1 `plan_admin(op=stats/analyze)`:** faellt ohne `plan_id` bei leerem
+  `STATE.active_plan_id` (Frischprozess) auf `_get_active_plan()` zurueck.
+- **R17-B2 Review-Scope-Altformat:** `_scope_fingerprint(task, legacy=True)` +
+  `_scope_matches` — Fingerprints ohne `globs`-Schluessel (vor 0.6.3) gelten
+  weiter, solange der Task keine globs hat; `is_review_passed`,
+  `get_task_review_state` und `_apply_task_changes` nutzen den Helper.
+- **R17-B4 `save_user_template`:** Whitelist um `acceptance`, `globs`, `kind`,
+  `review_profile`, `stage` erweitert (vorher still verworfen).
+- **R17-B5 `plan_git(op=...)`:** `op` wird `str/strip/lower` normalisiert —
+  Listen/Dicts landen in der Fehlerbox statt TypeError.
+- **R17-C2 Banner-Renderpfad read-only:** Stale-Cleanup aus
+  `_build_coordination_banner` entfernt und in `_do_coordination_housekeeping`
+  verlagert.
+- **R17-C3 `pre_llm_call` ohne Plan:** Housekeeping nur bei faelligem Heartbeat
+  ODER `_coordination_cleanup_due` (Session haelt Locks oder plan_id) — kein
+  `sessions.json`-Write pro Turn im Leerlauf.
+- **R17-C4 `on_session_finalize`:** Plan-Save in eigenem try/except; ein
+  Save-Fehler bricht Lock-Freigabe/Unregister/Hygiene nicht mehr ab.
+- **R17-C5 `plan_coverage`:** `env=_verify_env()` an alle subprocess-Aufrufe
+  (cov_check, Coverage-Lauf, mutmut) — PYTHONPATH/VIRTUAL_ENV lecken nicht.
+- Tests `tests/test_bughunt_r17_welle3.py` (8); volle Suite 2741 gruen.
+
 ## [0.8.16] — 2026-12-24
 
 ### Bug-Hunt Runde 17, Welle 2 — Stage-Sicherheit + Zyklus

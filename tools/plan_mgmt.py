@@ -607,6 +607,14 @@ def analyze_plan_consistency(
 
     pid = str(plan_id or "").strip() or str(STATE.active_plan_id or "")
     if not pid:
+        # R17-B1: im Frischprozess (MCP/CLI/erster Tool-Call) ist STATE leer —
+        # der aktive Plan ist ueber Session-Register/plans_index aufloesbar
+        # (wie bei op=export ueber _get_active_plan).
+        from .base import _get_active_plan
+
+        active = _get_active_plan()
+        pid = str((active or {}).get("plan_id") or "")
+    if not pid:
         return {"status": "error", "message": "Kein aktiver Plan und keine plan_id angegeben"}
 
     from .base import _load_plan
@@ -765,6 +773,14 @@ def plan_stats(plan_id: str = "") -> dict:
     fuer ``status=completed`` mit beiden Zeitstempeln und Delta >= 0.
     """
     pid = str(plan_id or "").strip() or str(STATE.active_plan_id or "")
+    if not pid:
+        # R17-B1: im Frischprozess (MCP/CLI/erster Tool-Call) ist STATE leer —
+        # der aktive Plan ist ueber Session-Register/plans_index aufloesbar
+        # (wie bei op=export ueber _get_active_plan).
+        from .base import _get_active_plan
+
+        active = _get_active_plan()
+        pid = str((active or {}).get("plan_id") or "")
     if not pid:
         return {"status": "error", "message": "Kein aktiver Plan und keine plan_id angegeben"}
 

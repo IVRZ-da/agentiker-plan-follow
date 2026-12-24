@@ -140,6 +140,23 @@ def _heartbeat_due(session_id: str) -> bool:
     except Exception:  # noqa: BLE001 — im Zweifel Heartbeat schreiben
         return True
 
+
+def _coordination_cleanup_due(session_id: str) -> bool:
+    """R17-C3: Session haelt Locks oder eine plan_id → Housekeeping noetig.
+
+    Der reine Leerlauf ohne Plan (keine Locks, kein plan_id-Eintrag) darf pro
+    Turn NICHT in sessions.json schreiben; der Heartbeat-Guard drosselt ihn.
+    """
+    if not session_id:
+        return False
+    try:
+        entry = coord_state.get_session(session_id)
+        if entry and str(entry.get("plan_id") or ""):
+            return True
+        return bool(coord_state.get_locks_by_session(session_id))
+    except Exception:  # noqa: BLE001 — im Zweifel kein Extra-Write
+        return False
+
 # ─── TTS / Snapshot-State (v0.5.33) ───────────────────────────────────────────
 # Der Renderpfad darf nichts schreiben. Angezeigte Events werden hier im Prozess
 # gemerkt; den persistenten Water mark setzt post_tool_call (Observer).
@@ -242,6 +259,14 @@ def _do_coordination_housekeeping(current: Optional[dict], session_id: str = "")
     sid = session_id or plan_core.get_session_id()
     if not sid:
         return 0
+
+    # R17-C2: Stale-Cleanup gehoert ins Housekeeping (heartbeat-gedrosselt),
+    # nicht in den Banner-Renderpfad von pre_llm_call.
+    try:
+        coord_state.cleanup_stale_sessions(60)
+        coord_state.cleanup_stale_locks(120)
+    except Exception:
+        logger.debug("stale cleanup im housekeeping fehlgeschlagen", exc_info=True)
 
     plan = _hook_active_plan()
     plan_id = plan.get("plan_id", "") if plan else ""
@@ -811,19 +836,8 @@ def _build_coordination_banner() -> list[str]:
     notifs = data.get("notifs", [])
     my_sid = data.get("my_sid")
 
-    # Cleanup stale entries (cached, 60s TTL)
-    try:
-        from . import coord_state
-        _cached_or_fresh(
-            "cleanup_stale",
-            lambda: (
-                coord_state.cleanup_stale_sessions(60),
-                coord_state.cleanup_stale_locks(120),
-                "ok",
-            ),
-        )
-    except Exception:
-        pass
+    # R17-C2: Der Banner-Pfad (pre_llm_call) ist read-only. Stale-Cleanup laeuft
+    # im Housekeeping (_do_coordination_housekeeping, heartbeat-gedrosselt).
 
     new_sig = _coord_signature(data)
 
@@ -1370,7 +1384,11 @@ def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
             _last_task_key = ()
             _last_task_id = None
             try:
-                _do_coordination_housekeeping(None, session_id=session_id)
+                # R17-C3: Heartbeat-Guard wie im aktiven Zweig — sonst schreibt
+                # jede Session ohne Plan in jedem Turn sessions.json. Aufraeumen
+                # laeuft sofort, wenn Locks oder eine plan_id zu bereinigen sind.
+                if _heartbeat_due(session_id) or _coordination_cleanup_due(session_id):
+                    _do_coordination_housekeeping(None, session_id=session_id)
             except Exception:
                 logger.debug("housekeeping ohne Task fehlgeschlagen", exc_info=True)
 
@@ -1690,16 +1708,23 @@ def on_session_finalize(**kwargs: Any) -> None:
                 _STATE.drop_scope(session_id)
             except Exception:
                 logger.debug("on_session_finalize: slot drop failed", exc_info=True)
-        # 1. Persist current plan state
-        plan = _hook_active_plan()
-        if plan:
-            plan["_last_session_end"] = (
-                __import__("datetime")
-                .datetime.now(__import__("zoneinfo").ZoneInfo("UTC"))
-                .isoformat()
+        # 1. Persist current plan state — best-effort: ein Save-Fehler
+        # (PlanConflictError/PlanGoneError/OSError) darf Lock-Freigabe,
+        # Unregister und Hygiene NICHT abbrechen (R17-C4).
+        try:
+            plan = _hook_active_plan()
+            if plan:
+                plan["_last_session_end"] = (
+                    __import__("datetime")
+                    .datetime.now(__import__("zoneinfo").ZoneInfo("UTC"))
+                    .isoformat()
+                )
+                plan_core._save_plan(plan)
+                logger.info("Plan '%s' state persisted at session end", plan.get("plan_id"))
+        except Exception:
+            logger.warning(
+                "on_session_finalize: plan save failed (non-blocking)", exc_info=True
             )
-            plan_core._save_plan(plan)
-            logger.info("Plan '%s' state persisted at session end", plan.get("plan_id"))
 
         # 2. Release all locks held by this session
         try:
