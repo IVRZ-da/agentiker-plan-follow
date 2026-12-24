@@ -84,7 +84,8 @@ def test_done_state_nutzt_frischen_verify_gate_ohne_zweiten_lauf(temp_plans, sta
         "p-dedup", "T1", status="done", stage=last,
         gates={
             "verify": {"status": "pass", "fingerprint": fp,
-                       "evidence": {"exit": 0, "stdout_tail": "verify ok"}},
+                       "evidence": {"cmd": "test -f a.py", "exit": 0,
+                                    "stdout_tail": "verify ok"}},
             last: {"status": "pass"},
         },
     )
@@ -132,11 +133,11 @@ def test_aktiver_verify_state_faehrt_gate_genau_einmal(temp_plans, stage_dir, mo
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "a.py").write_text("print('a')\n", encoding="utf-8")
-    _create("p-run", [CODE_TASK])
+    _create("p-run", [{**CODE_TASK, "verify": "printf 'run\\n' >> runs.txt"}])
     _set_state(
         "p-run", "T1", grade="S", stages=["implement", "verify"], stage="verify",
         status="active", repo=str(repo), files=["a.py"], base_head=None,
-        verify="echo run >> runs.txt",
+        verify="printf 'run\\n' >> runs.txt",
     )
     monkeypatch.setattr(plan_core, "auto_verify_task", _boom)
 
@@ -154,7 +155,7 @@ def test_aktiver_verify_state_faehrt_gate_genau_einmal(temp_plans, stage_dir, mo
 def test_aktiver_verify_state_rot_blockiert_mit_verify_fehler(temp_plans, stage_dir, monkeypatch, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
-    _create("p-red", [CODE_TASK])
+    _create("p-red", [{**CODE_TASK, "verify": "exit 3"}])
     _set_state(
         "p-red", "T1", grade="S", stages=["implement", "verify"], stage="verify",
         status="active", repo=str(repo), files=["a.py"], base_head=None,
@@ -177,14 +178,15 @@ def test_aktiver_verify_state_mit_frischem_gate_nutzt_cache_und_advance(
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "a.py").write_text("print('a')\n", encoding="utf-8")
-    _create("p-cached", [CODE_TASK])
+    _create("p-cached", [{**CODE_TASK, "verify": "printf 'run\\n' >> runs.txt"}])
     fp = tree_fingerprint(str(repo), ["a.py"], [], None)
     _set_state(
         "p-cached", "T1", grade="S", stages=["implement", "verify"], stage="verify",
         status="active", repo=str(repo), files=["a.py"], base_head=None,
-        verify="echo run >> runs.txt",
+        verify="printf 'run\\n' >> runs.txt",
         gates={"verify": {"status": "pass", "fingerprint": fp,
-                          "evidence": {"exit": 0, "stdout_tail": "cached ok"}}},
+                          "evidence": {"cmd": "printf 'run\\n' >> runs.txt", "exit": 0,
+                                       "stdout_tail": "cached ok"}}},
     )
     monkeypatch.setattr(plan_core, "auto_verify_task", _boom)
 

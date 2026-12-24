@@ -101,8 +101,8 @@ def test_stage_gate_failed_verifiziert_evidenz_mit_fallback_dauer(monkeypatch):
 
     monkeypatch.setattr(
         tc, "_stage_verify_for_complete",
-        lambda pid_, tid: {"status": "failed", "exit_code": 1, "stdout": "x",
-                           "stderr": "", "source": "stage_gate", "deduped": True},
+        lambda pid_, tid, **kwargs: {"status": "failed", "exit_code": 1, "stdout": "x",
+                                     "stderr": "", "source": "stage_gate", "deduped": True},
     )
     out = plan_complete_tool({"task_id": "t1", "auto_verify": True})
     assert "auto-verify failed" in out.lower() or "verify rot" in out.lower()

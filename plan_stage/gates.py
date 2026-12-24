@@ -911,6 +911,12 @@ def cached_verify_pass(state: dict) -> dict | None:
     expected = entry.get("fingerprint")
     if not expected:
         return None
+    # R17-A1: Der Eintrag gilt nur fuer den Befehl, der ihn erzeugt hat. Ohne
+    # diesen Vergleich friert ein geaenderter (oder geleerter) verify-Command
+    # die alte gruene Antwort ein — plan_complete schliesst dann ohne Lauf ab.
+    ran_cmd = str(((entry.get("evidence") or {}).get("cmd")) or "").strip()
+    if not ran_cmd or ran_cmd != str(state.get("verify") or "").strip():
+        return None
     current = tree_fingerprint(
         state.get("repo") or "",
         state.get("files") or [],

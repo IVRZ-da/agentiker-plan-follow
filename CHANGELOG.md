@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.15] — 2026-12-24
+
+### Bug-Hunt Runde 17, Welle 1 — die drei P1 (Gate-/Datenintegritaet)
+
+- **R17-A1 Verify-Dedupe an den Befehl gebunden:** `cached_verify_pass`
+  verlangt `evidence.cmd` == `state.verify` (Eintrag ohne cmd gilt nicht als
+  Cache); `_stage_verify_for_complete` nimmt `plan_verify` (task.verify aus
+  dem Plan) und gibt `None` zurueck, wenn er vom Stage-State abweicht — ein
+  per `plan_update` geaenderter verify-Befehl laeuft dann neu, statt den
+  alten gruenen Gate-Lauf zu erben. Bewusste Verhaltensaenderung:
+  Bestandstests mit Gate-Eintraegen ohne `cmd` setzen `evidence.cmd`;
+  `_stage_verify_for_complete`-Stubs akzeptieren `**kwargs`.
+- **R17-A2 `stage op=back` entwertet das plan_follow-review_result:**
+  neue Funktion `tools/review.py::invalidate_review_result_for(plan_id,
+  task_id, reason)` (Signatur vor dem Laden, `expected_sig`, STATE-Restore);
+  `_op_back` ruft sie, wenn `review` wieder vor dem Task liegt, und meldet
+  `review_result_invalidated`; `review_invalidated.reason = "stage_back"`.
+- **R17-C1 MCP `set_plan_status` konfliktgeschuetzt:** expliziter `plan_id`
+  liest die Platten-Signatur VOR dem Laden und reicht `expected_sig` an
+  `_save_plan` (aborted und weitere Status) — fremde Parallel-Updates
+  loesen PlanConflictError aus (`success: false`) statt Lost Update.
+  Bestandstests `test_mcp_server` auf `expected_sig=None` mitgezogen.
+- Regressionstests: `tests/test_bughunt_r17_welle1.py` (7 Tests, inkl.
+  Mutantenprobe fuer C1); volle Suite 2729 Tests gruen.
+
 ## [0.8.14] — 2026-12-23
 
 ### Welle D: Metriken + Evidenz

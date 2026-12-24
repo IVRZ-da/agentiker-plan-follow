@@ -468,7 +468,7 @@ def _stage_block_for(plan_id, task_id) -> str | None:
     return stage_bridge.stage_block_reason(state)
 
 
-def _stage_verify_for_complete(plan_id, task_id) -> dict | None:
+def _stage_verify_for_complete(plan_id, task_id, plan_verify: str | None = None) -> dict | None:
     """Verify-Dedupe (p2c): verify-Ergebnis ueber das Stage-Gate, wenn ein State existiert.
 
     - State aktiv auf Stufe 'verify': das Gate laeuft hier genau einmal (der
@@ -486,6 +486,15 @@ def _stage_verify_for_complete(plan_id, task_id) -> dict | None:
     except stage_bridge.StageBridgeError:
         return None  # _stage_block_for meldet den kaputten State
     if state is None:
+        return None
+    # R17-A1: Dedupe und Gate gelten nur fuer den Befehl, der bei ihrem Lauf
+    # galt. plan_update kann task.verify aendern (der Stage-State behaelt den
+    # alten, monotone apply_update) — dann muss der NEUE Befehl laufen und
+    # nicht der alte gruene Cache den Abschluss freigeben.
+    if (
+        plan_verify is not None
+        and str(state.get("verify") or "").strip() != str(plan_verify or "").strip()
+    ):
         return None
     # cached-first (0.6.4): ein frischer gruener verify-Gate-Eintrag wird
     # wiederverwendet, BEVOR das Gate (und damit der verify-Command) erneut laeuft.
@@ -594,7 +603,9 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     # gruener verify-Gate-Eintrag wird wiederverwendet (kein zweiter Lauf).
     stage_verify_result = None
     if auto_verify:
-        stage_verify_result = _stage_verify_for_complete(active_plan_id, task_id)
+        stage_verify_result = _stage_verify_for_complete(
+            active_plan_id, task_id, plan_verify=current.get("verify")
+        )
         if stage_verify_result is not None and stage_verify_result.get("status") == "failed":
             _record_verify_evidence(task_id, stage_verify_result, active_plan_id or "")
             return fmt_err(

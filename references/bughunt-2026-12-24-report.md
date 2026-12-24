@@ -1,5 +1,11 @@
 # Bug-Hunt Runde 17 — Report (2026-12-24, plan_follow)
 
+## Fix-Stand
+
+- **Welle 1 (0.8.15, 2026-12-24):** R17-A1, R17-A2, R17-C1 gefixt; Regressionstests
+  `tests/test_bughunt_r17_welle1.py` (7 Tests). Offen: 15 P2, 17 P3.
+
+
 Projekt: /home/jo/dev/plugins/plan_follow · HEAD b95c8da · VERSION 0.8.14
 Hunt-Session: 55884143-3d2 (35 Findings offen) · Baseline: 2719 Tests rc=0
 Diff-Basis: 0.5.66 (e40000c, Ende Runde 16) .. HEAD — 87 Commits, 171 Dateien, +24.714/−8.045

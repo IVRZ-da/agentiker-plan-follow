@@ -529,13 +529,29 @@ def _op_back(args: dict) -> dict:
 
     result = update_state(*_resolve_task(args), mutate=mutate)
     state = load_state(*_resolve_task(args))
+    # R17-A2: Ein back, das den Review wieder vor den Task legt, entwertet auch
+    # das plan_follow-review_result. Sonst meldet das naechste Review-Gate mit
+    # dem alten Ergebnis wieder pass — ohne neues REVIEW.md.
+    review_invalidated = False
+    stages_now = state.get("stages") or []
+    stage_now = state.get("stage")
+    if (
+        "review" in stages_now
+        and stage_now in stages_now
+        and stages_now.index(stage_now) < stages_now.index("review")
+    ):
+        from ..tools.review import invalidate_review_result_for
+
+        review_invalidated = invalidate_review_result_for(
+            state.get("plan_id") or "", state.get("task_id") or "", "stage_back"
+        )
     _write_brief(state)
     hint = _next_hint(state)
     return {
         "ok": True, "op": "back", "task_id": result["task_id"],
         "stage": result["stage"], "backs": result["backs"], "forced": result["forced"],
         "reason": reason, "deliverable": hint["deliverable"], "next": hint["next"],
-        "next_op": hint["next_op"],
+        "next_op": hint["next_op"], "review_result_invalidated": review_invalidated,
     }
 
 

@@ -329,7 +329,7 @@ class TestSetPlanStatus:
         result = json.loads(mcp.set_plan_status("t1", "aborted"))
         assert result["success"] is True
         assert plan["tasks"]["t1"]["status"] == "aborted"
-        mock_plan_core._save_plan.assert_called_once_with(plan)
+        mock_plan_core._save_plan.assert_called_once_with(plan, expected_sig=None)
 
     def test_set_pending_status(self, mock_plan_core):
         """set_plan_status with status='pending' sets task status and saves."""
@@ -339,7 +339,7 @@ class TestSetPlanStatus:
         result = json.loads(mcp.set_plan_status("t1", "pending"))
         assert result["success"] is True
         assert plan["tasks"]["t1"]["status"] == "pending"
-        mock_plan_core._save_plan.assert_called_once_with(plan)
+        mock_plan_core._save_plan.assert_called_once_with(plan, expected_sig=None)
 
     def test_set_status_with_plan_id(self, mock_plan_core):
         """set_plan_status uses explicit plan_id when provided."""
@@ -1004,7 +1004,7 @@ class TestProtocolConformance:
                 self.completed.append((self.active["plan_id"], tid))
                 return {"status": "completed", "task_id": tid}
 
-            def _save_plan(self, plan):
+            def _save_plan(self, plan, expected_sig=None):
                 self.plans[plan["plan_id"]] = plan
 
         fake = FakePC()

@@ -296,6 +296,14 @@ def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
     """
     try:
         pc = _get_core()
+        sig_vor = None
+        if plan_id:
+            # R17-C1: Vergleichsbasis VOR dem Laden. Ohne expected_sig saehe
+            # _save_plan_locked nur STATE.active_plan_id (ein anderer Plan) und
+            # ueberschriebe fremde Parallel-Updates ohne Konfliktpruefung.
+            from .tools.base import _plan_disk_signature
+
+            sig_vor = _plan_disk_signature(str(plan_id))
         plan = pc._load_plan(plan_id) if plan_id else pc._get_active_plan()
         if not plan:
             return json.dumps({"success": False, "error": "Plan not found"})
@@ -333,12 +341,12 @@ def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
             }, indent=2)
         elif status == "aborted":
             plan["tasks"][task_id]["status"] = "aborted"
-            pc._save_plan(plan)
+            pc._save_plan(plan, expected_sig=sig_vor)
             return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
                                "result": f"Task '{task_id}' aborted"})
         elif status in _MCP_TASK_STATUSES:
             plan["tasks"][task_id]["status"] = status
-            pc._save_plan(plan)
+            pc._save_plan(plan, expected_sig=sig_vor)
             return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
                                "result": f"Task '{task_id}' set to '{status}'"})
         else:

@@ -109,6 +109,51 @@ def invalidate_review_result(task_id: str, reason: str = "scope_changed") -> boo
     return True
 
 
+def invalidate_review_result_for(plan_id: str, task_id: str, reason: str = "stage_back") -> bool:
+    """Entwertet ein Review-Ergebnis in einem expliziten Plan (R17-A2).
+
+    Wie ``invalidate_review_result``, aber nicht an den gerade aktiven Plan
+    gebunden: der Stage-Flow (``stage op=back``) arbeitet auf ``plan_id``/``task_id``
+    des States und darf nicht den aktiven fremden Plan entwerten.
+
+    Konfliktgeschuetzt wie ``mutate_task``: Signatur VOR dem Laden, Schreiben mit
+    ``expected_sig``; STATE wird danach wiederhergestellt. Rueckgabe ``True`` nur,
+    wenn ein ``review_result`` entfernt wurde.
+    """
+    from . import base as base_mod
+
+    plan_id = str(plan_id or "").strip()
+    task_id = str(task_id or "").strip()
+    if not plan_id or not task_id:
+        return False
+    sig_vor = base_mod._plan_disk_signature(plan_id)
+    plan = base_mod._load_plan(plan_id)
+    if not isinstance(plan, dict):
+        return False
+    task = (plan.get("tasks") or {}).get(task_id)
+    if not isinstance(task, dict) or not task.get("review_result"):
+        return False
+    vor_state = (
+        base_mod.STATE.active_plan,
+        base_mod.STATE.active_plan_id,
+        base_mod.STATE.active_plan_sig,
+    )
+    try:
+        task.pop("review_result", None)
+        task["review_invalidated"] = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "reason": str(reason or "stage_back"),
+        }
+        base_mod._save_plan(plan, expected_sig=sig_vor)
+    finally:
+        (
+            base_mod.STATE.active_plan,
+            base_mod.STATE.active_plan_id,
+            base_mod.STATE.active_plan_sig,
+        ) = vor_state
+    return True
+
+
 def is_review_passed(task: dict) -> bool:
     """Check if a task has passed its review (if required).
 
