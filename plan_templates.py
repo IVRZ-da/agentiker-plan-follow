@@ -360,9 +360,17 @@ def _load_user_templates() -> dict[str, dict[str, Any]]:
                 logger.warning("Template %s: could not be parsed", yaml_file.name)
                 continue
             name = parsed.get("name", yaml_file.stem)
+            # R17-B9: tasks muss eine Liste sein — dict/str liess expand_template
+            # mit AttributeError ('...' object has no attribute 'insert') abstuerzen.
+            tasks_raw = parsed.get("tasks", [])
+            if not isinstance(tasks_raw, list):
+                logger.warning(
+                    "Template %s: tasks ist keine Liste — uebersprungen", yaml_file.name
+                )
+                continue
             templates[name] = {
                 "description": parsed.get("description", f"User template: {name}"),
-                "tasks": parsed.get("tasks", []),
+                "tasks": tasks_raw,
                 "review_profile": parsed.get("review_profile", "none"),
                 "repo_hint": parsed.get("repo_hint", ""),
                 "_source": yaml_file.name,
@@ -609,6 +617,9 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
         "review_profile": template.get("review_profile", "none"),
         "description": template.get("description", ""),
     }
+    # R17-B9: defensive Absicherung — kaputte Templates nicht bis insert(0) tragen.
+    if not isinstance(result.get("tasks"), list):
+        return {"error": f"Template '{name}': tasks ist keine Liste"}
 
     # ─── Multi-Template: Tasks aus params.tasks übernehmen ────────────────
     # Das multi-Template erlaubt beliebig viele Tasks via params={"tasks": [...]}.

@@ -195,14 +195,26 @@ _drift_reported: dict[str, tuple] = {}
 _SNAPSHOT_TTL = 120.0
 
 
-def _drop_session_maps(session_id: str) -> None:
-    """Session-gebundene Prozess-Maps freigeben (Bughunt R15-A10)."""
+def _drop_session_maps(session_id: str, plan_id: str = "") -> None:
+    """Session-gebundene Prozess-Maps freigeben (Bughunt R15-A10).
+
+    R17-C6: die Maps sind nicht durchweg mit ``session_id`` gekeyt —
+    ``_epilogue_shown`` traegt ``plan_id:session_id``, die TTS-Maps ``plan_id``
+    und ``_tts_announced_legacy`` ``plan_id:task_completed:<id>``.
+    """
     _snapshots.pop(session_id, None)
     _hook_cache.pop(session_id, None)
-    _epilogue_shown.discard(session_id)
-    for mapping in (_tts_announced_seq, _tts_pending_watermark):
-        for key in [k for k in mapping if session_id in str(k)]:
-            mapping.pop(key, None)
+    if session_id:
+        suffix = f":{session_id}"
+        for key in [k for k in _epilogue_shown if str(k).endswith(suffix)]:
+            _epilogue_shown.discard(key)
+        _epilogue_shown.discard(session_id)
+    if plan_id:
+        _tts_announced_seq.pop(plan_id, None)
+        _tts_pending_watermark.pop(plan_id, None)
+        prefix = f"{plan_id}:"
+        for key in [k for k in _tts_announced_legacy if str(k).startswith(prefix)]:
+            _tts_announced_legacy.discard(key)
 
 
 def _hook_active_plan():
@@ -896,7 +908,9 @@ def _build_coordination_banner() -> list[str]:
         now = datetime.now(timezone.utc)
         stale = []
         for path, lock in locks.items():
-            since_str = lock.get("since", "")
+            # R17-C8: heartbeat zaehlt, nicht since — ein frisch gehaltener
+            # Lock erschien sonst als >30 Min alt.
+            since_str = lock.get("heartbeat") or lock.get("since") or ""
             try:
                 age = (now - datetime.fromisoformat(since_str)).total_seconds() / 60
                 if age > 30:
@@ -1099,8 +1113,10 @@ def _build_review_banner(current: dict) -> list[str]:
         elif review_state == "passed":
             lines.append("║  ✅ REVIEW PASSED                 ║")
             lines.append("║  → plan_complete() möglich           ║")
-    except Exception:
-        pass
+    except Exception as exc:
+        # R17-C12: nie still schlucken — _safe_section saehe den Fehler sonst nie.
+        logger.warning("review-banner failed: %s", exc)
+        lines.append(f"║  ⚠️ Banner-Teil review fehlgeschlagen: {type(exc).__name__}")
     return lines
 
 
@@ -1699,7 +1715,12 @@ def on_session_finalize(**kwargs: Any) -> None:
             # Session-Maps: bis 0.5.57 blieben Snapshot, TTS-Wasserzeichen,
             # Epilog-Merker und Hook-Cache pro Session im Prozess haengen
             # (Bughunt R15-A10).
-            _drop_session_maps(session_id)
+            plan_id_drop = ""
+            try:
+                plan_id_drop = str((_hook_active_plan() or {}).get("plan_id") or "")
+            except Exception:
+                logger.debug("on_session_finalize: plan_id lookup failed", exc_info=True)
+            _drop_session_maps(session_id, plan_id_drop)
             # Session-Slot freigeben — ohne das wuchs STATE._slots monoton
             # (Bughunt R14, P3: 120 Sessions ≈ 0,5 MB, nie zurueck).
             try:

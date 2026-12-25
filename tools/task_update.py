@@ -9,6 +9,7 @@ from .._fmt import fmt_err, fmt_ok
 from .base import (
     PlanConflictError,
     _plan_disk_signature,
+    _safe_plan_id,
     _update_plans_index,
     logger,
     plan_for_write,
@@ -292,6 +293,10 @@ def mutate_task(task_id: str, changes: dict | None = None, plan_id: str = "",
     vor_state = (STATE.active_plan, STATE.active_plan_id, STATE.active_plan_sig) if fremd else None
     sig_vor = None
     if plan_id:
+        # R17-C10: ungueltige plan_id (z. B. "../x") ist ein sauberes None —
+        # _plan_disk_signature wirft sonst ValueError aus dem Tool-Handler.
+        if not _safe_plan_id(str(plan_id)):
+            return None
         # Vergleichsbasis fuer die Konfliktpruefung: Stand VOR dem Laden.
         sig_vor = _plan_disk_signature(str(plan_id))
         plan = _load_plan(plan_id)

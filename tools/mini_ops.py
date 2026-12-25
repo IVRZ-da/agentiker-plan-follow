@@ -284,7 +284,10 @@ def plan_search_tool(args: dict, **kwargs) -> str:
     if not query:
         return fmt_err("query is required")
     plan_id = str(args.get("plan_id") or "").strip()
-    include_archived = bool(args.get("include_archived", False))
+    # R17-B8: "false"/"0" sind Opt-out-Strings — bool() waere truthy.
+    from ..plan_templates import _as_bool
+
+    include_archived = _as_bool(args.get("include_archived"), default=False)
     if plan_id and not load_plan_by_id(plan_id, include_archived=True):
         return fmt_err(f"Plan '{plan_id}' not found")
     try:

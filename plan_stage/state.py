@@ -309,7 +309,28 @@ def mutate_state_file(
     if not path.exists():
         return None
     with _locked(path):
-        state = read_state_file(path)
+        # R17-A9: v0-Dateien zuerst via _persist_migrated mit .bak.v<N> sichern.
+        # read_state_file migriert nur in-memory; _write_unlocked unten haette
+        # die Altdatei ohne Backup ueberschrieben.
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise StageError(f"Stage-State nicht lesbar ({path}): {exc}") from exc
+        if not isinstance(data, dict):
+            raise StageError(f"Stage-State ungueltig ({path}): kein JSON-Objekt")
+        version_before = state_version(data)
+        try:
+            state = migrate_state(data)
+        except StageError as exc:
+            raise StageError(f"Stage-State ungueltig ({path}): {exc}") from exc
+        if version_before != STATE_VERSION:
+            state, gesichert = _persist_migrated(path, raw, state, version_before)
+            if not gesichert:
+                logger.warning(
+                    "stage_bridge: Migration %s nicht backup-bar — Mutation uebersprungen", path
+                )
+                return state
         if not isinstance(state, dict):
             return state
         candidate = {**state}

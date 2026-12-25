@@ -9,10 +9,6 @@ from datetime import datetime, timezone
 
 from .. import plan_core
 from .._fmt import fmt_err, fmt_ok, fmt_table
-from .base import (
-    _get_active_plan,
-    _save_plan,
-)
 
 logger = logging.getLogger("plan_follow")
 
@@ -77,27 +73,30 @@ def save_review_result(task_id: str, result: dict) -> bool:
     Returns:
         True if saved successfully, False otherwise.
     """
-    plan = _get_active_plan()
-    if not plan or task_id not in plan["tasks"]:
-        return False
-
     from ..plan_review import validate_review_result
 
+    if not task_id:
+        return False
     normalized = validate_review_result(result)
-    task = plan["tasks"][task_id]
-    task["review_result"] = {
-        "status": normalized["status"],
-        "passed": normalized["passed"],
-        "issues": normalized["issues"],
-        "summary": normalized["summary"],
-        "scope": _scope_fingerprint(task),
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
-    }
-    # Ein frisches Ergebnis ersetzt jeden frueheren Verzicht/Verwurf (0.8.8).
-    task.pop("review_waived", None)
-    task.pop("review_invalidated", None)
-    _save_plan(plan)
-    return True
+
+    def _apply(plan, task):
+        # R17-C9: via mutate_task laufen (updated_at, Stage-Sync).
+        task["review_result"] = {
+            "status": normalized["status"],
+            "passed": normalized["passed"],
+            "issues": normalized["issues"],
+            "summary": normalized["summary"],
+            "scope": _scope_fingerprint(task),
+            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        # Ein frisches Ergebnis ersetzt jeden frueheren Verzicht/Verwurf (0.8.8).
+        task.pop("review_waived", None)
+        task.pop("review_invalidated", None)
+        return True
+
+    from .task_update import mutate_task
+
+    return mutate_task(task_id, apply=_apply) is not None
 
 
 def invalidate_review_result(task_id: str, reason: str = "scope_changed") -> bool:
@@ -110,19 +109,23 @@ def invalidate_review_result(task_id: str, reason: str = "scope_changed") -> boo
     wie ein nie geprueftes Task-Review auszusehen (Befund 22.12.: 372 von 518
     review-pflichtigen Tasks endeten ohne Ergebnis und ohne Grund).
     """
-    plan = _get_active_plan()
-    if not plan or task_id not in plan["tasks"]:
+    from .task_update import mutate_task
+
+    if not task_id:
         return False
-    task = plan["tasks"][task_id]
-    if not task.get("review_result"):
-        return False
-    task.pop("review_result", None)
-    task["review_invalidated"] = {
-        "at": datetime.now(timezone.utc).isoformat(),
-        "reason": str(reason or "scope_changed"),
-    }
-    _save_plan(plan)
-    return True
+
+    def _apply(plan, task):
+        # R17-C9: via mutate_task laufen (updated_at, Stage-Sync).
+        if not task.get("review_result"):
+            return False
+        task.pop("review_result", None)
+        task["review_invalidated"] = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "reason": str(reason or "scope_changed"),
+        }
+        return True
+
+    return mutate_task(task_id, apply=_apply) is not None
 
 
 def invalidate_review_result_for(plan_id: str, task_id: str, reason: str = "stage_back") -> bool:

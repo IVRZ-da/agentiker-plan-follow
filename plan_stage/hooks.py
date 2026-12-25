@@ -290,7 +290,7 @@ def on_subagent_stop(**kwargs: Any) -> None:
                 bump_counter(fresh, "review_changes")
             fresh.setdefault("gates", {})["review"] = entry
             fresh["review_counted"] = {
-                "digest": hashlib.sha1(review_text.encode("utf-8")).hexdigest()[:12],
+                "digest": hashlib.sha1(review_text.encode("utf-8"), usedforsecurity=False).hexdigest()[:12],
                 "verdict": token, "at": now_iso(),
             }
             fresh["review"] = {

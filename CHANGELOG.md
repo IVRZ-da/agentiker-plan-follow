@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.8.18] — 2026-12-25
+
+### Bug-Hunt Runde 17, Welle 4 — restliche P3 (17 Befunde)
+
+- **R17-A9 `mutate_state_file`:** migriert v0-States jetzt über `_persist_migrated`
+  mit Backup `.bak.v<N>` (vorher überschrieben ohne Sicherung; bei Backup-Fehler
+  Mutation übersprungen).
+- **R17-A10 `plan_create`:** `stage: "false"` (String) ist Opt-out via `_as_bool`.
+- **R17-B6 `plan_create`:** ungültiges `acceptance` (z. B. int) → ValueError wie in
+  `plan_update` (vorher still verworfen).
+- **R17-B7 Monkeypatch-Fassade:** die 3 direkten Lazy-Brücken (`_advance_parallel_group`,
+  `_record_verify_evidence`, `_after_task_mutation`) laufen über `tools.task`.
+- **R17-B8 `plan_search`:** `include_archived` über `_as_bool` („false“ ist false).
+- **R17-B9 User-Templates:** `tasks` keine Liste → Template übersprungen + Warnung,
+  `expand_template` mit Guard (kein AttributeError in `insert(0)`).
+- **R17-B10 `depends_on` als String:** create normalisiert, Cycle-Guard und
+  Peer-Review-Normaligung behandeln String als 1 Abhängigkeit; analyze wrappt.
+- **R17-B11 `plan_admin(op=stats)`-Doku** nennt Verify-Auswertung (runs, failed,
+  failure_rate_pct, tasks_with_evidence).
+- **R17-B12 `archive_stale`:** non-dry ohne Kandidaten → `nothing_to_archive`,
+  Fehler → `partial`/`error` (nicht fälschlich `archived`).
+- **R17-C6 `_drop_session_maps(session_id, plan_id)`:** räumt alle Keyformate
+  (Epilogue-Suffix, TTS-Maps per plan_id, Legacy-Prefix); Aufrufer übergibt plan_id.
+- **R17-C7 Notif-TTL-Pruning:** naive Timestamps → UTC normalisiert, Vergleich im try.
+- **R17-C8 Stale-Lock-Banner:** nutzt `heartbeat` vor `since`.
+- **R17-C9 `save/invalidate_review_result`:** laufen über `mutate_task`
+  (updated_at, Stage-Sync).
+- **R17-C10 `plan_update` mit ungültiger plan_id:** `_safe_plan_id`-Guard → None
+  statt ValueError aus dem Handler.
+- **R17-C11 MCP:** JSON-RPC-Notifications (kein id) bekommen auch auf Fehlerpfaden
+  keine Antwort (`_error_response`).
+- **R17-C12 Review-Banner:** Fehler werden geloggt und als Hinweiszeile gezeigt
+  (`tests/test_hooks.py::test_review_exception_handled` angepasst).
+- **R17-D1:** `sha1(..., usedforsecurity=False)` an allen 4 Stellen in plan_stage.
+- Tests `tests/test_bughunt_r17_welle4.py` (17); volle Suite 2758 grün.
+
 ## [0.8.17] — 2026-12-24
 
 ### Bug-Hunt Runde 17, Welle 3 — Tools/Rendering/Coverage

@@ -463,6 +463,13 @@ def handle_request(request: dict) -> dict | None:
     is_notification = "id" not in request
     req_id = request.get("id")
 
+    def _error_response(code: int, message: str):
+        # R17-C11: JSON-RPC-Notifications (kein id) duerfen NICHT beantwortet
+        # werden — auch Fehler nicht (sonst verwirft der Client sie).
+        if is_notification:
+            return None
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
     if method == "initialize":
         result = {
             "protocolVersion": MCP_PROTOCOL_VERSION,
@@ -476,20 +483,11 @@ def handle_request(request: dict) -> dict | None:
         tool_args = params.get("arguments") or {}
         handler = _TOOL_HANDLERS.get(tool_name)
         if handler is None:
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
-            }
+            return _error_response(-32602, f"Unknown tool: {tool_name}")
         if not isinstance(tool_args, dict):
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {
-                    "code": -32602,
-                    "message": f"Invalid arguments for {tool_name}: object expected",
-                },
-            }
+            return _error_response(
+                -32602, f"Invalid arguments for {tool_name}: object expected"
+            )
         # Die Handler sind ``lambda a: fn(**a)`` — ein unbekanntes oder falsch
         # typisiertes Argument wuerde als TypeError entweichen und den
         # stdio-Server toeten (Bughunt R14, P1). Der HTTP-Zweig fing das schon
@@ -497,27 +495,15 @@ def handle_request(request: dict) -> dict | None:
         try:
             text = handler(tool_args)
         except TypeError as e:
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32602, "message": f"Invalid arguments for {tool_name}: {e}"},
-            }
+            return _error_response(-32602, f"Invalid arguments for {tool_name}: {e}")
         except Exception as e:  # noqa: BLE001 — Fehler gehoert in die Antwort, nicht in den Prozess
             logger.exception("plan-mcp: tool %s failed", tool_name)
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32603, "message": f"{tool_name} failed: {e}"},
-            }
+            return _error_response(-32603, f"{tool_name} failed: {e}")
         result = {"content": [{"type": "text", "text": text}]}
     elif method in ("notifications/initialized", "initialized", "ping"):
         result = {}
     else:
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "error": {"code": -32601, "message": f"Method not found: {method}"},
-        }
+        return _error_response(-32601, f"Method not found: {method}")
 
     if is_notification:
         return None

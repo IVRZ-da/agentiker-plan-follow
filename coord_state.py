@@ -391,12 +391,15 @@ def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 1)
         for e in eintraege:
             try:
                 ts = datetime.fromisoformat(str(e.get("timestamp") or ""))
+                # R17-C7: naive Zeitstempel auf UTC normalisieren — der Vergleich
+                # mit der aware-Grenze lag ausserhalb des try und warf TypeError.
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                if ts < grenze:
+                    entfernt += 1
+                    continue
             except (ValueError, TypeError):
-                behalten.append(e)
-                continue
-            if ts < grenze:
-                entfernt += 1
-                continue
+                pass
             behalten.append(e)
         if behalten:
             neu[sid] = behalten

@@ -90,8 +90,9 @@ TOOL_DESCRIPTIONS = {
         "default 50 (hard cap 50).\n"
         "- op=stats: read-only Kennzahlen (plan_id optional, default aktiver Plan): Tasks "
         "nach Status, Avg-/Median-Zykluszeit abgeschlossener Tasks (created_at->completed_at), "
-        "Review-Abdeckung, Waiver-/Invalidiert-Quote, ueberfaellige due; Tasks ohne "
-        "Zeitstempel werden ausgeschlossen und als missing gezaehlt.\n"
+        "Review-Abdeckung, Waiver-/Invalidiert-Quote, ueberfaellige due, Verify-Auswertung "
+        "(runs, failed, failure_rate_pct, tasks_with_evidence aus verify_history/verify_last); "
+        "Tasks ohne Zeitstempel werden ausgeschlossen und als missing gezaehlt.\n"
         "Read-only ausser output-Datei, template save/delete und archive_stale mit dry_run=false "
         "(analyze/stats schreiben nie)."
     ),

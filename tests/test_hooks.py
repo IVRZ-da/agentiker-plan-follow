@@ -829,13 +829,14 @@ class TestBuildReviewBanner:
         assert "PASSED" in text or "✅" in text
 
     def test_review_exception_handled(self, monkeypatch):
-        """Lines 358-359: exception caught."""
+        """R17-C12 (0.8.18): Fehler wird gemeldet statt still verschluckt."""
         from plan_follow.plan_hooks import _build_review_banner
         monkeypatch.setattr(
             "plan_follow.plan_hooks.plan_core.get_task_review_state",
             lambda c: (_ for _ in ()).throw(RuntimeError("review error")),
         )
-        assert _build_review_banner(_make_current(review_profile="strict")) == []
+        lines = _build_review_banner(_make_current(review_profile="strict"))
+        assert any("review fehlgeschlagen" in ln for ln in lines), lines
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

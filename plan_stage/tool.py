@@ -365,7 +365,7 @@ def _op_gate(args: dict) -> dict:
             except OSError:
                 review_text = ""
             review_kind, review_token = parse_verdict(review_text)
-            review_digest = hashlib.sha1(review_text.encode("utf-8")).hexdigest()[:12]
+            review_digest = hashlib.sha1(review_text.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
             counted = fresh.get("review_counted")
             review_idempotent = (
                 isinstance(counted, dict)

@@ -8,6 +8,8 @@
   `tests/test_bughunt_r17_welle2.py` (7 Tests). Offen: 8 P2, 17 P3.
 - **Welle 3 (0.8.17, 2026-12-24):** R17-B1, B2, B4, B5, C2, C3, C4, C5 gefixt;
   `tests/test_bughunt_r17_welle3.py` (8 Tests). Offen: 0 P2, 17 P3.
+- **Welle 4 (0.8.18, 2026-12-25):** R17-A9, A10, B6–B12, C6–C12, D1 gefixt;
+  `tests/test_bughunt_r17_welle4.py` (17 Tests). Offen: 0.
 
 
 Projekt: /home/jo/dev/plugins/plan_follow · HEAD b95c8da · VERSION 0.8.14

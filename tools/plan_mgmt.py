@@ -527,7 +527,8 @@ def archive_stale_plans(
     candidates.sort()
     ids = [pid for _, pid in candidates]
     result: dict = {
-        "status": "preview" if dry_run else "archived",
+        # R17-B12: non-dry-run ohne Kandidaten meldete vorher "archived".
+        "status": "preview" if dry_run else ("archived" if ids else "nothing_to_archive"),
         "older_than_days": days,
         "dry_run": bool(dry_run),
         "force": bool(force),
@@ -553,6 +554,8 @@ def archive_stale_plans(
     result["archived_ids"] = archived[:_STALE_ARCHIVE_LIST_CAP]
     if errors:
         result["errors"] = errors[:10]
+        # R17-B12: Fehler sichtbar machen — nicht faelschlich "archived".
+        result["status"] = "partial" if archived else "error"
     # Hygiene (0.8.11): nach dem Archivieren liegen .bak-Waisen herum; alte
     # Backups (TTL) und tts-Wasserzeichen nicht mehr existierender Plaene
     # werden hier mit aufgeraeumt (best effort, Zaehler im Ergebnis).
@@ -680,7 +683,10 @@ def analyze_plan_consistency(
                 add("missing_acceptance", "warning", tid,
                     f"Task mit kind '{kind}' ohne acceptance-Kriterien")
 
-        for dep in task.get("depends_on") or []:
+        deps = task.get("depends_on")
+        if isinstance(deps, str):
+            deps = [deps]
+        for dep in deps or []:
             if str(dep) not in tasks:
                 add("orphan_depends_on", "error", tid,
                     f"depends_on verweist auf unbekannte Task-ID '{dep}'")

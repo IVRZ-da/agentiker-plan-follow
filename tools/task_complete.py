@@ -565,8 +565,9 @@ def _stage_verify_for_complete(plan_id, task_id, plan_verify: str | None = None)
 
 def _record_verify_evidence(*args, **kwargs) -> bool:
     """Lazy-Bruecke zu task_update.record_verify_evidence (Zyklus + Fassade)."""
-    from .task_update import record_verify_evidence as _impl
-    return _impl(*args, **kwargs)
+    from . import task as _facade
+
+    return _facade.record_verify_evidence(*args, **kwargs)
 
 
 def plan_complete_tool(args: dict, **kwargs) -> str:
@@ -842,5 +843,7 @@ def _load_plan(*args, **kwargs):
 
 
 def _after_task_mutation(*args, **kwargs):
-    from .task_update import _after_task_mutation as _impl
-    return _impl(*args, **kwargs)
+    # R17-B7: ueber die Monkeypatch-Fassade (tools.task) wie _save_plan/_load_plan.
+    from . import task as _facade
+
+    return _facade._after_task_mutation(*args, **kwargs)

@@ -355,7 +355,7 @@ def collect_diff(repo: str, base_head: str | None, max_chars: int = 4000) -> dic
 
 def _file_digest(path: Path) -> str:
     try:
-        return hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+        return hashlib.sha1(path.read_bytes(), usedforsecurity=False).hexdigest()[:12]
     except OSError:
         return "missing"
 
@@ -401,7 +401,7 @@ def tree_fingerprint(
         # auf cwd/HOME).
         for rel in files:
             candidates.add(rel)
-    digest = hashlib.sha1()
+    digest = hashlib.sha1(usedforsecurity=False)
     base_dir = repo_dir if (repo_dir is not None and repo_dir.is_dir()) else None
     for rel in sorted(candidates):
         target = (base_dir / rel) if base_dir is not None else Path(rel)

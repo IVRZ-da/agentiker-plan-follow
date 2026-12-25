@@ -82,8 +82,16 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
     # Abhaengigkeitszyklus = unvollendbarer Plan. Bis 0.5.41 wurde er
     # persistiert und der Agent lief in eine Sackgasse (Bughunt P2/B-19).
     _id_set = set(_ids)
+
+    def _dep_ids(t: dict) -> list[str]:
+        # R17-B10: String-depends_on ist EINE Abhaengigkeit, nicht Zeichen.
+        deps = t.get("depends_on") or []
+        if isinstance(deps, str):
+            deps = [deps]
+        return [str(d) for d in deps if str(d) in _id_set]
+
     _deps = {
-        str(t.get("id", "")): [str(d) for d in (t.get("depends_on") or []) if str(d) in _id_set]
+        str(t.get("id", "")): _dep_ids(t)
         for t in tasks if isinstance(t, dict)
     }
     _degree = {tid: len(deps) for tid, deps in _deps.items()}
@@ -136,6 +144,10 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         verify_val = t.get("verify", "")
         if not isinstance(verify_val, str):
             verify_val = "" if verify_val is None else str(verify_val)
+        # R17-B10: depends_on normalisieren (String wurde sonst zeichenweise
+        # von analyze iteriert). Unbekannte Typen bleiben unveraendert sichtbar.
+        deps_raw = t.get("depends_on", [])
+        deps_val = _as_str_list(deps_raw)
         entry = {
             "id": t["id"],  # preserve for peer review identification
             "status": "pending",
@@ -145,7 +157,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             "verify": verify_val,
             "review_profile": t.get("review_profile") or _default_review_profile(),
             "review_result": None,
-            "depends_on": t.get("depends_on", []),
+            "depends_on": deps_val if deps_val is not None else deps_raw,
             # kind: review muss auf die Platte, sonst greift die Review-Ausnahme
             # nach einem Reload nicht mehr (is_review_task liest das Feld).
             "kind": t.get("kind", ""),
@@ -153,13 +165,23 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             "created_at": created,
         }
         # D3 (0.8.13): optionale Akzeptanzkriterien (Liste von Strings).
+        # R17-B6: ungueltiger Typ (z.B. int) wird abgelehnt wie in plan_update,
+        # nicht still verworfen.
         if "acceptance" in t:
             acc_val = _as_str_list(t.get("acceptance"))
             if acc_val is not None:
                 entry["acceptance"] = acc_val
-        # Stage-Opt-out per Flag (docs/STAGE_BRIDGE.md): nur die explizite
-        # Verneinung wird persistiert; fehlt das Feld, ist Stage fuer Code-Tasks an.
-        if t.get("stage") is False:
+            elif t.get("acceptance") is not None:
+                raise ValueError(
+                    f"Task {t['id']}: ungueltiges acceptance {t.get('acceptance')!r} — "
+                    "erwartet Liste von Strings oder String"
+                )
+        # Stage-Opt-out per Flag (docs/STAGE_BRIDGE.md): explizite Verneinung
+        # (bool oder String wie "false", R17-A10) wird persistiert; fehlt das
+        # Feld, ist Stage fuer Code-Tasks an.
+        from ..plan_templates import _as_bool
+
+        if "stage" in t and not _as_bool(t.get("stage"), default=True):
             entry["stage"] = False
         # Frist direkt bei plan_create (0.7.1): "due" wurde hier bisher still
         # verworfen; normalize_due_date loest relative Angaben auf und prueft ISO.
@@ -422,7 +444,10 @@ def normalize_tasks(raw) -> tuple[list, list]:
         # depends_on ebenfalls stringifizieren: numerische IDs wuerden nach dem
         # Reload nicht mehr aufloesen, die Abhaengigkeit faellt dann still weg.
         deps = task.get("depends_on")
-        if isinstance(deps, (list, tuple)):
+        if isinstance(deps, str):
+            task["depends_on"] = _as_str_list(deps) or []
+            notes.append(f"Task '{tid}': depends_on-String als Liste uebernommen")
+        elif isinstance(deps, (list, tuple)):
             fixed = []
             for dep in deps:
                 if isinstance(dep, str):
@@ -800,5 +825,7 @@ def _load_plan(*args, **kwargs):
 
 
 def _advance_parallel_group(*args, **kwargs):
-    from .task_complete import _advance_parallel_group as _impl
-    return _impl(*args, **kwargs)
+    # R17-B7: ueber die Monkeypatch-Fassade (tools.task) wie _save_plan/_load_plan.
+    from . import task as _facade
+
+    return _facade._advance_parallel_group(*args, **kwargs)
