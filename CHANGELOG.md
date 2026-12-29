@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.20] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 2 — P2 (5 Befunde)
+
+- **R18-A5 `stage op=back`:** `invalidate_review_result_for` ist jetzt gekapselt —
+  ein Fehler nach dem Committen des Backs meldete vorher `ok:false` (Retry = zweiter
+  Back). Antwort bleibt `ok:true` mit `review_invalidation_error`.
+- **R18-B1 Hook-Housekeeping:** `_coordination_cleanup_due` zaehlt nur noch Locks oder
+  eine aufloesbare, beendete `plan_id` (`_plan_done_by_id`); aufloesbare beendete Plaene
+  werden im not-current-Zweig auch bei Reload geleert. Eine nicht aufloesbare `plan_id`
+  bleibt Besitz-Marker (R15-A2) und loest keinen Write je Turn mehr aus (vorher 4/4 Turns).
+- **R18-B2 Session-Bindung:** Housekeeping nimmt `plan_id`/`goal` aus dem Session-Task
+  (`current`); im not-current-Zweig nur, wenn der Session-Eintrag den Plan schon traegt.
+  Fremde Plaene aus dem Prozess-Slot landen nicht mehr im Eintrag (falscher Banner).
+- **R18-B3 MCP `set_plan_status`:** Statuswechsel in einem fremden Plan (`plan_id`)
+  lassen `STATE.active_plan` und den `plans_index`-Anker stehen (Update, kein `plan_select`).
+- **R18-B4 `on_session_finalize`:** TTS-Maps und `_last_session_end` nur fuer den Plan der
+  Session (aus `coord_state`), nicht fuer den Slot-Plan einer anderen Session; lokale
+  `coord_state`-Importe in der Funktion entfernt (UnboundLocal-Risiko).
+- Tests `tests/test_bughunt_r18_welle2.py` (9); volle Suite 2779 gruen.
+
 ## [0.8.19] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 1 — P1/P2 (4 Befunde)

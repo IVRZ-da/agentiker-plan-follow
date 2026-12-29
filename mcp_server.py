@@ -55,6 +55,60 @@ def _get_core():
     return plan_core
 
 
+def _restore_index_anchor(base_mod, plan_id, goal, since) -> None:
+    """plans_index-Anker auf den vorherigen Stand zuruecksetzen (R18-B3, best effort)."""
+    try:
+        with base_mod.plans_index_lock():
+            idx = base_mod._load_plans_index()
+            if (
+                str(idx.get("active_plan_id") or "") == str(plan_id)
+                and idx.get("active_goal") == goal
+                and idx.get("active_since") == since
+            ):
+                return
+            idx["active_plan_id"] = plan_id
+            idx["active_goal"] = goal
+            idx["active_since"] = since
+            base_mod._write_json_atomic(base_mod.resolve_plans_index(), idx)
+    except Exception:  # noqa: BLE001 — Anzeige-/Recovery-Anker, best effort
+        logger.debug("plans_index-Anker nicht wiederherstellbar", exc_info=True)
+
+
+def _save_plan_keeping_active(pc, plan: dict, expected_sig, plan_id: str) -> None:
+    """Plan schreiben, ohne den aktiven Plan des Prozesses umzubiegen (R18-B3).
+
+    Ein Statuswechsel in einem FREMDEN Plan ist ein Update, kein plan_select:
+    ``_save_plan`` setzt sonst STATE.active_plan* und den plans_index-Anker auf
+    den geschriebenen Plan (dieselbe Regel wie mutate_task seit 0.6.9).
+    """
+    from .tools import base as _base
+    from .tools.state import STATE
+
+    fremd = bool(plan_id) and str(plan_id) != str(STATE.active_plan_id or "")
+    vor_state = (
+        (STATE.active_plan, STATE.active_plan_id, STATE.active_plan_sig) if fremd else None
+    )
+    vor_anker = None
+    if fremd:
+        try:
+            idx = _base._load_plans_index()
+            if str(idx.get("active_plan_id") or "") == str(STATE.active_plan_id or ""):
+                vor_anker = (
+                    idx.get("active_plan_id"),
+                    idx.get("active_goal"),
+                    idx.get("active_since"),
+                )
+        except Exception:  # noqa: BLE001 — Anker-Restore ist best effort
+            vor_anker = None
+    try:
+        pc._save_plan(plan, expected_sig=expected_sig)
+    finally:
+        if vor_state is not None:
+            STATE.active_plan, STATE.active_plan_id, STATE.active_plan_sig = vor_state
+        if vor_anker is not None:
+            _restore_index_anchor(_base, *vor_anker)
+
+
 # Statuswerte fuer set_plan_status. ``completed`` und ``aborted`` haben eigene
 # Zweige; alles andere muss hier stehen, sonst schreibt das Tool beliebige
 # Strings in die Plan-Datei (Bughunt R15-C10).
@@ -341,12 +395,12 @@ def set_plan_status(task_id: str, status: str, plan_id: str = "") -> str:
             }, indent=2)
         elif status == "aborted":
             plan["tasks"][task_id]["status"] = "aborted"
-            pc._save_plan(plan, expected_sig=sig_vor)
+            _save_plan_keeping_active(pc, plan, sig_vor, plan_id)
             return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
                                "result": f"Task '{task_id}' aborted"})
         elif status in _MCP_TASK_STATUSES:
             plan["tasks"][task_id]["status"] = status
-            pc._save_plan(plan, expected_sig=sig_vor)
+            _save_plan_keeping_active(pc, plan, sig_vor, plan_id)
             return json.dumps({"success": True, "plan_id": plan.get("plan_id"),
                                "result": f"Task '{task_id}' set to '{status}'"})
         else:

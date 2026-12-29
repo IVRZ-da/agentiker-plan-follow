@@ -536,20 +536,31 @@ def _op_back(args: dict) -> dict:
     # Sonst meldet das naechste Review-Gate mit dem alten Ergebnis wieder pass, obwohl
     # Gates und REVIEW.md geloescht wurden. Ohne review_result liefert die Funktion False.
     review_invalidated = False
+    invalidation_error = ""
     if state.get("plan_id"):
-        from ..tools.review import invalidate_review_result_for
+        # R18-A5: der Back ist an dieser Stelle bereits committet (Stufe, backs,
+        # Gates, REVIEW.md). Wirft die Invalidierung (PlanConflictError/OSError/…),
+        # darf das nicht als ok:false gemeldet werden — ein Retry wuerde einen
+        # ZWEITEN Back ausfuehren. Fehler wird mitgeliefert, review_result bleibt.
+        try:
+            from ..tools.review import invalidate_review_result_for
 
-        review_invalidated = invalidate_review_result_for(
-            state.get("plan_id") or "", state.get("task_id") or "", "stage_back"
-        )
+            review_invalidated = invalidate_review_result_for(
+                state.get("plan_id") or "", state.get("task_id") or "", "stage_back"
+            )
+        except Exception as exc:  # noqa: BLE001 — Back ist bereits durchgefuehrt
+            invalidation_error = f"{type(exc).__name__}: {exc}"
     _write_brief(state)
     hint = _next_hint(state)
-    return {
+    payload = {
         "ok": True, "op": "back", "task_id": result["task_id"],
         "stage": result["stage"], "backs": result["backs"], "forced": result["forced"],
         "reason": reason, "deliverable": hint["deliverable"], "next": hint["next"],
         "next_op": hint["next_op"], "review_result_invalidated": review_invalidated,
     }
+    if invalidation_error:
+        payload["review_invalidation_error"] = invalidation_error
+    return payload
 
 
 REVIEW_SCHEMA = {

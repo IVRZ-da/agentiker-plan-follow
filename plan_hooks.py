@@ -142,17 +142,22 @@ def _heartbeat_due(session_id: str) -> bool:
 
 
 def _coordination_cleanup_due(session_id: str) -> bool:
-    """R17-C3: Session haelt Locks oder eine plan_id → Housekeeping noetig.
+    """R17-C3/R18-B1: Session haelt Locks oder eine zu bereinigende plan_id.
 
     Der reine Leerlauf ohne Plan (keine Locks, kein plan_id-Eintrag) darf pro
     Turn NICHT in sessions.json schreiben; der Heartbeat-Guard drosselt ihn.
+    R18-B1: „zu bereinigen" heisst AUFLOESBAR und beendet — eine verwaiste
+    plan_id ohne Datei bleibt als Marker stehen (R15-A2) und loest deshalb
+    keinen Write pro Turn mehr aus (vorher: jede plan_id zaehlte).
     """
     if not session_id:
         return False
     try:
         entry = coord_state.get_session(session_id)
-        if entry and str(entry.get("plan_id") or ""):
-            return True
+        if entry:
+            pid = str(entry.get("plan_id") or "")
+            if pid and _plan_done_by_id(pid):
+                return True
         return bool(coord_state.get_locks_by_session(session_id))
     except Exception:  # noqa: BLE001 — im Zweifel kein Extra-Write
         return False
@@ -284,13 +289,43 @@ def _do_coordination_housekeeping(current: Optional[dict], session_id: str = "")
     plan_id = plan.get("plan_id", "") if plan else ""
     goal = plan.get("goal", "") if plan else ""
 
+    registered = coord_state.get_session(sid)
+    reg_pid = str((registered or {}).get("plan_id") or "")
+
+    # R18-B2: der Prozess-/Fallback-Slot (_hook_active_plan) ist nicht session-gebunden.
+    # In den Eintrag dieser Session darf nur ein Plan, der belegbar zu ihr gehoert:
+    #   - der Task, den die Session gerade fuehrt (current), oder
+    #   - der Plan, den der Session-Eintrag schon traegt.
+    if current:
+        cur_pid = str(current.get("plan_id") or "")
+        if cur_pid:
+            plan_id = cur_pid
+            goal = str(current.get("goal") or "") or goal
+            if str((plan or {}).get("plan_id") or "") != cur_pid:
+                plan = None
+        # cur_pid leer (Altaufrufer/Tests ohne plan_id im Task): Slot-Plan wie bisher
+    elif plan:
+        slot_pid = str(plan_id)
+        owned_elsewhere = False
+        try:
+            for other, info in (coord_state.get_sessions() or {}).items():
+                if (other != sid and isinstance(info, dict)
+                        and str(info.get("plan_id") or "") == slot_pid):
+                    owned_elsewhere = True
+                    break
+        except Exception:  # noqa: BLE001 — Koordinations-State ist optional
+            owned_elsewhere = False
+        if owned_elsewhere or (reg_pid and reg_pid != slot_pid):
+            plan = None
+            plan_id = ""
+            goal = ""
+
     # Nur schreiben, was dieser Kontext WIRKLICH kennt. `plan` kommt aus dem
     # Kontext-Slot; in einem fremden Thread ist der leer, waehrend `sid` aus dem
     # Hook-Payload die echte, arbeitende Session ist. Mit plan_id="" wurde deren
     # Besitz-Marker geloescht — Banner leer, Plan adoptierbar (Bughunt R15-A2).
-    known_fields = {"plan_id": plan_id, "goal": goal} if plan else {}
+    known_fields = {"plan_id": plan_id, "goal": goal} if (current or plan) else {}
 
-    registered = coord_state.get_session(sid)
     if registered:
         coord_state.update_session(sid, **known_fields)
     else:
@@ -300,7 +335,13 @@ def _do_coordination_housekeeping(current: Optional[dict], session_id: str = "")
         # Plan abgeschlossen/abgebrochen oder gar keiner: aufraeumen
         _release_locks_for_plan(sid, plan_id)
         _LAST_LOCKED_TASK = None
-        if plan and _plan_finished(plan):
+        finished = bool(plan and _plan_finished(plan))
+        if not finished and reg_pid:
+            # R18-B1: der Eintrag traegt eine plan_id, deren Plan aufloesbar und
+            # beendet ist (z.B. nach Reload ist die Datei nicht mehr "aktiv") —
+            # bereinigen. Eine NICHT aufloesbare plan_id bleibt Marker (R15-A2).
+            finished = _plan_done_by_id(reg_pid)
+        if finished:
             # Abgeschlossener Plan darf nicht als aktiv gelten (Cross-Session)
             coord_state.update_session(sid, plan_id="", goal=goal)
         return 0
@@ -433,6 +474,26 @@ def _plan_finished(plan: dict) -> bool:
     if not tasks:
         return False
     return all(t.get("status") in ("completed", "aborted") for t in tasks.values())
+
+
+def _plan_done_by_id(plan_id: str) -> bool:
+    """True wenn der Plan aufloesbar und beendet/abgebrochen/archiviert ist (R18-B1).
+
+    Ein NICHT aufloesbarer Plan heisst nur „keine Datei" — der Besitz-Marker der
+    Session bleibt dann stehen (R15-A2: Housekeeping darf keinen Marker loeschen,
+    den es nicht belegen kann). Aufloesbare, beendete Plaene sind zu bereinigen.
+    """
+    if not plan_id:
+        return False
+    try:
+        plan = plan_core._load_plan(plan_id)
+    except Exception:  # noqa: BLE001 — kaputte/fehlende Datei = nicht aufloesbar
+        return False
+    if not isinstance(plan, dict):
+        return False
+    if str(plan.get("status") or "").strip().lower() in ("completed", "aborted", "archived"):
+        return True
+    return _plan_finished(plan)
 
 
 def _epilogue_lines(session_id: str) -> list[str]:
@@ -1706,6 +1767,14 @@ def on_session_finalize(**kwargs: Any) -> None:
     """
     try:
         session_id = str(kwargs.get("session_id") or "") or plan_core.get_session_id()
+        # R18-B4: welcher Plan gehoert DIESER Session? Der Prozess-Slot (_hook_active_plan)
+        # zeigt im Gateway auf den zuletzt geladenen Plan — oft den einer anderen Session.
+        own_pid = ""
+        if session_id:
+            try:
+                own_pid = str((coord_state.get_session(session_id) or {}).get("plan_id") or "")
+            except Exception:  # noqa: BLE001 — Koordinations-State ist optional
+                own_pid = ""
         if session_id:
             _recovered_sessions.discard(session_id)
             _nudge_turns.pop(session_id, None)
@@ -1714,12 +1783,9 @@ def on_session_finalize(**kwargs: Any) -> None:
             _drift_reported.pop(session_id, None)
             # Session-Maps: bis 0.5.57 blieben Snapshot, TTS-Wasserzeichen,
             # Epilog-Merker und Hook-Cache pro Session im Prozess haengen
-            # (Bughunt R15-A10).
-            plan_id_drop = ""
-            try:
-                plan_id_drop = str((_hook_active_plan() or {}).get("plan_id") or "")
-            except Exception:
-                logger.debug("on_session_finalize: plan_id lookup failed", exc_info=True)
+            # (Bughunt R15-A10). Plan-scoped Keys nur fuer den EIGENEN Plan
+            # (R18-B4): sonst raeumt B die Watermarks von A weg.
+            plan_id_drop = own_pid
             _drop_session_maps(session_id, plan_id_drop)
             # Session-Slot freigeben — ohne das wuchs STATE._slots monoton
             # (Bughunt R14, P3: 120 Sessions ≈ 0,5 MB, nie zurueck).
@@ -1734,6 +1800,10 @@ def on_session_finalize(**kwargs: Any) -> None:
         # Unregister und Hygiene NICHT abbrechen (R17-C4).
         try:
             plan = _hook_active_plan()
+            if plan and session_id and str(plan.get("plan_id") or "") != own_pid:
+                # R18-B4: der geladene Plan gehoert einer anderen Session — deren
+                # Datei bekommt kein _last_session_end von dieser Session.
+                plan = None
             if plan:
                 plan["_last_session_end"] = (
                     __import__("datetime")
@@ -1749,8 +1819,6 @@ def on_session_finalize(**kwargs: Any) -> None:
 
         # 2. Release all locks held by this session
         try:
-            from . import coord_state
-
             if session_id:
                 released = coord_state.release_all_locks(session_id)
                 if released:
@@ -1760,8 +1828,6 @@ def on_session_finalize(**kwargs: Any) -> None:
 
         # 3. Unregister session
         try:
-            from . import coord_state
-
             if session_id:
                 coord_state.unregister_session(session_id)
                 logger.info("Session '%s' unregistered at session end", session_id[:20])

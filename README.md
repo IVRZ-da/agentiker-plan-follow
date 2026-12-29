@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2770 tests · 0.8.19
+> 27 tools · 6 hooks · 13 templates · 2779 tests · 0.8.20
 
-[![Version](https://img.shields.io/badge/version-0.8.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2770%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.20-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2779%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.19-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2770%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.20-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2779%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.19
+**Version:** 0.8.20
 
-**Tests:** 2770 tests
+**Tests:** 2779 tests
 
 **Tools (27):**
 
@@ -215,6 +215,27 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.20] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 2 — P2 (5 Befunde)
+
+- **R18-A5 `stage op=back`:** `invalidate_review_result_for` ist jetzt gekapselt —
+  ein Fehler nach dem Committen des Backs meldete vorher `ok:false` (Retry = zweiter
+  Back). Antwort bleibt `ok:true` mit `review_invalidation_error`.
+- **R18-B1 Hook-Housekeeping:** `_coordination_cleanup_due` zaehlt nur noch Locks oder
+  eine aufloesbare, beendete `plan_id` (`_plan_done_by_id`); aufloesbare beendete Plaene
+  werden im not-current-Zweig auch bei Reload geleert. Eine nicht aufloesbare `plan_id`
+  bleibt Besitz-Marker (R15-A2) und loest keinen Write je Turn mehr aus (vorher 4/4 Turns).
+- **R18-B2 Session-Bindung:** Housekeeping nimmt `plan_id`/`goal` aus dem Session-Task
+  (`current`); im not-current-Zweig nur, wenn der Session-Eintrag den Plan schon traegt.
+  Fremde Plaene aus dem Prozess-Slot landen nicht mehr im Eintrag (falscher Banner).
+- **R18-B3 MCP `set_plan_status`:** Statuswechsel in einem fremden Plan (`plan_id`)
+  lassen `STATE.active_plan` und den `plans_index`-Anker stehen (Update, kein `plan_select`).
+- **R18-B4 `on_session_finalize`:** TTS-Maps und `_last_session_end` nur fuer den Plan der
+  Session (aus `coord_state`), nicht fuer den Slot-Plan einer anderen Session; lokale
+  `coord_state`-Importe in der Funktion entfernt (UnboundLocal-Risiko).
+- Tests `tests/test_bughunt_r18_welle2.py` (9); volle Suite 2779 gruen.
+
 ## [0.8.19] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 1 — P1/P2 (4 Befunde)
@@ -223,11 +244,6 @@ Supply tasks via template=<name> (incl. fr... |
 ## [0.8.18] — 2026-12-25
 
 ### Bug-Hunt Runde 17, Welle 4 — restliche P3 (17 Befunde)
-
-
-## [0.8.17] — 2026-12-24
-
-### Bug-Hunt Runde 17, Welle 3 — Tools/Rendering/Coverage
 
 
 <!-- END README_AUTO -->
