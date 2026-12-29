@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2779 tests · 0.8.20
+> 27 tools · 6 hooks · 13 templates · 2789 tests · 0.8.21
 
-[![Version](https://img.shields.io/badge/version-0.8.20-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2779%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.21-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2789%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.20-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2779%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.21-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2789%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.20
+**Version:** 0.8.21
 
-**Tests:** 2779 tests
+**Tests:** 2789 tests
 
 **Tools (27):**
 
@@ -215,6 +215,11 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.21] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 3 — P3 (8 Befunde)
+
+
 ## [0.8.20] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 2 — P2 (5 Befunde)
@@ -239,11 +244,6 @@ Supply tasks via template=<name> (incl. fr... |
 ## [0.8.19] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 1 — P1/P2 (4 Befunde)
-
-
-## [0.8.18] — 2026-12-25
-
-### Bug-Hunt Runde 17, Welle 4 — restliche P3 (17 Befunde)
 
 
 <!-- END README_AUTO -->

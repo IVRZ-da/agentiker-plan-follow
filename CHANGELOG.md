@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.8.21] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 3 — P3 (8 Befunde)
+
+- **R18-A6 `ensure_stage_state`-Reparatur:** sichert v0-Altdateien vor dem Reparatur-Write
+  als `.bak.v<N>`; Backup-Fehler → Reparatur wird nicht geschrieben (R17-A9-Luecke im
+  Repair-Pfad).
+- **R18-A7 `mutate_state_file`:** Backup-Fehler bei der Migration wirft `StageError`
+  („Mutation abgebrochen, Altdatei unveraendert") statt still den unmutierten State zu
+  liefern (task_create/task_update melden das als Warnung).
+- **R18-A8 `tree_fingerprint` ohne Repo:** unabhaengig vom Prozess-CWD — nur absolute
+  Pfade tragen Inhalt bei, relative nur ihren Namen (vorher: anderer cwd → anderer
+  Fingerprint, cached verify pass weg/stale).
+- **R18-A9 `on_session_finalize`:** `_commit_tts_state()` VOR `_drop_session_maps` —
+  Watermarks werden persistiert, die naechste Session zeigt dieselben TTS-Events nicht
+  erneut.
+- **R18-B5 `_drop_session_maps`:** raeumt `_tts_pending_emitted`-Keys mit Suffix
+  `:<session_id>` auf.
+- **R18-B6 MCP HTTP:** JSON-RPC-Notifications (ohne `id`) → 202 Accepted ohne Body
+  (vorher 200 mit Body `null`).
+- **R18-B7 MCP JSON-RPC-Batch:** Array-Batches werden elementweise dispatcht,
+  Notification-Antworten gefiltert; leerer Batch / Nicht-Objekt → -32600 (vorher
+  AttributeError → 500).
+- **R18-B8 Notification-Pruning:** `_prune_notifications_locked` tolerant gegen
+  Nicht-Dict/str-Eintraege (entfernt + zaehlt statt AttributeError; TTL-Pruning laeuft
+  wieder).
+- Tests `tests/test_bughunt_r18_welle3.py` (10); volle Suite 2789 gruen.
+
 ## [0.8.20] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 2 — P2 (5 Befunde)

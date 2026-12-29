@@ -327,10 +327,12 @@ def mutate_state_file(
         if version_before != STATE_VERSION:
             state, gesichert = _persist_migrated(path, raw, state, version_before)
             if not gesichert:
-                logger.warning(
-                    "stage_bridge: Migration %s nicht backup-bar — Mutation uebersprungen", path
+                # R18-A7: nicht still den unmutierten State liefern — Aufrufer
+                # (sync_stage_state) hielt das fuer Erfolg und verlor die Mutation.
+                raise StageError(
+                    "State-Migration konnte nicht gesichert werden (Backup-/Schreibfehler) "
+                    "— Mutation abgebrochen, Altdatei unveraendert"
                 )
-                return state
         if not isinstance(state, dict):
             return state
         candidate = {**state}

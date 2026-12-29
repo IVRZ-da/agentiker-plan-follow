@@ -268,7 +268,9 @@ def _setup_two_sessions():
 def test_r18_b4_finalize_loescht_nur_eigene_plan_maps():
     from plan_follow import plan_core
     from plan_follow import plan_hooks as ph
+    from plan_follow.tools import tts_queue
 
+    tts_queue.reset()
     _setup_two_sessions()
     ph._tts_announced_seq.clear()
     ph._tts_announced_seq.update({"PA": 2, "PB": 2})
@@ -283,8 +285,10 @@ def test_r18_b4_finalize_loescht_nur_eigene_plan_maps():
     assert "PB" not in ph._tts_announced_seq
     assert "PA:task_completed:T1" in ph._tts_announced_legacy
     assert "PB:task_completed:T2" not in ph._tts_announced_legacy
-    assert "PA" in ph._tts_pending_watermark
-    assert "PB" not in ph._tts_pending_watermark
+    # Seit R18-A9 (0.8.21) committet finalize die pending-Watermarks vor dem Drop —
+    # A's Wasserzeichen ist damit persistent statt nur im Prozess.
+    marks = tts_queue.read_state().get("last_seq") or {}
+    assert int(marks.get("PA", 0)) == 2, marks
     pa_disk = json.loads((plan_core.PLANS_DIR / "PA.json").read_text(encoding="utf-8"))
     assert "_last_session_end" not in pa_disk, "fremde Session schrieb in PA.json"
 

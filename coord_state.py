@@ -378,17 +378,25 @@ def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 1)
     stoppte nur exakte Textwiederholungen, der Bestand wuchs weiter.
     """
     notifs = _atomic_read(NOTIFICATIONS_FILE)
-    if not notifs:
+    if not isinstance(notifs, dict) or not notifs:
         return 0
     grenze = datetime.now(timezone.utc) - timedelta(days=max_age_days)
     entfernt = 0
     neu: dict = {}
     for sid, eintraege in notifs.items():
+        if not isinstance(eintraege, list):
+            # R18-B8: kaputter Eintrag (str/None/int) — entfernen statt AttributeError,
+            # sonst blockierte er das TTL-Pruning dauerhaft.
+            entfernt += 1
+            continue
         if sid in stale_sessions:
             entfernt += len(eintraege)
             continue
         behalten = []
         for e in eintraege:
+            if not isinstance(e, dict):
+                entfernt += 1
+                continue
             try:
                 ts = datetime.fromisoformat(str(e.get("timestamp") or ""))
                 # R17-C7: naive Zeitstempel auf UTC normalisieren — der Vergleich
@@ -398,7 +406,7 @@ def _prune_notifications_locked(stale_sessions: set[str], max_age_days: int = 1)
                 if ts < grenze:
                     entfernt += 1
                     continue
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, AttributeError):
                 pass
             behalten.append(e)
         if behalten:

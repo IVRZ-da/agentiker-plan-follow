@@ -214,6 +214,10 @@ def _drop_session_maps(session_id: str, plan_id: str = "") -> None:
         for key in [k for k in _epilogue_shown if str(k).endswith(suffix)]:
             _epilogue_shown.discard(key)
         _epilogue_shown.discard(session_id)
+        # R18-B5: epilogue:<plan>:<session>-Merker wurden nur von _commit_tts_state
+        # entfernt — bei abgebrochenem Commit blieben sie prozesslebenslang liegen.
+        for key in [k for k in _tts_pending_emitted if str(k).endswith(suffix)]:
+            _tts_pending_emitted.discard(key)
     if plan_id:
         _tts_announced_seq.pop(plan_id, None)
         _tts_pending_watermark.pop(plan_id, None)
@@ -1786,6 +1790,13 @@ def on_session_finalize(**kwargs: Any) -> None:
             # (Bughunt R15-A10). Plan-scoped Keys nur fuer den EIGENEN Plan
             # (R18-B4): sonst raeumt B die Watermarks von A weg.
             plan_id_drop = own_pid
+            # R18-A9: Watermarks VOR dem Drop persistieren — _drop_session_maps
+            # loeschte die pending-Maps ungeschrieben, die naechste Session
+            # zeigte dieselben TTS-Events erneut.
+            try:
+                _commit_tts_state()
+            except Exception:  # noqa: BLE001 — Finalize darf nie scheitern
+                logger.debug("on_session_finalize: tts commit failed", exc_info=True)
             _drop_session_maps(session_id, plan_id_drop)
             # Session-Slot freigeben — ohne das wuchs STATE._slots monoton
             # (Bughunt R14, P3: 120 Sessions ≈ 0,5 MB, nie zurueck).

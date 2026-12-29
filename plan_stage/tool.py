@@ -30,6 +30,7 @@ from .gates import (
 from .paths import data_dir, plans_dir, state_path, task_dir
 from .state import (
     BACK_LIMIT,
+    STATE_VERSION,
     StageError,
     _bound_active,
     _locked,
@@ -49,6 +50,7 @@ from .state import (
     read_state_file,
     record_gate_telemetry,
     save_state,
+    state_version,
     status_metrics,
     str_list,
     update_state,
@@ -1086,6 +1088,19 @@ def ensure_stage_state(
             )
             return None
     with _locked(path):
+        # R18-A6: Altversion (v0) vor dem Reparatur-Write als .bak.v<N> sichern —
+        # read_state_file migriert nur in-memory, _write_unlocked haette die
+        # Altdatei ohne Backup ueberschrieben (R17-A9-Luecke im Repair-Pfad).
+        raw_before = ""
+        version_before = STATE_VERSION
+        if path.exists():
+            try:
+                raw_before = path.read_text(encoding="utf-8")
+                parsed_before = json.loads(raw_before)
+                if isinstance(parsed_before, dict):
+                    version_before = state_version(parsed_before)
+            except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                raw_before = ""
         existing = read_state_file(path)
         if existing is not None:
             if isinstance(existing, dict):
@@ -1097,9 +1112,21 @@ def ensure_stage_state(
                     except StageError as exc:
                         logger.warning("stage_bridge: Reparatur verworfen (%s): %s", task_id, exc)
                     else:
-                        _write_unlocked(repaired, path)
-                        existing = repaired
-                        briefing_stale = True
+                        schreibbar = True
+                        if raw_before and version_before != STATE_VERSION:
+                            backup = path.with_name(f"{path.name}.bak.v{version_before}")
+                            try:
+                                backup.write_text(raw_before, encoding="utf-8")
+                            except OSError as exc:
+                                schreibbar = False
+                                logger.warning(
+                                    "stage_bridge: Backup %s fehlgeschlagen (%s) — Reparatur "
+                                    "nicht geschrieben", backup, exc,
+                                )
+                        if schreibbar:
+                            _write_unlocked(repaired, path)
+                            existing = repaired
+                            briefing_stale = True
                 if briefing_stale or not (path.parent / "BRIEFING.md").exists():
                     write_briefing(existing, path.parent)
             return existing

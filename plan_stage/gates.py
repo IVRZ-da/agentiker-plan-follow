@@ -377,6 +377,7 @@ def tree_fingerprint(
     }
     repo_dir = Path(repo) if repo else None
     candidates: set[str] = set()
+    name_only: set[str] = set()
     if repo_dir is not None and repo_dir.is_dir():
         candidates.update(filter_skipped(changed_paths(str(repo_dir), base_head), str(repo_dir)))
         patterns = [str(glob) for glob in (globs or []) if str(glob)]
@@ -399,8 +400,15 @@ def tree_fingerprint(
         # sich aendern kann. Ohne sie blieb der Fingerprint konstant (sha1("")),
         # die stale-Erkennung war tot. Globs bleiben aussen vor (kein os.walk
         # auf cwd/HOME).
+        # R18-A8: relative Pfade OHNE Repo wurden gegen den Prozess-CWD gelesen —
+        # derselbe State in einem anderen cwd ergab einen anderen Fingerprint
+        # (cached verify pass weg / stale). Ohne Repo gibt es keine stabile Basis:
+        # nur absolute Pfade tragen Inhalt bei, relative nur ihren Namen.
         for rel in files:
-            candidates.add(rel)
+            if Path(rel).is_absolute():
+                candidates.add(rel)
+            else:
+                name_only.add(rel)
     digest = hashlib.sha1(usedforsecurity=False)
     base_dir = repo_dir if (repo_dir is not None and repo_dir.is_dir()) else None
     for rel in sorted(candidates):
@@ -409,6 +417,9 @@ def tree_fingerprint(
         digest.update(b":")
         digest.update(_file_digest(target).encode("utf-8"))
         digest.update(b"\n")
+    for rel in sorted(name_only):
+        digest.update(rel.encode("utf-8"))
+        digest.update(b":\n")
     return digest.hexdigest()[:12]
 
 

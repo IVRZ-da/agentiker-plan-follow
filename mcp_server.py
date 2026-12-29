@@ -500,14 +500,41 @@ _TOOL_HANDLERS = {
 }
 
 
-def handle_request(request: dict) -> dict | None:
+def handle_request(request: dict | list) -> dict | list | None:
     """JSON-RPC-Dispatch für beide Transporte.
 
     Antwortet auf ``initialize``, ``tools/list``, ``tools/call`` (Spec-Namen)
     und — als Alias — auf ``list_tools``/``call_tool``. Jede Antwort trägt
     ``jsonrpc: "2.0"``; ein Client, der das Feld nicht findet, wertet die
     Antwort sonst als ungültig und sieht 0 Tools.
+
+    R18-B7: JSON-RPC-Batch (Array) wird elementweise dispatcht; Antworten auf
+    Notifications (None) entfallen, ein leerer Batch ist -32600. Nicht-dict/list
+    (z.B. Zahl/String) ist -32600 statt AttributeError.
     """
+    if isinstance(request, list):
+        if not request:
+            return {
+                "jsonrpc": "2.0", "id": None,
+                "error": {"code": -32600, "message": "Invalid Request: empty batch"},
+            }
+        responses: list = []
+        for item in request:
+            if not isinstance(item, dict):
+                responses.append({
+                    "jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32600, "message": "Invalid Request"},
+                })
+                continue
+            resp = handle_request(item)
+            if resp is not None:
+                responses.append(resp)
+        return responses or None
+    if not isinstance(request, dict):
+        return {
+            "jsonrpc": "2.0", "id": None,
+            "error": {"code": -32600, "message": "Invalid Request"},
+        }
     method = str(request.get("method", "") or "")
     method = METHOD_ALIASES.get(method, method)
     params = request.get("params") or {}
@@ -645,6 +672,12 @@ def _handler_class():
                     "jsonrpc": "2.0", "id": None,
                     "error": {"code": -32603, "message": f"Internal error: {e}"},
                 }
+            if response is None:
+                # R18-B6: JSON-RPC-Notification (kein id) — Streamable HTTP
+                # antwortet 202 Accepted ohne Body (vorher 200 + "null").
+                self.send_response(202)
+                self.end_headers()
+                return
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
