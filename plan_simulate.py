@@ -41,6 +41,12 @@ def simulate_plan(plan: dict) -> dict:
             return 0  # cycle protection
         visited.add(tid)
         deps = tasks[tid].get("depends_on", [])
+        # R18-C5: String-depends_on ('t1') wurde zeichenweise iteriert → Abhaengigkeit
+        # fiel still weg, Critical Path zu klein.
+        if isinstance(deps, str):
+            deps = [deps]
+        elif not isinstance(deps, (list, tuple)):
+            deps = []
         # Nur existierende Dependencies zaehlen: ein leerer Generator warf
         # ValueError, sobald eine Phantom-Dependency im Plan stand (R13-13).
         known = [d for d in deps if d in tasks]

@@ -85,8 +85,15 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
 
     def _dep_ids(t: dict) -> list[str]:
         # R17-B10: String-depends_on ist EINE Abhaengigkeit, nicht Zeichen.
-        deps = t.get("depends_on") or []
+        # R18-C4: int/True/dict sind keine Iterables — vor der Schleife normalisieren.
+        deps = t.get("depends_on")
         if isinstance(deps, str):
+            deps = [deps]
+        elif isinstance(deps, (list, tuple)):
+            deps = list(deps)
+        elif deps is None:
+            deps = []
+        else:
             deps = [deps]
         return [str(d) for d in deps if str(d) in _id_set]
 
@@ -145,9 +152,18 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
         if not isinstance(verify_val, str):
             verify_val = "" if verify_val is None else str(verify_val)
         # R17-B10: depends_on normalisieren (String wurde sonst zeichenweise
-        # von analyze iteriert). Unbekannte Typen bleiben unveraendert sichtbar.
+        # von analyze iteriert). R18-C4: int/True/dict werden wie bei acceptance
+        # abgelehnt statt roh gespeichert (analyze/create crasten daran).
         deps_raw = t.get("depends_on", [])
         deps_val = _as_str_list(deps_raw)
+        if deps_val is None:
+            if deps_raw is None:
+                deps_val = []
+            else:
+                raise ValueError(
+                    f"Task {t['id']}: ungueltiges depends_on {deps_raw!r} — "
+                    "erwartet Liste von Strings oder String"
+                )
         entry = {
             "id": t["id"],  # preserve for peer review identification
             "status": "pending",
@@ -157,7 +173,7 @@ def create_plan(goal: str, tasks: list, repo: str = "", parallel_groups: Optiona
             "verify": verify_val,
             "review_profile": t.get("review_profile") or _default_review_profile(),
             "review_result": None,
-            "depends_on": deps_val if deps_val is not None else deps_raw,
+            "depends_on": deps_val,
             # kind: review muss auf die Platte, sonst greift die Review-Ausnahme
             # nach einem Reload nicht mehr (is_review_task liest das Feld).
             "kind": t.get("kind", ""),

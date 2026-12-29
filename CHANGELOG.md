@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.22] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 4 — P3 (8 Befunde, R18 damit komplett)
+
+- **R18-C1 Templates:** `expand_template` substituiert `{{param}}` jetzt auch in
+  `globs` und `kind` (vorher blieb `src/{{mod}}/**` stehen).
+- **R18-C2 User-YAML:** `_load_user_templates` ueberspringt Templates mit Nicht-Objekten
+  in `tasks` (Warnung) statt `AttributeError` in `plan_create`; `expand_template` prueft
+  die Aufgabenliste zusaetzlich.
+- **R18-C3 `save_user_template`:** `stage: "false"` (String) wird ausgewertet und als
+  `false` persistiert — die Stage-Opt-out-Absicht ging ueber Templates verloren.
+- **R18-C4 `depends_on` int/True:** `create_plan` lehnt ungueltige Typen mit `ValueError`
+  ab (wie `acceptance`), Zyklus-Check und `analyze_plan_consistency` normalisieren
+  robust (str→Liste, Liste/Tupel, sonst leer bzw. orphan-Meldung) statt `TypeError`.
+- **R18-C5 `plan_simulate`:** `depends_on` als String wird als eine Abhaengigkeit
+  gezaehlt (vorher zeichenweise → Critical Path zu klein).
+- **R18-C6 `_safe_plan_id`:** `isinstance(str)`-Guard — int/list/dict liefern `False`
+  statt `TypeError`/`AttributeError` aus `plan_create`.
+- **R18-C7 `plan_admin` stats/analyze:** aktiver Plan wird read-only aufgeloest
+  (`_get_active_plan(recover=False)` → Session-Register → `plans_index.active_plan_id`);
+  kein `set_active_plan`/keine Disk-Adoption mehr, `read_only: True` stimmt.
+- **R18-C8 Template-Name:** Nicht-String-Namen (`list`/`dict`/`int`) crashen
+  `plan_template`/`plan_admin(op=template)` nicht mehr (defensive str-Coercion).
+- Tests `tests/test_bughunt_r18_welle4.py` (9); volle Suite 2798 gruen.
+
 ## [0.8.21] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 3 — P3 (8 Befunde)

@@ -611,12 +611,23 @@ def analyze_plan_consistency(
     pid = str(plan_id or "").strip() or str(STATE.active_plan_id or "")
     if not pid:
         # R17-B1: im Frischprozess (MCP/CLI/erster Tool-Call) ist STATE leer —
-        # der aktive Plan ist ueber Session-Register/plans_index aufloesbar
-        # (wie bei op=export ueber _get_active_plan).
-        from .base import _get_active_plan
+        # der aktive Plan ist ueber Session-Register/plans_index aufloesbar.
+        # R18-C7: READ-ONLY — _get_active_plan() adoptiert per Disk-Scan
+        # (set_active_plan) und schrieb plans_index/sessions, obwohl stats/analyze
+        # read_only: True melden. Erst recover=False, dann Register/Index lesen.
+        from .base import _get_active_plan, _load_plans_index
 
-        active = _get_active_plan()
+        active = _get_active_plan(recover=False)
         pid = str((active or {}).get("plan_id") or "")
+        if not pid:
+            try:
+                from .session_register import recall_plan
+
+                pid = str(recall_plan() or "")
+            except Exception:  # noqa: BLE001 — Register ist Komfort, nie Voraussetzung
+                pid = ""
+        if not pid:
+            pid = str(_load_plans_index().get("active_plan_id") or "").strip()
     if not pid:
         return {"status": "error", "message": "Kein aktiver Plan und keine plan_id angegeben"}
 
@@ -686,7 +697,15 @@ def analyze_plan_consistency(
         deps = task.get("depends_on")
         if isinstance(deps, str):
             deps = [deps]
-        for dep in deps or []:
+        elif isinstance(deps, (list, tuple)):
+            deps = list(deps)
+        elif deps is None:
+            deps = []
+        else:
+            # R18-C4: skalarer Wert (int/bool/dict) — als unbekannte ID melden
+            # statt TypeError in der Iteration.
+            deps = [deps]
+        for dep in deps:
             if str(dep) not in tasks:
                 add("orphan_depends_on", "error", tid,
                     f"depends_on verweist auf unbekannte Task-ID '{dep}'")
@@ -781,12 +800,23 @@ def plan_stats(plan_id: str = "") -> dict:
     pid = str(plan_id or "").strip() or str(STATE.active_plan_id or "")
     if not pid:
         # R17-B1: im Frischprozess (MCP/CLI/erster Tool-Call) ist STATE leer —
-        # der aktive Plan ist ueber Session-Register/plans_index aufloesbar
-        # (wie bei op=export ueber _get_active_plan).
-        from .base import _get_active_plan
+        # der aktive Plan ist ueber Session-Register/plans_index aufloesbar.
+        # R18-C7: READ-ONLY — _get_active_plan() adoptiert per Disk-Scan
+        # (set_active_plan) und schrieb plans_index/sessions, obwohl stats/analyze
+        # read_only: True melden. Erst recover=False, dann Register/Index lesen.
+        from .base import _get_active_plan, _load_plans_index
 
-        active = _get_active_plan()
+        active = _get_active_plan(recover=False)
         pid = str((active or {}).get("plan_id") or "")
+        if not pid:
+            try:
+                from .session_register import recall_plan
+
+                pid = str(recall_plan() or "")
+            except Exception:  # noqa: BLE001 — Register ist Komfort, nie Voraussetzung
+                pid = ""
+        if not pid:
+            pid = str(_load_plans_index().get("active_plan_id") or "").strip()
     if not pid:
         return {"status": "error", "message": "Kein aktiver Plan und keine plan_id angegeben"}
 

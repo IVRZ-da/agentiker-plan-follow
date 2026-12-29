@@ -1090,7 +1090,9 @@ def _safe_plan_id(plan_id: str) -> bool:
     PLANS_DIR herausfuehren kann: Pfadtrenner, ``..``, fuehrender Punkt,
     Steuerzeichen.
     """
-    if not plan_id or len(plan_id) > 200:
+    # R18-C6: Handler reichen plan_id ungecastet durch — int/list/dict wuerden
+    # bei len()/startswith() mit TypeError/AttributeError aus dem Tool fliegen.
+    if not isinstance(plan_id, str) or not plan_id or len(plan_id) > 200:
         return False
     if plan_id.startswith(".") or ".." in plan_id:
         return False

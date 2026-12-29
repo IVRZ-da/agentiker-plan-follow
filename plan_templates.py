@@ -362,10 +362,17 @@ def _load_user_templates() -> dict[str, dict[str, Any]]:
             name = parsed.get("name", yaml_file.stem)
             # R17-B9: tasks muss eine Liste sein — dict/str liess expand_template
             # mit AttributeError ('...' object has no attribute 'insert') abstuerzen.
+            # R18-C2: auch jedes Element muss ein Objekt sein — "kaputt" in tasks
+            # crashte expand_template/p0-Insert mit AttributeError.
             tasks_raw = parsed.get("tasks", [])
             if not isinstance(tasks_raw, list):
                 logger.warning(
                     "Template %s: tasks ist keine Liste — uebersprungen", yaml_file.name
+                )
+                continue
+            if any(not isinstance(t, dict) for t in tasks_raw):
+                logger.warning(
+                    "Template %s: tasks enthaelt Nicht-Objekte — uebersprungen", yaml_file.name
                 )
                 continue
             templates[name] = {
@@ -412,6 +419,9 @@ def get_template_names() -> list[str]:
 
 def get_template_detail(name: str) -> Optional[dict]:
     """Get details for a specific template (built-in or user)."""
+    # R18-C8: unhashbare/falsche Typen (list/dict) nicht als Dict-Key verwenden.
+    if not isinstance(name, str):
+        return None
     templates = _get_all_templates()
     tpl = templates.get(name)
     if not tpl:
@@ -466,6 +476,8 @@ def save_user_template(name: str, tasks: list[dict],
     Returns:
         Dict with status and path.
     """
+    if not isinstance(name, str):
+        name = "" if name is None else str(name)
     if not _SAFE_TEMPLATE_NAME.match(name or "") or ".." in (name or ""):
         return {"status": "error", "message": _template_name_error(name)}
     if yaml is None:
@@ -521,8 +533,18 @@ def save_user_template(name: str, tasks: list[dict],
             val = t.get(key)
             if isinstance(val, str) and val:
                 entry[key] = val
-        if isinstance(t.get("stage"), bool):
-            entry["stage"] = t["stage"]
+        # R18-C3: stage-Opt-out auch als String ("false") auswerten — plan_create
+        # akzeptiert das, ueber save_user_template ging die Absicht verloren.
+        if "stage" in t and t.get("stage") is not None:
+            raw_stage = t.get("stage")
+            if isinstance(raw_stage, bool):
+                entry["stage"] = raw_stage
+            elif isinstance(raw_stage, str):
+                low = raw_stage.strip().lower()
+                if low in ("1", "true", "yes", "on", "ja"):
+                    entry["stage"] = True
+                elif low in ("0", "false", "no", "off", "nein"):
+                    entry["stage"] = False
         cleaned.append(entry)
 
     # YAML ueber safe_dump statt f-Strings: ein ':' in description oder ein "'"
@@ -553,6 +575,8 @@ def delete_user_template(name: str) -> dict:
     Returns:
         Dict with status.
     """
+    if not isinstance(name, str):
+        name = "" if name is None else str(name)
     if not _SAFE_TEMPLATE_NAME.match(name or "") or ".." in (name or ""):
         return {"status": "error", "message": _template_name_error(name)}
     if name in BUILTIN_TEMPLATES:
@@ -620,6 +644,9 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
     # R17-B9: defensive Absicherung — kaputte Templates nicht bis insert(0) tragen.
     if not isinstance(result.get("tasks"), list):
         return {"error": f"Template '{name}': tasks ist keine Liste"}
+    # R18-C2: Nicht-Objekte in tasks (z.B. "kaputt") crashten p0-Insert/skip_refactor.
+    if any(not isinstance(t, dict) for t in result["tasks"]):
+        return {"error": f"Template '{name}': tasks enthaelt Nicht-Objekte"}
 
     # ─── Multi-Template: Tasks aus params.tasks übernehmen ────────────────
     # Das multi-Template erlaubt beliebig viele Tasks via params={"tasks": [...]}.
@@ -633,7 +660,8 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
             # Substitute placeholders in multi-tasks too
             if merged_params:
                 for i, task in enumerate(result["tasks"]):
-                    for field in ("id", "name", "verify", "files", "depends_on", "review_profile", "acceptance"):
+                    for field in ("id", "name", "verify", "files", "depends_on", "review_profile",
+                          "acceptance", "globs", "kind"):
                         if field in task:
                             result["tasks"][i][field] = _substitute_params(task[field], merged_params)
             # Continue to p0 insertion below
@@ -709,7 +737,8 @@ def expand_template(name: str, goal: str = "", params: Optional[dict] = None) ->
     # Substitute {{param}} placeholders in task fields
     if merged_params:
         for i, task in enumerate(result["tasks"]):
-            for field in ("id", "name", "verify", "files", "depends_on", "review_profile", "acceptance"):
+            for field in ("id", "name", "verify", "files", "depends_on", "review_profile",
+                          "acceptance", "globs", "kind"):
                 if field in task:
                     result["tasks"][i][field] = _substitute_params(task[field], merged_params)
 
@@ -744,7 +773,10 @@ def plan_template_tool(args: dict, **kwargs) -> str:
         return fmt_table(details, title="Verfügbare Templates")
 
     elif cmd == "detail":
-        name = args.get("name", "")
+        # R18-C8: name kann list/dict/int sein — nie als Dict-Key/match-Argument
+        raw_name = args.get("name", "")
+        name = raw_name if isinstance(raw_name, str) else (
+            "" if raw_name is None else str(raw_name))
         if not name:
             return fmt_err("name is required for detail action")
         d = get_template_detail(name)
@@ -753,7 +785,9 @@ def plan_template_tool(args: dict, **kwargs) -> str:
         return fmt_ok(d)
 
     elif cmd == "save":
-        name = args.get("name", "")
+        raw_name = args.get("name", "")
+        name = raw_name if isinstance(raw_name, str) else (
+            "" if raw_name is None else str(raw_name))
         tasks = args.get("tasks", [])
         if not name or not tasks:
             return fmt_err("name and tasks are required for save action")
@@ -765,7 +799,9 @@ def plan_template_tool(args: dict, **kwargs) -> str:
         return fmt_err(result.get("message", "Save failed"))
 
     elif cmd == "delete":
-        name = args.get("name", "")
+        raw_name = args.get("name", "")
+        name = raw_name if isinstance(raw_name, str) else (
+            "" if raw_name is None else str(raw_name))
         if not name:
             return fmt_err("name is required for delete action")
         result = delete_user_template(name)

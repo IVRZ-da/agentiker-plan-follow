@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2789 tests · 0.8.21
+> 27 tools · 6 hooks · 13 templates · 2798 tests · 0.8.22
 
-[![Version](https://img.shields.io/badge/version-0.8.21-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2789%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.22-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2798%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.21-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2789%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.22-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2798%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.21
+**Version:** 0.8.22
 
-**Tests:** 2789 tests
+**Tests:** 2798 tests
 
 **Tools (27):**
 
@@ -215,6 +215,11 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Recent Changelog
 
+## [0.8.22] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 4 — P3 (8 Befunde, R18 damit komplett)
+
+
 ## [0.8.21] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 3 — P3 (8 Befunde)
@@ -240,11 +245,6 @@ Supply tasks via template=<name> (incl. fr... |
   Session (aus `coord_state`), nicht fuer den Slot-Plan einer anderen Session; lokale
   `coord_state`-Importe in der Funktion entfernt (UnboundLocal-Risiko).
 - Tests `tests/test_bughunt_r18_welle2.py` (9); volle Suite 2779 gruen.
-
-## [0.8.19] — 2026-12-29
-
-### Bug-Hunt Runde 18, Welle 1 — P1/P2 (4 Befunde)
-
 
 <!-- END README_AUTO -->
 
