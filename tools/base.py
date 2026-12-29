@@ -1248,6 +1248,26 @@ def plan_for_write(plan_id: str = "") -> Optional[dict]:
     # Explizite ``plan_id`` ist eine bewusste Wahl (plan_select) und bleibt erlaubt.
     pid = plan_id or STATE.active_plan_id or ""
     if not pid:
+        # R18-A1: zuerst die EIGENE Session fragen — der Disk-Scan kennt nur den
+        # globalen Index (zuletzt schreibende Session), nicht meine Zugehoerigkeit.
+        # Ohne diesen Schritt landete ein Review im Frischprozess (MCP, One-Shot-CLI)
+        # im fremden Plan oder scheiterte, obwohl der eigene Plan offen ist.
+        try:
+            from .session_register import recall_plan
+
+            eigen = recall_plan()
+        except Exception:  # noqa: BLE001 — Register ist Komfort, nie Voraussetzung
+            eigen = None
+        if eigen:
+            owner = _foreign_plan_owner(eigen)
+            if owner:
+                logger.info(
+                    "plan_for_write: Register-Plan '%s' gehoert der lebenden Session %s — nicht adoptiert",
+                    eigen, owner[:8],
+                )
+            elif _load_plan(eigen) is not None:
+                pid = eigen
+    if not pid:
         candidate = _recover_plan_from_disk() or ""
         owner = _foreign_plan_owner(candidate)
         if owner:

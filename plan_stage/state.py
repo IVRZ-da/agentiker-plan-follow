@@ -290,7 +290,7 @@ def read_state_file(path: Path) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise StageError(f"Stage-State nicht lesbar ({path}): {exc}") from exc
     if not isinstance(data, dict):
         raise StageError(f"Stage-State ungueltig ({path}): kein JSON-Objekt")
@@ -419,10 +419,16 @@ def validate_state(state: Any) -> None:
             f"State ungueltig: version {version} (erwartet {STATE_VERSION})"
         )
     validate_ids(state.get("plan_id") or None, state.get("task_id"))
-    if state["grade"] not in GRADE_STAGES:
-        raise StageError(f"State ungueltig: grade {state['grade']!r}")
-    if state["status"] not in STATUSES:
-        raise StageError(f"State ungueltig: status {state['status']!r}")
+    # R18-A3: Typ zuerst pruefen — `grade: []` (JSON-Liste) ist unhashbar und warf
+    # beim Mengen-Test eine rohe TypeError statt StageError (Docstring oben).
+    grade = state.get("grade")
+    if not isinstance(grade, str) or grade not in GRADE_STAGES:
+        raise StageError(f"State ungueltig: grade {grade!r}")
+    status = state.get("status")
+    if not isinstance(status, str) or status not in STATUSES:
+        raise StageError(f"State ungueltig: status {status!r}")
+    if not isinstance(state.get("stage"), str):
+        raise StageError(f"State ungueltig: stage {state.get('stage')!r}")
     if not isinstance(state["stages"], list):
         raise StageError("State ungueltig: stages ist keine Liste")
     counters = state.get("counters")
@@ -575,6 +581,7 @@ def apply_update(
 
     - files/globs: Union, nur ergaenzen (nie entfernen)
     - verify/goal: nur setzen, wenn im State leer; abweichender Wert wird ignoriert
+      (plan_complete richtet bei verify-Drift aus, R18-A2)
     - grade: nur hochstufen S<M<L; `stages` wird neu gesetzt, `stage` bleibt
     - opt_out: pending/active -> aborted (Stage-Blockade weg); done/aborted unveraendert
     - done/aborted: normale Updates eingefroren
@@ -617,6 +624,10 @@ def apply_update(
             state["verify"] = val
             applied.append("verify gesetzt")
         elif val and cur and val != cur:
+            # Monotoner Vertrag (Tests test_plan_stage_update): ein explizit gesetzter
+            # verify-Befehl wird nicht per sync/update ueberschrieben. Eine geaenderte
+            # task.verify zwingt erst plan_complete, den State auszurichten (R18-A2,
+            # _stage_verify_for_complete) — so bleibt die Aenderung am Plan sichtbar.
             ignored.append("verify (nur setzen wenn leer)")
     if goal is not None:
         val = str(goal).strip()
@@ -830,7 +841,8 @@ def _bound_active(key: str) -> tuple[bool, dict | None]:
         return True, None
     try:
         state = load_state(info.get("plan_id"), str(info.get("task_id") or ""))
-    except StageError:
+    except (StageError, OSError, ValueError, TypeError):
+        # R18-A3: kaputter State (auch Typfehler) ist "gebunden, nicht aktiv".
         return True, None
     return True, state if state.get("status") == "active" else None
 
@@ -839,7 +851,10 @@ def load_active(session_key: str | None = None) -> dict | None:
     """Aktiver Task: gebunden an session_key, sonst Pointer active.json. Nie werfen."""
     key = str(session_key or "").strip()
     if key:
-        bound, state = _bound_active(key)
+        try:
+            bound, state = _bound_active(key)
+        except Exception:  # noqa: BLE001 — load_active wirft nie (Docstring)
+            return None
         if bound:
             return state
     ptr = active_pointer()

@@ -495,7 +495,29 @@ def _stage_verify_for_complete(plan_id, task_id, plan_verify: str | None = None)
         plan_verify is not None
         and str(state.get("verify") or "").strip() != str(plan_verify or "").strip()
     ):
-        return None
+        # R18-A2: statt Sackgasse ("Stage-Gate offen", Gate faehrt den ALTEN Befehl)
+        # den State auf den Plan-Befehl ausrichten und das alte verify-Gate verwerfen
+        # — danach laeuft das Gate mit dem NEUEN Befehl.
+        from ..plan_stage.state import update_state as _update_stage_state
+
+        want = str(plan_verify or "").strip()
+
+        def _align_verify(fresh: dict) -> bool:
+            if str(fresh.get("verify") or "").strip() == want:
+                return False
+            fresh["verify"] = want
+            gates = fresh.get("gates")
+            if isinstance(gates, dict):
+                gates.pop("verify", None)
+            return True
+
+        try:
+            _update_stage_state(plan_id, task_id, _align_verify)
+            state = stage_bridge.read_stage_state(plan_id, task_id)
+        except Exception:  # noqa: BLE001 — fehlende Ausrichtung = Gate nicht verfuegbar
+            return None
+        if state is None:
+            return None
     # cached-first (0.6.4): ein frischer gruener verify-Gate-Eintrag wird
     # wiederverwendet, BEVOR das Gate (und damit der verify-Command) erneut laeuft.
     entry = cached_verify_pass(state)

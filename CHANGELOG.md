@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.8.19] — 2026-12-29
+
+### Bug-Hunt Runde 18, Welle 1 — P1/P2 (4 Befunde)
+
+- **R18-A1 `plan_for_write`:** fragt zuerst das Session-Register (`recall_plan`,
+  Besitz-Check + `_load_plan`) und erst danach den Disk-Scan — im Frischprozess
+  (MCP, One-Shot-CLI) landete `save_review_result`/`invalidate_review_result`
+  sonst im fremden oder neuesten Plan bzw. scheiterte.
+- **R18-A2 verify-Drift:** `plan_complete` richtet einen Stage-State mit
+  abweichendem `verify` auf `task.verify` aus, verwirft das alte verify-Gate und
+  faehrt den NEUEN Befehl. Vorher Sackgasse: „Stage-Gate offen“ und
+  `stage(op=gate)` fuhr ewig den ALTEN Befehl (Folge von R17-A1). `apply_update`
+  bleibt monoton (bestehende Sync-Tests).
+- **R18-A3 `validate_state` Typ-Guard:** unhashbare `grade`/`status`-Werte bzw.
+  Nicht-String `stage` → `StageError` statt roher `TypeError`;
+  `_bound_active`/`load_active`/`stage_tool`-Bindungspfad liefern JSON-Fehler
+  statt Traceback; `read_state_file` faengt `UnicodeDecodeError`.
+- **R18-A4 `stage op=back`:** entwertet das plan_follow-`review_result` nach
+  jedem Back, sobald der Task eines hat — auch bei Ziel `review` (Grade L) und
+  bei Grade S ohne review-Stufe.
+- Tests `tests/test_bughunt_r18_welle1.py` (12); volle Suite 2770 gruen.
+
 ## [0.8.18] — 2026-12-25
 
 ### Bug-Hunt Runde 17, Welle 4 — restliche P3 (17 Befunde)

@@ -530,17 +530,13 @@ def _op_back(args: dict) -> dict:
 
     result = update_state(*_resolve_task(args), mutate=mutate)
     state = load_state(*_resolve_task(args))
-    # R17-A2: Ein back, das den Review wieder vor den Task legt, entwertet auch
-    # das plan_follow-review_result. Sonst meldet das naechste Review-Gate mit
-    # dem alten Ergebnis wieder pass — ohne neues REVIEW.md.
+    # R17-A2/R18-A4: ein back entwertet das plan_follow-review_result, sobald der Task
+    # eines hat — unabhaengig davon, ob eine Review-Stufe in `stages` liegt (Grade S
+    # hat keine) und ob das Ziel genau `review` ist (release->review: index gleich).
+    # Sonst meldet das naechste Review-Gate mit dem alten Ergebnis wieder pass, obwohl
+    # Gates und REVIEW.md geloescht wurden. Ohne review_result liefert die Funktion False.
     review_invalidated = False
-    stages_now = state.get("stages") or []
-    stage_now = state.get("stage")
-    if (
-        "review" in stages_now
-        and stage_now in stages_now
-        and stages_now.index(stage_now) < stages_now.index("review")
-    ):
+    if state.get("plan_id"):
         from ..tools.review import invalidate_review_result_for
 
         review_invalidated = invalidate_review_result_for(
@@ -885,7 +881,13 @@ def stage_tool(args: dict, **kwargs: Any) -> str:
     work = dict(args) if isinstance(args, dict) else {}
     ctx_key = str(kwargs.get("conversation_id") or kwargs.get("session_id") or "").strip()
     if ctx_key and op != "start" and not str(work.get("task_id") or "").strip():
-        bound, bound_state = _bound_active(ctx_key)
+        try:
+            bound, bound_state = _bound_active(ctx_key)
+        except Exception as exc:  # noqa: BLE001 — Bindung kaputt = JSON-Fehler, kein Traceback
+            return _dumps({
+                "ok": False, "op": op,
+                "error": f"Session-Bindung nicht lesbar: {type(exc).__name__}: {exc}",
+            })
         if bound and bound_state is None and op != "status":
             # R17-A3: Session ist an einen erledigten/abgebrochenen Task gebunden —
             # NICHT auf den globalen active.json-Pointer (fremde Session) fallen.
