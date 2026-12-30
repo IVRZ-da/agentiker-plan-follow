@@ -74,6 +74,8 @@ OPS = (
 STAGE_SCHEMA = {
     "name": "stage",
     "description": (
+        "Use when a code task needs the Stage-Gate state machine (Stufe, Gate, Briefing, "
+        "Evidence; stage op=gate|advance|back|update|status|brief|review|lesson|handoff): "
         "Stage-Gate fuer Code-Aufgaben: Stufen-State-Machine mit ausfuehrbaren Gates "
         "(verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/next/brief/gate/"
         "advance/back/review/lesson/update/status/abort/handoff/cleanup/restart; "
@@ -427,7 +429,7 @@ def _op_gate(args: dict) -> dict:
     elif entry["status"] == "pass":
         next_hint = "stage op=advance"
     else:
-        next_hint = "Ursache fixen, Gate erneut"
+        next_hint = 'Ursache fixen, Gate erneut; oder stage(op=back, reason="<Grund>")'
     return {
         "ok": True, "op": "gate", "task_id": result["task_id"], "stage": result["stage"],
         "status": entry["status"], "reason": entry["reason"], "evidence": entry["evidence"],
@@ -882,6 +884,46 @@ _HANDLERS: dict[str, Any] = {
 }
 
 
+_ERROR_HINTS: list[tuple[str, str]] = [
+    ("Kein Stage-State",
+     "Plan-Task: plan_update (stage=true) legt den State an; manuell stage(op=start, {ctx}, grade=S|M|L); "
+     "kind docs/research/analysis/spec/ops braucht keinen State (stage=false)."),
+    ("Evidence ist stale",
+     "Dateien seit dem Gate geaendert: stage(op=gate, {ctx}) erneut laufen lassen."),
+    ("noch aktiv",
+     "Erst stage(op=abort, {ctx}, reason=…) oder plan_complete, danach stage(op=restart, {ctx})."),
+    ("State existiert bereits",
+     "stage(op=status, {ctx}) fuer den Stand oder stage(op=abort, {ctx}, reason=…); kein Neustart ueber start."),
+    ("reason fehlt fuer back",
+     'stage(op=back, {ctx}, reason="<Grund>").'),
+    ("op=update: mindestens eines",
+     "stage(op=update, {ctx}, files=[...]) oder opt_out=true."),
+]
+
+
+def _error_call_context(work: Any) -> str:
+    """Fertiges Args-Fragment (task_id/plan_id) fuer Korrektur-Hinweise."""
+    data = work if isinstance(work, dict) else {}
+    task = str(data.get("task_id") or "").strip() or "<task_id>"
+    plan = str(data.get("plan_id") or "").strip()
+    parts = [f"task_id={task}"]
+    if plan:
+        parts.append(f"plan_id={plan}")
+    return ", ".join(parts)
+
+
+def _enrich_stage_error(message: str, work: Any) -> str:
+    """Haengt den konkreten Korrektur-Aufruf an bekannte Stage-Fehler (idempotent)."""
+    if not isinstance(message, str) or "Hinweis:" in message:
+        return message
+    ctx = _error_call_context(work)
+    low = message.lower()
+    for needle, template in _ERROR_HINTS:
+        if needle.lower() in low:
+            return f"{message} — Hinweis: {template.format(ctx=ctx)}"
+    return message
+
+
 def stage_tool(args: dict, **kwargs: Any) -> str:
     """Tool-Handler: args = {"op": ..., ...}. Fehler kommen als JSON, nie als Traceback."""
     raw_op = args.get("op") if isinstance(args, dict) else None
@@ -925,7 +967,7 @@ def stage_tool(args: dict, **kwargs: Any) -> str:
     try:
         result = handler(work)
     except StageError as exc:
-        return _dumps({"ok": False, "op": op, "error": str(exc)})
+        return _dumps({"ok": False, "op": op, "error": _enrich_stage_error(str(exc), work)})
     except Exception as exc:
         return _dumps({"ok": False, "op": op, "error": f"{type(exc).__name__}: {exc}"})
     if ctx_key and result.get("ok") and op != "status":
@@ -1406,11 +1448,14 @@ def stage_block_reason(state: dict | None) -> str | None:
     summary = stage_summary(state)
     stale = " (stale: Datei seit dem Gate geaendert)" if summary["stale"] else ""
     scope = f", plan_id={summary['plan_id']}" if summary.get("plan_id") else ""
+    red = ""
+    if summary["gate"] == "fail":
+        red = " Rotes Gate: Ursache fixen und stage(op=gate) erneut, oder stage(op=back, task_id=…, reason=…)."
     return (
         f"Stage-Gate offen: Task {summary['task_id']!r} steht auf Stufe "
         f"{summary['index']}/{summary['total']} {summary['stage']!r} "
         f"(Gate: {summary['gate']}{stale}). Abschluss erst nach gruenem Gate und letzter Stufe. "
-        f"Naechster Schritt: stage(op={next_step(state)}, task_id={summary['task_id']}{scope}). "
+        f"Naechster Schritt: stage(op={next_step(state)}, task_id={summary['task_id']}{scope}).{red} "
         "Nicht-Code-Tasks: kind in docs/research/analysis/spec/ops/review/plan/report oder stage=false beim Anlegen."
     )
 

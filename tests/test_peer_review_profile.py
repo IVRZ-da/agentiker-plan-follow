@@ -87,9 +87,11 @@ def test_config_schema_dict_feld_fuer_dashboard():
     dotted Keys (dotted zeigte im Formular leer, Review 2026-12-22)."""
     manifest = yaml.safe_load((ROOT / "plugin.yaml").read_text(encoding="utf-8"))
     schema = manifest["config_schema"]
-    assert list(schema) == ["peer_review"]
+    assert {"peer_review", "prompt_section"} <= set(schema)
     assert schema["peer_review"]["type"] == "dict"
     assert schema["peer_review"]["default"] == {}
+    assert schema["prompt_section"]["type"] == "bool"
+    assert schema["prompt_section"]["default"] is True
 
 
 def _hermes_agent_src():

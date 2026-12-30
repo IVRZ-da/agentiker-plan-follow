@@ -61,7 +61,7 @@ def test_s_rotes_verify_gate_advanced_nicht(repo):
     assert gate["auto_advanced"] is False
     assert gate["stage"] == "verify"
     assert gate["task_status"] == "active"
-    assert gate["next"] == "Ursache fixen, Gate erneut"
+    assert gate["next"].startswith("Ursache fixen, Gate erneut")
     assert load_state(None, "t1")["status"] == "active"
 
 

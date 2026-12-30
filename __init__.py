@@ -8,6 +8,7 @@ Register via plugins.enabled: [agentiker_code_intel, plan_follow]
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -343,6 +344,97 @@ def _register_peer_review_profile(ctx: PluginContext) -> None:
         logger.debug("plan_follow: peer-reviewer-Profil-Setup uebersprungen: %s", e)
 
 
+_PROMPT_SECTION_ID = "plan-follow"
+_PROMPT_SECTION_MAX_CHARS = 2500
+
+
+def _prompt_section_text() -> str:
+    """Trigger-Tabelle fuer den System-Prompt (27 Tools + 15 stage-Ops)."""
+    try:
+        from .plan_stage.tool import OPS as STAGE_OPS
+    except Exception:  # noqa: BLE001 — Sektion darf nie brechen
+        STAGE_OPS = ()
+    tool_names = [name for name, _ in PLAN_TOOLS] + ["stage"]
+    ops_line = ", ".join(STAGE_OPS) if STAGE_OPS else "gate, advance, back, update"
+    tools_line = ", ".join(tool_names)
+    return (
+        "## Plan-Follow (agentiker-plan-follow)\n"
+        "Jede mehrschrittige Aufgabe (>~2 Min) laeuft ueber plan_* — kein Ad-hoc-Markdown, "
+        "nicht todo_list. plan_create → plan_current → plan_complete. Eager: plan_create, "
+        "plan_current, plan_complete; die uebrigen Tools deferred: "
+        "tool_call({\"calls\":[{\"name\":\"plan_status\",\"arguments\":{}}]}).\n"
+        "Trigger: Aufgabe >2 Min → plan_create(tasks=[...]) · aktueller Task → plan_current · "
+        "fertig/naechster → plan_complete(task_id, auto_verify=true) · Task aendern → plan_update · "
+        "Frist → plan_duedate/due · Status → plan_status · Plan suchen/wechseln → "
+        "plan_search/plan_list/plan_select · Review → plan_review/plan_auto_review/"
+        "plan_review_profiles · Konsistenz/Stats/Export → plan_admin(op=analyze|stats|export) · "
+        "parallele Gruppen → plan_simulate · abbrechen/archivieren → plan_abort/plan_archive/"
+        "plan_restore · Roadmap → plan_roadmap · Session/Locks/Notify → plan_session/plan_lock/"
+        "plan_notify/plan_coord_cleanup · Git → plan_git.\n"
+        "Stage (deferred, Tool `stage`): Code-Tasks bekommen automatisch einen State "
+        "(Grade S/M/L aus kind/review_profile); plan_complete blockt bis gruenes Gate der "
+        "letzten Stufe. Ops: gate=Gate der Stufe · advance=naechste Stufe (nur gruen) · "
+        "back(reason)=zurueck · update(files|globs|verify|goal|grade)=State erweitern · "
+        "current|next|brief|status=Orientierung · review|lesson|handoff=Review/Lernen/Uebergabe · "
+        "start=manueller State · abort|restart|cleanup=beenden.\n"
+        "Regeln: Plan-Daten nie per read_file/patch auf ~/.hermes/plans/*.json editieren; "
+        "Stage-States nie direkt editieren (~/.hermes/plugin-data/agentiker-stage/); "
+        "Stage-Opt-out nur kind in docs/research/analysis/spec/ops oder stage=false; "
+        "Review-Gate braucht REVIEW.md mit 'Verdict: pass'.\n"
+        f"Ops: {ops_line}\n"
+        f"Tools: {tools_line}\n"
+    )
+
+
+def _prompt_section_enabled(ctx=None) -> bool:
+    """Schalter: Env PLAN_FOLLOW_PROMPT_SECTION > ctx.get_config('prompt_section') > an."""
+    raw = os.environ.get("PLAN_FOLLOW_PROMPT_SECTION")
+    if raw is not None and str(raw).strip() != "":
+        return str(raw).strip().lower() not in ("0", "off", "false", "no")
+    if ctx is not None:
+        try:
+            val = ctx.get_config("prompt_section", default=True)
+        except Exception:  # noqa: BLE001 — aeltere ctx ohne get_config
+            return True
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() not in ("", "0", "off", "false", "no")
+    return True
+
+
+def _register_prompt_section(ctx: PluginContext) -> None:
+    """Registriert die Trigger-Sektion im System-Prompt (hasattr-Guard, fail-open)."""
+    if not _prompt_section_enabled(ctx):
+        return
+    register_section = getattr(ctx, "register_system_prompt_section", None)
+    if register_section is None:
+        logger.debug("plan_follow: System-Prompt-Sektion nicht registriert (Hermes-API fehlt)")
+        return
+    try:
+        register_section(
+            _PROMPT_SECTION_ID, _prompt_section_text(), max_chars=_PROMPT_SECTION_MAX_CHARS
+        )
+    except Exception as exc:  # noqa: BLE001 — Sektion darf register nie brechen
+        logger.warning("plan_follow: System-Prompt-Sektion nicht registriert: %s", exc)
+
+
+def _register_policy(ctx: PluginContext) -> None:
+    """Plan-Store-Guard als Middleware (tool_execution; hasattr-Guard, fail-open)."""
+    try:
+        from . import policy as policy_mod
+
+        policy_mod.set_context(ctx)
+        register_mw = getattr(ctx, "register_middleware", None)
+        if register_mw is None:
+            logger.debug("plan_follow: Policy-Middleware nicht registriert (Hermes-API fehlt)")
+            return
+        register_mw("tool_execution", policy_mod.on_tool_execution)
+        logger.info("plan_follow: Policy-Middleware tool_execution registriert")
+    except Exception as exc:  # noqa: BLE001 — Policy darf register nie brechen
+        logger.warning("plan_follow: Policy-Middleware nicht registriert: %s", exc)
+
+
 def register(ctx: PluginContext) -> None:
     """Plugin entry point."""
     _mark_tools_eager()
@@ -350,4 +442,6 @@ def register(ctx: PluginContext) -> None:
     _register_hooks(ctx)
     _register_skill(ctx)
     _register_peer_review_profile(ctx)
+    _register_prompt_section(ctx)
+    _register_policy(ctx)
     logger.info("plan_follow plugin registered successfully")

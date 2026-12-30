@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.8.23] — 2026-12-30
+
+### Tool-Adoption erzwingen (nach code_intel-Vorbild) + Stage-Ops
+
+- **System-Prompt-Sektion `plan-follow`:** Trigger-Tabelle (27 Tools, 15 stage-Ops, Bridge-Form)
+  via `ctx.register_system_prompt_section`; Schalter `prompt_section` (Env `PLAN_FOLLOW_PROMPT_SECTION=0`).
+- **Intent-Hints im pre_llm_call:** plan_follow-Muster (Frist, Status, Suche, Review, Admin, Roadmap,
+  ...) + 9 stage-Op-Muster (lesson/handoff/next/brief/status/cleanup/review/restart/back; mehrdeutige
+  nur mit Stage-Kontext), kopierfertig in Bridge- oder direkter Form; Env `PLAN_FOLLOW_INTENT_HINTS=0`.
+- **Description-Trigger:** "Use when ..."-Praefix fuer die 23 deferred Tools und STAGE_SCHEMA;
+  plan_update-Beschreibung auf Payload-Budget gekuerzt.
+- **Policy-Middleware `tool_execution`** (`policy.py`, `provides_middleware`): Plan-Store-Guard
+  (read_file/search_files/terminal auf ~/.hermes/plans/*.json -> plan_admin(stats)/plan_list/
+  plan_search), Markdown-Plan-Guard (write_file/patch ohne aktiven Plan -> Block + plan_create-Payload),
+  Stage-Store-Guard (state.json -> stage(op=current|status), Schreiben blockiert); Schalter
+  `policy_enforce`, Env `PLAN_FOLLOW_POLICY=0`.
+- **Stage-Fehlertexte:** konkreter Korrektur-Aufruf bei Kein State/stale/restart/State existiert/
+  reason fehlt/update leer; rote Gates nennen stage(op=back, ...).
+- **Logger:** tool-calls.log erfasst zusaetzlich stage/read_file/write_file/search_files/execute_code/tool_call.
+- **Adoption:** `scripts/adoption_report.py` (state.db, read-only) + `references/adoption-plan-follow-2026-12.md`.
+- Tests: 10 neue Testdateien (Prompt-Sektion, Intent-Hints, Description-Trigger, Policy Plan/Markdown/Stage,
+  Stage-Fehler, Stage-Intent, Tool-Log, Adoptions-Report).
+
 ## [0.8.22] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 4 — P3 (8 Befunde, R18 damit komplett)

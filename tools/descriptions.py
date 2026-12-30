@@ -34,9 +34,8 @@ TOOL_DESCRIPTIONS = {
         "Returns a progress overview with counts and blocked-by reasons."
     ),
     "plan_update": (
-        "Update task; task_id (str, optional); changes: files, globs, verify, depends_on, "
-        "name, kind, stage, status, review_profile, parallel_groups, acceptance. "
-        "completed via plan_complete."
+        "task_id (str, optional); files globs verify depends_on name kind stage status "
+        "review_profile parallel_groups acceptance; done via plan_complete."
     ),
     "plan_auto_review": (
         "Prepare a complete review in one call — reads files, measures test coverage, "
@@ -246,3 +245,45 @@ TOOL_DESCRIPTIONS = {
         "Use it to find a plan or task by keyword before plan_list/plan_current."
     ),
 }
+
+
+# ── Trigger-Praefix fuer deferred Tools (0.8.23) ─────────────────────────────
+# Hinter tool_search steht je Tool nur eine Katalogzeile; "Use when ..." vorne
+# (mit deutschen UND englischen Stichworten) macht die deferred Tools
+# auffindbar (code_intel-Muster: Description = Katalogzeile).
+_DEFERRED_TRIGGERS = {
+    "plan_status": "Use when asked for plan status, progress, Fortschritt, Ueberblick, wo stehen wir (counts, blocked-by).",
+    "plan_update": "Use when updating a task:",
+    "plan_auto_review": "Use when preparing the review prompt + coverage for a pending review gate (auto review).",
+    "plan_review": "Use when a task needs an independent reviewer subagent (review gate, review profile).",
+    "plan_review_profiles": "Use when choosing a review profile (welche Profile/Gates: unit-test, security, full, ...).",
+    "plan_review_save_result": "Use when saving a subagent review verdict (passed/failed, issues) for plan_complete's gate.",
+    "plan_admin": "Use when exporting a plan (markdown), plan diff, templates, analysing or stats (Konsistenz, Export, Kennzahlen).",
+    "plan_list": "Use when listing plans: welche Plaene gibt es (open/finished/archived), before plan_select.",
+    "plan_abort": "Use when aborting the active plan or one task (Plan abbrechen).",
+    "plan_delete": "Use when permanently deleting a plan (Plan loeschen).",
+    "plan_select": "Use when switching the active plan to another plan_id (Plan wechseln, auswaehlen).",
+    "plan_validate": "Use when validating plan integrity (DAG, files, verify) (Plan validieren).",
+    "plan_simulate": "Use when estimating parallel groups and the critical path of a plan (simulieren, parallel_groups).",
+    "plan_duedate": "Use when setting or viewing a task due date (Frist, deadline, faellig, Termin).",
+    "plan_archive": "Use when archiving finished plans out of the active list (archivieren).",
+    "plan_restore": "Use when restoring an archived plan (wiederherstellen).",
+    "plan_roadmap": "Use when showing or editing the roadmap / phase overview (Roadmap, Meilensteine, Phasen).",
+    "plan_session": "Use when inspecting active sessions, their plans, locks and pending notifications (Session-Uebersicht).",
+    "plan_lock": "Use when acquiring or releasing a cross-session resource lock (Lock, Sperre, PLAN_FOLLOW_LOCKS).",
+    "plan_notify": "Use when sending or checking notifications to another session (benachrichtigen, notify).",
+    "plan_git": "Use when working with plan git state: init/status/sync/push/stash/branch/tag/pr/history (plan_git op=...).",
+    "plan_coord_cleanup": "Use when cleaning stale coordination state (dead sessions, stale locks).",
+    "plan_search": "Use when searching plans or tasks by keyword (Plan suchen, Task finden).",
+}
+
+
+def _prepend_triggers(descriptions: dict) -> None:
+    """Stellt den Trigger-Satz vor die Beschreibung (idempotent)."""
+    for name, trigger in _DEFERRED_TRIGGERS.items():
+        base = descriptions.get(name)
+        if base and not base.startswith("Use when"):
+            descriptions[name] = f"{trigger}\n{base}"
+
+
+_prepend_triggers(TOOL_DESCRIPTIONS)

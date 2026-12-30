@@ -1436,6 +1436,155 @@ def _nudge_line(session_id: str, platform: str = "") -> Optional[str]:
     return " ".join(lines) if lines else None
 
 
+# ─── Intent-Hinweise (plan_follow-Ops) ────────────────────────────────────────
+# code_intel-Vorbild: der konkrete Tool-Aufruf schlaegt die Prosa-Regel. Jede
+# Zeile ist kopierfertig in der Form, die in diesem Host funktioniert (Bridge,
+# wenn tool_search aktiv und das Tool deferred ist, sonst direkter Aufruf).
+
+_EAGER_PLAN_TOOLS = ("plan_create", "plan_current", "plan_complete")
+
+_PLAN_INTENT_HINTS: list[tuple[re.Pattern, str, dict, str]] = [
+    (re.compile(r"(?i)\bfrist\b|\bdeadline\b|\bdue\b|\btermin\b|f(ä|ae)llig|\bbis (morgen|heute|freitag|montag|dienstag|mittwoch|donnerstag|samstag|sonntag)\b"),
+     "plan_duedate", {"task_id": "", "due": "+2d"}, "Frist setzen"),
+    (re.compile(r"(?i)\bstatus\b|\bfortschritt\b|(ü|ue)berblick|wo stehen wir|wie weit|progress"),
+     "plan_status", {}, "Fortschritt/Status"),
+    (re.compile(r"(?i)plan suchen|suche .*plan|such .*plan|plan_search"),
+     "plan_search", {"query": "<begriff>"}, "Plan suchen"),
+    (re.compile(r"(?i)welche pl(ä|ae)ne|pl(ä|ae)ne (auflisten|zeigen|list)|alle pl(ä|ae)ne|plan_list"),
+     "plan_list", {}, "Plaene auflisten"),
+    (re.compile(r"(?i)plan (wechseln|ausw(ä|ae)hlen|aktivieren)|plan_select"),
+     "plan_select", {"plan_id": "<plan_id>"}, "Plan wechseln"),
+    (re.compile(r"(?i)konsistenz|plausibilit|plan.*(prüf|pruef)|plan.*validier|analyze"),
+     "plan_admin", {"op": "analyze"}, "Plan-Konsistenz pruefen"),
+    (re.compile(r"(?i)\bstats?\b|kennzahlen|metriken|zykluszeit"),
+     "plan_admin", {"op": "stats"}, "Plan-Statistik"),
+    (re.compile(r"(?i)export|markdown.?plan"),
+     "plan_admin", {"op": "export"}, "Plan exportieren"),
+    (re.compile(r"(?i)plan.?diff|plan.*(ä|ae)nderungen seit"),
+     "plan_admin", {"op": "diff"}, "Plan-Diff"),
+    (re.compile(r"(?i)simulier|parallel.?grupp|kritischer ?pfad"),
+     "plan_simulate", {}, "Parallelisierung simulieren"),
+    (re.compile(r"(?i)plan abbrechen|\babort\b"),
+     "plan_abort", {}, "Plan abbrechen"),
+    (re.compile(r"(?i)archivier|\barchiv\b"),
+     "plan_archive", {}, "Plan archivieren"),
+    (re.compile(r"(?i)wiederherstell|restaur|restore"),
+     "plan_restore", {}, "Plan wiederherstellen"),
+    (re.compile(r"(?i)roadmap|meilenstein"), "plan_roadmap", {}, "Roadmap"),
+    (re.compile(r"(?i)welche sessions|plan_session|aktive session"),
+     "plan_session", {}, "Session-Uebersicht"),
+    (re.compile(r"(?i)plan.?lock|\block\b|sperre"), "plan_lock", {}, "Locks"),
+    (re.compile(r"(?i)benachrichtig|notify"), "plan_notify", {}, "Session benachrichtigen"),
+    (re.compile(r"(?i)plan.?git|git.*plan"), "plan_git", {"op": "status"}, "Plan-Git"),
+    (re.compile(r"(?i)review.?profil|welche review.?profile"),
+     "plan_review_profiles", {}, "Review-Profile"),
+    (re.compile(r"(?i)auto.?review"), "plan_auto_review", {"task_id": ""}, "Auto-Review vorbereiten"),
+    (re.compile(r"(?i)l(ö|oe)sch.*plan|plan l(ö|oe)schen|plan_delete"),
+     "plan_delete", {"plan_id": "<plan_id>"}, "Plan loeschen"),
+    (re.compile(r"(?i)neue[rn]? (aufgabe|task|plan)|mehrere schritte|mach (einen|mir einen) plan|erstell.*plan|plan erstellen"),
+     "plan_create", {"goal": "<ziel>", "tasks": ["<task>"]}, "Plan erstellen"),
+]
+
+# Stage-Ops (0.8.23): die toten Ops (0/2067 Calls: lesson, handoff, next, cleanup) und
+# ihre Geschwister brauchen Trigger. Mehrdeutige Woerter (briefing, lektion, uebergabe,
+# naechster schritt) nur bei Stage-Kontext (stage/stufe/gate) — sonst Fehltreffer.
+_STAGE_CONTEXT_RE = re.compile(r"(?i)\b(stage|stufe|gate)\b")
+
+_STAGE_INTENT_HINTS: list[tuple[re.Pattern, str, dict, str, bool]] = [
+    (re.compile(r"(?i)\b(lektion|lesson|merksatz)\b"), "stage",
+     {"op": "lesson", "lesson": "<merksatz>", "task_id": ""}, "Stage-Lektion festhalten", True),
+    (re.compile(r"(?i)\b(handoff|(ü|ue)bergabe)\b"), "stage",
+     {"op": "handoff", "task_id": ""}, "Stage-Uebergabe", True),
+    (re.compile(r"(?i)n(ä|ae)chste[nr]? schritt|was kommt als n(ä|ae)chstes|wie geht('?s| es) weiter"),
+     "stage", {"op": "next", "task_id": ""}, "Naechster Stage-Schritt", True),
+    (re.compile(r"(?i)\bbriefing\b"), "stage",
+     {"op": "brief", "task_id": ""}, "Stage-Briefing", True),
+    (re.compile(r"(?i)auf welcher stufe|welche stufe|stage.?stand|stage.?status"), "stage",
+     {"op": "status"}, "Stage-Status", False),
+    (re.compile(r"(?i)stage.?cleanup|cleanup.*(stage|stufe)"), "stage",
+     {"op": "cleanup"}, "Stage-Cleanup", False),
+    (re.compile(r"(?i)stage.?review|review.?nonce|gegenreview"), "stage",
+     {"op": "review", "task_id": ""}, "Stage-Review", False),
+    (re.compile(r"(?i)stage.*restart|restart.*stage|stufe.*neu starten"), "stage",
+     {"op": "restart", "task_id": ""}, "Stage-Restart", False),
+    (re.compile(r"(?i)(stufe|stage).{0,30}zur(ü|ue)ck|\bback\b.{0,20}stage"), "stage",
+     {"op": "back", "task_id": "", "reason": "<grund>"}, "Stufe zurueck", False),
+]
+
+
+def _intent_last_user_text(kwargs: dict) -> Optional[str]:
+    """Letzte User-Nachricht aus den Hook-Payload-Formen (user_message/messages/history)."""
+    msg = kwargs.get("user_message")
+    if isinstance(msg, dict):
+        msg = msg.get("content")
+    if isinstance(msg, str) and msg.strip():
+        return msg
+    for key in ("messages", "conversation_history"):
+        hist = kwargs.get(key)
+        if not isinstance(hist, list):
+            continue
+        for item in reversed(hist):
+            if isinstance(item, dict) and item.get("role") == "user":
+                content = item.get("content")
+                if isinstance(content, str) and content.strip():
+                    return content
+    return None
+
+
+def _intent_call_line(tool: str, args: dict, task_id: str = "") -> str:
+    """Kopierfertiger Aufruf: Bridge-Block (deferred) oder direkte Zeile (eager)."""
+    filled = dict(args)
+    if "task_id" in filled and not filled["task_id"]:
+        filled["task_id"] = task_id or "<task_id>"
+    deferred = _tool_search_active() and tool not in _EAGER_PLAN_TOOLS
+    if deferred:
+        payload = {"calls": [{"name": tool, "arguments": filled}]}
+        return "tool_call(" + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ")"
+    kv = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in filled.items())
+    return f"{tool}({kv})"
+
+
+def _plan_intent_hint(kwargs: dict, current: Optional[dict] = None) -> Optional[str]:
+    """Passende plan_follow-Tools zur letzten User-Nachricht (max 3, kopierfertig)."""
+    if os.environ.get("PLAN_FOLLOW_INTENT_HINTS", "1").strip().lower() in ("0", "off", "false", "no"):
+        return None
+    msg = _intent_last_user_text(kwargs)
+    if not msg:
+        return None
+    task_id = str((current or {}).get("task_id") or "")
+    hits: list[tuple[str, dict, str]] = []
+    seen: set = set()
+    for pattern, tool, args, label in _PLAN_INTENT_HINTS:
+        if not pattern.search(msg):
+            continue
+        key = (tool, json.dumps(args, sort_keys=True))
+        if key in seen:
+            continue
+        seen.add(key)
+        hits.append((tool, args, label))
+        if len(hits) >= 3:
+            break
+    stage_ctx = bool(_STAGE_CONTEXT_RE.search(msg))
+    for pattern, tool, args, label, needs_ctx in _STAGE_INTENT_HINTS:
+        if len(hits) >= 3:
+            break
+        if needs_ctx and not stage_ctx:
+            continue
+        if not pattern.search(msg):
+            continue
+        key = (tool, json.dumps(args, sort_keys=True))
+        if key in seen:
+            continue
+        seen.add(key)
+        hits.append((tool, args, label))
+    if not hits:
+        return None
+    lines = ["## plan_follow (passende Tools zur Anfrage)"]
+    for tool, args, label in hits:
+        lines.append(f"- {label}: {_intent_call_line(tool, args, task_id)}")
+    return "\n".join(lines)
+
+
 def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
     """Pre-LLM-call hook: inject plan context into user message.
 
@@ -1458,6 +1607,7 @@ def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
             current = plan_core.get_current_task_fresh(session_id)
         else:
             current = plan_core.get_current_task_cached()
+        hint = _plan_intent_hint(kwargs, current if current else None)
         if not current:
             # Kein aktiver Task: aufraeumen und ggf. den Abschluss einmal melden.
             # Frequenz-Zustand zuruecksetzen, sonst blockiert der beendete Plan
@@ -1475,12 +1625,14 @@ def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
 
             epilogue = _safe_section("epilogue", _epilogue_lines, session_id)
             if epilogue:
-                return _build_banner(epilogue, session_id=session_id)
+                banner = _build_banner(epilogue, session_id=session_id)
+                return f"{banner}\n{hint}" if (banner and hint) else (banner or hint)
             # Kein Plan, kein Epilog: einmaliger Hinweis auf plan_follow.
             nudge = _nudge_lines(session_id, str(kwargs.get("platform") or ""))
             if nudge:
-                return _build_banner(nudge, session_id=session_id)
-            return None
+                banner = _build_banner(nudge, session_id=session_id)
+                return f"{banner}\n{hint}" if (banner and hint) else (banner or hint)
+            return hint
 
         # ─── Auto-Coordination Housekeeping ─────────────────────────────
         # Session-Heartbeat + Auto-Locks. Der Heartbeat laeuft hoechstens alle
@@ -1514,7 +1666,7 @@ def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
             _banner_turn_counter += 1
             if _banner_turn_counter < _BANNER_FULL_EVERY_N_TURNS:
                 # Bei gleichem Task: Banner nur alle _BANNER_FULL_EVERY_N_TURNS Turns
-                return None
+                return hint
 
         # Counter reset fuer naechste Runde
         _banner_turn_counter = 0
@@ -1540,7 +1692,10 @@ def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
                 lines.append(_SEPARATOR)
                 lines.extend(produced)
 
-        return _build_banner(lines, session_id=session_id)
+        banner = _build_banner(lines, session_id=session_id)
+        if banner and hint:
+            return f"{banner}\n{hint}"
+        return banner or hint
     except Exception as e:
         logger.warning("Task banner injection failed: %s", e)
 
@@ -1548,6 +1703,28 @@ def _on_pre_llm_call_impl(**kwargs: Any) -> Optional[str]:
 
 
 # ─── post_tool_call Hook (Observability) ───────────────────────────────────────
+
+# Arbeitstools, die zusaetzlich in tool-calls.log landen (0.8.23): ohne sie war
+# die stage-Nutzung (2067 Calls in state.db) im Session-Log unsichtbar.
+_LOG_EXTRA_PREFIXES = (
+    "stage", "read_file", "write_file", "search_files", "execute_code", "tool_call",
+)
+
+
+def _append_tool_calls_log(tool_name: str, status: Any, duration: Any) -> None:
+    """Eine Zeile in ~/.hermes/plans/.session-logs/tool-calls.log haengen (best effort)."""
+    try:
+        log_dir = plan_core.PLANS_DIR / ".session-logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        iso = (
+            __import__("datetime")
+            .datetime.now(__import__("zoneinfo").ZoneInfo("UTC"))
+            .isoformat()
+        )
+        with open(log_dir / "tool-calls.log", "a") as f:
+            f.write(f"[{iso}] {tool_name} | {status} | {duration}ms\n")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Session log write failed: %s", e)
 
 
 def _on_post_tool_call_impl(**kwargs: Any) -> None:
@@ -1585,6 +1762,11 @@ def _on_post_tool_call_impl(**kwargs: Any) -> None:
     # ─── Git-/Drift-Snapshots aktualisieren ─────────────────────────────────
     # Subprozesse gehoeren hierher, nicht in pre_llm_call.
     _refresh_snapshots()
+
+    # Session-Log fuer weitere Arbeitstools (0.8.23): Format wie der bestehende Block
+    # weiter unten; Metriken/Locks/Diff-Tracking bleiben fuer diese Tools aussen vor.
+    if tool_name.startswith(_LOG_EXTRA_PREFIXES):
+        _append_tool_calls_log(tool_name, status, duration)
 
     # Only track plan_follow and code_* tools to avoid noise
     if not tool_name.startswith(("plan_", "code_", "patch", "terminal")):

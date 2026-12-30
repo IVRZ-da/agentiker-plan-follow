@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2798 tests · 0.8.22
+> 27 tools · 6 hooks · 13 templates · 2895 tests · 0.8.23
 
-[![Version](https://img.shields.io/badge/version-0.8.22-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2798%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.23-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2895%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.22-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2798%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.23-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2895%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.22
+**Version:** 0.8.23
 
-**Tests:** 2798 tests
+**Tests:** 2895 tests
 
 **Tools (27):**
 
@@ -134,24 +134,30 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 | Tool | Description |
 |------|-------------|
-| `plan_coord_cleanup` | Clean the shared coordination state: removes stale sessions and file locks. Run it before touching files that a crashed session still holds. |
-| `plan_lock` | Manage resource locks for cross-session coordination. |
-| `plan_notify` | Send a notification to another session or check own notifications. |
-| `plan_session` | Show active sessions with their plans, locks, and pending notifications. |
+| `plan_coord_cleanup` | Use when cleaning stale coordination state (dead sessions, stale locks).
+Clean the shared coordination state: removes stale sessions and file locks... |
+| `plan_lock` | Use when acquiring or releasing a cross-session resource lock (Lock, Sperre, PLAN_FOLLOW_LOCKS).
+Manage resource locks for cross-session coordination. |
+| `plan_notify` | Use when sending or checking notifications to another session (benachrichtigen, notify).
+Send a notification to another session or check own notifi... |
+| `plan_session` | Use when inspecting active sessions, their plans, locks and pending notifications (Session-Uebersicht).
+Show active sessions with their plans, lock... |
 
 
 ### Git Integration — Branch, Commit, PR (1 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_git` | Git operations on the plan store (~/.hermes/plans) and the plan's repos. |
+| `plan_git` | Use when working with plan git state: init/status/sync/push/stash/branch/tag/pr/history (plan_git op=...).
+Git operations on the plan store (~/.her... |
 
 
 ### Plan Lifecycle — Create & Complete (4 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_abort` | Abort the active plan or a specific task. |
+| `plan_abort` | Use when aborting the active plan or one task (Plan abbrechen).
+Abort the active plan or a specific task. |
 | `plan_complete` | Complete the current task, verify it, advance to the next one. |
 | `plan_create` | Create the tracked plan for any task >~2 minutes. Default planner — never write an ad-hoc markdown plan.
 Supply tasks via template=<name> (incl. fr... |
@@ -162,58 +168,78 @@ Supply tasks via template=<name> (incl. fr... |
 
 | Tool | Description |
 |------|-------------|
-| `plan_admin` | Plan-Verwaltung in einem Dispatcher:
-- op=export: Plan (default: aktiver) als Markdown; optional output=Dateipfad
-- op=diff: Aenderungen seit Sessi... |
-| `plan_archive` | Move a plan to the archive directory (soft delete). |
-| `plan_delete` | Permanently delete a plan from disk. |
-| `plan_list` | List plans, newest first. Default filter=open (nur aktive offene); filter=finished oder all=true fuer Historie; include_archived=true nimmt Archiv-... |
-| `plan_restore` | Restore a plan from the archive back to the plans directory. |
-| `plan_search` | Search plans and tasks (case-insensitive) in goal, task_id, name, verify, files, kind and review_profile. Returns matches with snippet and total. |
-| `plan_select` | Switch to a different saved plan as the active one. |
+| `plan_admin` | Use when exporting a plan (markdown), plan diff, templates, analysing or stats (Konsistenz, Export, Kennzahlen).
+Plan-Verwaltung in einem Dispatche... |
+| `plan_archive` | Use when archiving finished plans out of the active list (archivieren).
+Move a plan to the archive directory (soft delete). |
+| `plan_delete` | Use when permanently deleting a plan (Plan loeschen).
+Permanently delete a plan from disk. |
+| `plan_list` | Use when listing plans: welche Plaene gibt es (open/finished/archived), before plan_select.
+List plans, newest first. Default filter=open (nur akti... |
+| `plan_restore` | Use when restoring an archived plan (wiederherstellen).
+Restore a plan from the archive back to the plans directory. |
+| `plan_search` | Use when searching plans or tasks by keyword (Plan suchen, Task finden).
+Search plans and tasks (case-insensitive) in goal, task_id, name, verify, ... |
+| `plan_select` | Use when switching the active plan to another plan_id (Plan wechseln, auswaehlen).
+Switch to a different saved plan as the active one. |
 
 
 ### Plan Stage — Stage-Gate (1 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `stage` | Stage-Gate fuer Code-Aufgaben: Stufen-State-Machine mit ausfuehrbaren Gates (verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/next/b... |
+| `stage` | Use when a code task needs the Stage-Gate state machine (Stufe, Gate, Briefing, Evidence; stage op=gate\|advance\|back\|update\|status\|brief\|review\|les... |
 
 
 ### Roadmap — Strategic Phases (1 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_roadmap` | Manage roadmaps — strategic phase overviews. |
+| `plan_roadmap` | Use when showing or editing the roadmap / phase overview (Roadmap, Meilensteine, Phasen).
+Manage roadmaps — strategic phase overviews. |
 
 
 ### Simulation — Critical Path & Parallel Groups (1 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_simulate` | Simulate an EXISTING plan to find the critical path and parallelization opportunities. |
+| `plan_simulate` | Use when estimating parallel groups and the critical path of a plan (simulieren, parallel_groups).
+Simulate an EXISTING plan to find the critical p... |
 
 
 ### Status & Review — Track & Verify (6 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_auto_review` | Prepare a complete review in one call — reads files, measures test coverage, and builds the delegate_task prompt. |
-| `plan_review` | Review a task's files using an independent reviewer subagent. |
-| `plan_review_profiles` | Show all available review profiles with their names, descriptions, and checks. Use this to see what each profile validates before selecting one for... |
-| `plan_review_save_result` | Save a review result for a task. |
-| `plan_status` | Show all tasks with their current status (pending/in_progress/completed/blocked). Returns a progress overview with counts and blocked-by reasons. |
-| `plan_update` | Update task; task_id (str, optional); changes: files, globs, verify, depends_on, name, kind, stage, status, review_profile, parallel_groups, accept... |
+| `plan_auto_review` | Use when preparing the review prompt + coverage for a pending review gate (auto review).
+Prepare a complete review in one call — reads files, measu... |
+| `plan_review` | Use when a task needs an independent reviewer subagent (review gate, review profile).
+Review a task's files using an independent reviewer subagent. |
+| `plan_review_profiles` | Use when choosing a review profile (welche Profile/Gates: unit-test, security, full, ...).
+Show all available review profiles with their names, des... |
+| `plan_review_save_result` | Use when saving a subagent review verdict (passed/failed, issues) for plan_complete's gate.
+Save a review result for a task. |
+| `plan_status` | Use when asked for plan status, progress, Fortschritt, Ueberblick, wo stehen wir (counts, blocked-by).
+Show all tasks with their current status (pe... |
+| `plan_update` | Use when updating a task:
+task_id (str, optional); files globs verify depends_on name kind stage status review_profile parallel_groups acceptance; ... |
 
 
 ### Validation & Deadlines (2 Tools)
 
 | Tool | Description |
 |------|-------------|
-| `plan_duedate` | Set or view a due date for a task. |
-| `plan_validate` | Validate the integrity of a plan. |
+| `plan_duedate` | Use when setting or viewing a task due date (Frist, deadline, faellig, Termin).
+Set or view a due date for a task. |
+| `plan_validate` | Use when validating plan integrity (DAG, files, verify) (Plan validieren).
+Validate the integrity of a plan. |
 
 ### Recent Changelog
+
+## [0.8.23] — 2026-12-30
+
+### Tool-Adoption erzwingen (nach code_intel-Vorbild) + Stage-Ops
+
 
 ## [0.8.22] — 2026-12-29
 
@@ -224,27 +250,6 @@ Supply tasks via template=<name> (incl. fr... |
 
 ### Bug-Hunt Runde 18, Welle 3 — P3 (8 Befunde)
 
-
-## [0.8.20] — 2026-12-29
-
-### Bug-Hunt Runde 18, Welle 2 — P2 (5 Befunde)
-
-- **R18-A5 `stage op=back`:** `invalidate_review_result_for` ist jetzt gekapselt —
-  ein Fehler nach dem Committen des Backs meldete vorher `ok:false` (Retry = zweiter
-  Back). Antwort bleibt `ok:true` mit `review_invalidation_error`.
-- **R18-B1 Hook-Housekeeping:** `_coordination_cleanup_due` zaehlt nur noch Locks oder
-  eine aufloesbare, beendete `plan_id` (`_plan_done_by_id`); aufloesbare beendete Plaene
-  werden im not-current-Zweig auch bei Reload geleert. Eine nicht aufloesbare `plan_id`
-  bleibt Besitz-Marker (R15-A2) und loest keinen Write je Turn mehr aus (vorher 4/4 Turns).
-- **R18-B2 Session-Bindung:** Housekeeping nimmt `plan_id`/`goal` aus dem Session-Task
-  (`current`); im not-current-Zweig nur, wenn der Session-Eintrag den Plan schon traegt.
-  Fremde Plaene aus dem Prozess-Slot landen nicht mehr im Eintrag (falscher Banner).
-- **R18-B3 MCP `set_plan_status`:** Statuswechsel in einem fremden Plan (`plan_id`)
-  lassen `STATE.active_plan` und den `plans_index`-Anker stehen (Update, kein `plan_select`).
-- **R18-B4 `on_session_finalize`:** TTS-Maps und `_last_session_end` nur fuer den Plan der
-  Session (aus `coord_state`), nicht fuer den Slot-Plan einer anderen Session; lokale
-  `coord_state`-Importe in der Funktion entfernt (UnboundLocal-Risiko).
-- Tests `tests/test_bughunt_r18_welle2.py` (9); volle Suite 2779 gruen.
 
 <!-- END README_AUTO -->
 

@@ -1,15 +1,15 @@
 ---
 name: plan-follow
 description: "Default für jede mehrschrittige Aufgabe (>2 Min): plan_create statt Ad-hoc-Markdown. 27 Tools, 6 Hooks, 13 Templates, Review-Gates, ehrlicher Disk-Banner."
-version: 1.11.14
+version: 1.11.15
 author: Hermes Agent
 tags: [planning, enforcement, review, tasks, workflow, execution, templates, parallel, peer-review, tts, roadmap, cross-session]
 related_skills: [requesting-code-review, code-intel-code-review, plan-peer-review]
 ---
 
-# Plan-Follow Skill v1.11.14
+# Plan-Follow Skill v1.11.15
 
-**Plugin-provided skill (plan_follow plugin, v0.8.22).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.23).** Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
@@ -43,7 +43,7 @@ Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt i
 | `plan_notify(action, to, message)` | Notifications senden/empfangen/listen |
 | `plan_coord_cleanup(session_max_age, lock_max_age, dry_run)` | Stale Sessions + File-Locks der Cross-Session-Koordination aufräumen (dry_run = nur Bericht) |
 | `plan_git(op, ...)` | **Ein Dispatcher für alle Git-Ops (seit 0.7.0):** `init` (commit_message), `push` (remote, branch), `status`, `sync` (remote, branch, push), `stash` (action push/pop/list, message), `branch` (action current/list/create/switch/delete, name, start_point), `tag` (action create/list/delete, tag_name, message), `pr` (title, body, head, base, owner, repo_name — Forgejo-API), `history` (plan_id, lines) |
-| `stage(op, task_id, plan_id, grade, goal, files, globs, verify, repo, reason, target, worktree, force_reason, status)` | Stage-Gate (deferred, 14 Ops; seit 0.6.0 eingebaut) — Stufen-State, Gates, Briefing; `start`, `current`, `next`, `brief`, `gate`, `advance`, `back`, `review`, `lesson`, `status`, `abort`, `handoff`, `cleanup`, `restart` |
+| `stage(op, task_id, plan_id, grade, goal, files, globs, verify, repo, reason, target, worktree, force_reason, status)` | Stage-Gate (deferred, 15 Ops; seit 0.6.0 eingebaut) — Stufen-State, Gates, Briefing; `start`, `current`, `next`, `brief`, `gate`, `advance`, `back`, `review`, `lesson`, `update`, `status`, `abort`, `handoff`, `cleanup`, `restart` |
 
 ## Stage-Gate (seit 0.6.0)
 
@@ -55,6 +55,22 @@ oder release-Kinds heben auf M/L.
 Grade S advance't bei gruenem Gate automatisch, M/L bleiben manuell. Verify und Review sind
 dedupliziert (ein verify-Lauf ueber das Gate; `review_result=pass` gilt fuers Review-Gate).
 Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
+
+## Adoption-Mechanik (seit 0.8.23)
+
+- **System-Prompt-Sektion `plan-follow`** nennt Trigger fuer alle 27 Tools + 15 stage-Ops.
+- **Intent-Hints** (`pre_llm_call`): Frist/Status/Suche/Review/Admin/Roadmap → `plan_*`; Lektion/Handoff/
+  naechster Schritt/Briefing/Status/Cleanup/Review/Restart/Back → `stage(op=…)` (mehrdeutige nur mit
+  Stage-Kontext). Der Aufruf erscheint kopierfertig (Bridge `tool_call(...)` oder direkt).
+- **Policy-Middleware** (`policy.py`): Lesezugriffe auf `~/.hermes/plans/*.json` per read_file/search_files/
+  terminal liefern plan_follow-Tool-Ausgaben; Stage-States (`~/.hermes/plugin-data/agentiker-stage/**/state.json`)
+  nur ueber `stage(op=status|current|update)` (Schreiben blockiert); write_file/patch mit Checkliste ohne
+  aktiven Plan → Block + `plan_create`-Payload. Schalter: `policy_enforce`, Env `PLAN_FOLLOW_POLICY=0`.
+- **Stage-Fehler** nennen den Korrektur-Aufruf; rotes Gate → `stage(op=back, reason=…)`.
+- Adoption messen: `scripts/adoption_report.py --days 7` (state.db); Regeln in
+  `references/adoption-plan-follow-2026-12.md`.
+- Selbst zu rufen (gate/advance erzwingt der Flow): `lesson`, `handoff`, `next`, `brief`, `status`,
+  `cleanup`, `review`, `restart`, `back`, `update`.
 
 ## Templates (13)
 
