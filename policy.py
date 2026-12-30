@@ -331,6 +331,52 @@ def _edit_guard_replacement(tool_name: str, args: Any) -> Optional[str]:
     )
 
 
+_WRITE_CMD_RE = re.compile(
+    r"(?:^|[;&|(]\s*)(?:sudo\s+)?"
+    r"(?:sed\s+-i|perl\s+-\S*i\b|tee\b|truncate\b|rm\b|mv\b|cp\b|touch\b|dd\b|install\b|patch\b|chmod\b)",
+    re.IGNORECASE,
+)
+_QUOTED_RE = re.compile(r"'[^']*'|\"[^\"]*\"")
+_REDIRECT_RE = re.compile(r"(?<![<>0-9&-])>>?\s*([^\s;|&<>()]+)")
+_DEV_TARGETS = ("/dev/null", "/dev/stdout", "/dev/stderr")
+
+
+def _terminal_write_targets(scan: str) -> list[str]:
+    out: list[str] = []
+    for target in _REDIRECT_RE.findall(scan):
+        cleaned = target.strip("'\"")
+        if not cleaned or cleaned in _DEV_TARGETS or cleaned.startswith("&"):
+            continue
+        out.append(cleaned)
+    return out
+
+
+def _terminal_edit_guard_replacement(command: Any) -> Optional[str]:
+    """Ohne aktiven Plan: terminal-Schreibbefehl -> Block + direkter plan_create."""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    scan = _QUOTED_RE.sub(" ", command)
+    has_cmd = bool(_WRITE_CMD_RE.search(scan))
+    targets = _terminal_write_targets(scan)
+    if not has_cmd and not targets:
+        return None
+    if _active_plan_exists():
+        return None
+    path_tokens = [t.strip("'\"") for t in scan.split() if "/" in t]
+    exempt_paths = targets + path_tokens
+    if exempt_paths and all(_edit_path_exempt(p) for p in exempt_paths):
+        return None
+    shown = " ".join(command.split())
+    if len(shown) > 120:
+        shown = shown[:117] + "..."
+    return (
+        "[plan_follow Policy] Kein aktiver plan_follow-Plan — terminal-Schreibbefehl blockiert: "
+        f"{shown!r} (Dateien NICHT geaendert). Erst plan_create: "
+        'plan_create(goal="<Ziel>", tasks=[{"id": "t1", "name": "<Task>"}]); dann plan_current().\n'
+        "Abschalten: PLAN_FOLLOW_EDIT_GUARD=0 oder policy_enforce=false"
+    )
+
+
 def _stage_dir() -> Path:
     try:
         from .plan_stage import paths as stage_paths
@@ -475,8 +521,14 @@ def on_tool_execution(
                 replacement = _search_files_replacement(args)
             elif tool_name == "terminal":
                 cmd = args.get("command") if isinstance(args, dict) else None
-                replacement = _terminal_replacement(str(cmd or "")) or _stage_terminal_replacement(
-                    str(cmd or "")
+                replacement = (
+                    _terminal_replacement(str(cmd or ""))
+                    or _stage_terminal_replacement(str(cmd or ""))
+                    or (
+                        _terminal_edit_guard_replacement(cmd)
+                        if edit_guard_enabled()
+                        else None
+                    )
                 )
             elif tool_name in ("write_file", "patch"):
                 replacement = (
