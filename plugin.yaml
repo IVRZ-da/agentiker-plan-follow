@@ -20,6 +20,11 @@ config_schema:
     default: true
     label: "Plan-Store-Guard (Policy)"
     description: "read_file/search_files/terminal auf ~/.hermes/plans/*.json liefern plan_follow-Tool-Ausgaben statt Dateitext (Middleware tool_execution); aus = kein Ersatz (auch PLAN_FOLLOW_POLICY=0)."
+  edit_guard:
+    type: bool
+    default: true
+    label: "Edit-Guard (kein Edit ohne Plan)"
+    description: "Ohne aktiven plan_follow-Plan: write_file/patch/code_edit (dry_run/help frei) und terminal-Schreibbefehle (sed -i, tee, redirect, rm/mv/cp) blockieren und plan_create vorschlagen; Temp/Scratch exempt; aus = kein Guard (auch PLAN_FOLLOW_EDIT_GUARD=0)."
 python_dependencies:
   - "rich>=13,<15"
   - "PyYAML>=6,<7"

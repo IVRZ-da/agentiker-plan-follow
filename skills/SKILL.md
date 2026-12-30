@@ -66,6 +66,9 @@ Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
   terminal liefern plan_follow-Tool-Ausgaben; Stage-States (`~/.hermes/plugin-data/agentiker-stage/**/state.json`)
   nur ueber `stage(op=status|current|update)` (Schreiben blockiert); write_file/patch mit Checkliste ohne
   aktiven Plan → Block + `plan_create`-Payload. Schalter: `policy_enforce`, Env `PLAN_FOLLOW_POLICY=0`.
+- **Edit-Guard** (`edit_guard`, Env `PLAN_FOLLOW_EDIT_GUARD=0`): ohne aktiven Plan blockiert
+  die Middleware write_file/patch/code_edit (code_edit nur dry_run=false, op≠help) und
+  terminal-Schreibbefehle (sed -i, tee, Redirect, rm/mv/cp/touch/...); Temp/Scratch exempt.
 - **Stage-Fehler** nennen den Korrektur-Aufruf; rotes Gate → `stage(op=back, reason=…)`.
 - Adoption messen: `scripts/adoption_report.py --days 7` (state.db); Regeln in
   `references/adoption-plan-follow-2026-12.md`.
