@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.25] — 2026-12-30
+
+### Dashboard-Tab "Pläne" (read-only)
+
+- **Dashboard-Plugin komplett neu** (`dashboard/manifest.json` im aktuellen Schema: name
+  `agentiker-plan-follow`, tab `/plans`, entry `app.js`, api `plugin_api.py`, Version = VERSION);
+  altes `dashboard/dist/index.js` (Alt-SDK `registerTab`, von plugin-deploy ausgeschlossen) entfernt.
+- **Frontend `dashboard/app.js`:** KPI-Karten (offen/umgesetzt/archiviert/Tasks/überfällig/stale),
+  Segmente Offen/Umgesetzt/Archiviert/Alle, Suche, Sortierung, Liste mit Fortschritt/Badges,
+  Plan-Detail (Tasks mit Stage/Gates/Review/due/verify/depends_on/acceptance, Parallel-Gruppen,
+  Roadmap), Panels Fällig/Überfällig, Läuft gerade (Sessions+Locks), Stage-Brennpunkte,
+  Roadmaps, Auto-Refresh 30s, Deep-Link `?plan=<id>`.
+- **Backend `dashboard/plugin_api.py`:** Router ohne Prefix (Mount `/api/plugins/agentiker-plan-follow`),
+  neue Routen `/overview` und Scope/Suche/Sort/Pagination auf `/plans`; `/plans/{id}` mit
+  Archiv-Fallback und Detailfeldern; Klassifikation offen/umgesetzt/archiviert (Altpläne ohne
+  `completed_at` zählen als umgesetzt), mtime/size-Cache, Sessions/Locks/Roadmaps, fehlertolerant.
+- Tests: `tests/test_dashboard_api.py`, `tests/test_dashboard_manifest.py`.
+
 ## [0.8.24] — 2026-12-30
 
 ### Edit-Guard: kein Editieren ohne aktiven Plan

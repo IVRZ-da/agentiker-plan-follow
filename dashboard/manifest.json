@@ -1,17 +1,13 @@
 {
-  "name": "plan-follow-dashboard",
-  "version": "0.1.0",
-  "label": "📋 Plans",
-  "icon": "list-checks",
-  "tabs": [
-    {
-      "id": "plans",
-      "label": "Alle Pläne",
-      "route": "/api/plugins/plan-follow-dashboard/plans",
-      "after": "agentiker-panel"
-    }
-  ],
-  "shellSlots": {
-    "sidebar": true
-  }
+  "name": "agentiker-plan-follow",
+  "label": "Pläne",
+  "description": "plan_follow-Übersicht: offene, umgesetzte und archivierte Pläne mit Details, Stage-Gates, Fälligkeiten, Sessions und Roadmaps",
+  "icon": "FileText",
+  "version": "0.8.25",
+  "tab": {
+    "path": "/plans",
+    "position": "after:skills"
+  },
+  "entry": "app.js",
+  "api": "plugin_api.py"
 }

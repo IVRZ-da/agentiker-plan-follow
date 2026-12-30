@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2947 tests · 0.8.24
+> 27 tools · 6 hooks · 13 templates · 2970 tests · 0.8.25
 
-[![Version](https://img.shields.io/badge/version-0.8.24-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2947%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.25-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2970%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.24-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2947%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.25-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2970%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.24
+**Version:** 0.8.25
 
-**Tests:** 2947 tests
+**Tests:** 2970 tests
 
 **Tools (27):**
 
@@ -236,6 +236,24 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.25] — 2026-12-30
+
+### Dashboard-Tab "Pläne" (read-only)
+
+- **Dashboard-Plugin komplett neu** (`dashboard/manifest.json` im aktuellen Schema: name
+  `agentiker-plan-follow`, tab `/plans`, entry `app.js`, api `plugin_api.py`, Version = VERSION);
+  altes `dashboard/dist/index.js` (Alt-SDK `registerTab`, von plugin-deploy ausgeschlossen) entfernt.
+- **Frontend `dashboard/app.js`:** KPI-Karten (offen/umgesetzt/archiviert/Tasks/überfällig/stale),
+  Segmente Offen/Umgesetzt/Archiviert/Alle, Suche, Sortierung, Liste mit Fortschritt/Badges,
+  Plan-Detail (Tasks mit Stage/Gates/Review/due/verify/depends_on/acceptance, Parallel-Gruppen,
+  Roadmap), Panels Fällig/Überfällig, Läuft gerade (Sessions+Locks), Stage-Brennpunkte,
+  Roadmaps, Auto-Refresh 30s, Deep-Link `?plan=<id>`.
+- **Backend `dashboard/plugin_api.py`:** Router ohne Prefix (Mount `/api/plugins/agentiker-plan-follow`),
+  neue Routen `/overview` und Scope/Suche/Sort/Pagination auf `/plans`; `/plans/{id}` mit
+  Archiv-Fallback und Detailfeldern; Klassifikation offen/umgesetzt/archiviert (Altpläne ohne
+  `completed_at` zählen als umgesetzt), mtime/size-Cache, Sessions/Locks/Roadmaps, fehlertolerant.
+- Tests: `tests/test_dashboard_api.py`, `tests/test_dashboard_manifest.py`.
+
 ## [0.8.24] — 2026-12-30
 
 ### Edit-Guard: kein Editieren ohne aktiven Plan
@@ -255,11 +273,6 @@ Validate the integrity of a plan. |
 ## [0.8.23] — 2026-12-30
 
 ### Tool-Adoption erzwingen (nach code_intel-Vorbild) + Stage-Ops
-
-
-## [0.8.22] — 2026-12-29
-
-### Bug-Hunt Runde 18, Welle 4 — P3 (8 Befunde, R18 damit komplett)
 
 
 <!-- END README_AUTO -->
