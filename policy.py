@@ -35,14 +35,14 @@ def set_context(ctx: Any) -> None:
     _CTX = ctx
 
 
-def policy_enabled() -> bool:
-    """Env PLAN_FOLLOW_POLICY > ctx.get_config('policy_enforce') > an."""
-    raw = os.environ.get("PLAN_FOLLOW_POLICY")
+def _bool_setting(env_name: str, config_key: str) -> bool:
+    """Env > ctx.get_config(key) > an (default true)."""
+    raw = os.environ.get(env_name)
     if raw is not None and str(raw).strip() != "":
         return str(raw).strip().lower() not in _FALSY
     if _CTX is not None:
         try:
-            val = _CTX.get_config("policy_enforce", default=True)
+            val = _CTX.get_config(config_key, default=True)
         except Exception:  # noqa: BLE001 — aelterer ctx
             return True
         if isinstance(val, bool):
@@ -50,6 +50,16 @@ def policy_enabled() -> bool:
         if isinstance(val, str):
             return val.strip().lower() not in ("",) + _FALSY
     return True
+
+
+def policy_enabled() -> bool:
+    """Env PLAN_FOLLOW_POLICY > ctx.get_config('policy_enforce') > an."""
+    return _bool_setting("PLAN_FOLLOW_POLICY", "policy_enforce")
+
+
+def edit_guard_enabled() -> bool:
+    """Env PLAN_FOLLOW_EDIT_GUARD > ctx.get_config('edit_guard') > an."""
+    return _bool_setting("PLAN_FOLLOW_EDIT_GUARD", "edit_guard")
 
 
 def _plans_dir() -> Path:
@@ -270,6 +280,57 @@ def _markdown_plan_replacement(tool_name: str, args: Any) -> Optional[str]:
     )
 
 
+_EDIT_TOOLS = frozenset({"write_file", "patch", "code_edit"})
+_CODE_EDIT_READONLY_OPS = frozenset({"help"})
+_TMP_DIRS = ("/tmp", "/var/tmp")
+
+
+def _edit_path_exempt(raw_path: Any) -> bool:
+    """Temp-/Scratch-Ziele sind vom Edit-Guard ausgenommen."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return False
+    bases: list[Path] = [Path(p) for p in _TMP_DIRS]
+    tmpdir = os.environ.get("TMPDIR")
+    if tmpdir:
+        bases.append(Path(tmpdir))
+    bases.append(Path.home() / ".hermes" / "cache" / "scratch")
+    try:
+        path = Path(os.path.expanduser(raw_path)).resolve()
+    except Exception:  # noqa: BLE001
+        return False
+    for base in bases:
+        try:
+            resolved = base.resolve()
+            if path == resolved or path.is_relative_to(resolved):
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def _edit_guard_replacement(tool_name: str, args: Any) -> Optional[str]:
+    """Ohne aktiven Plan: write_file/patch/code_edit -> Block + direkter plan_create."""
+    if tool_name not in _EDIT_TOOLS or not isinstance(args, dict):
+        return None
+    if tool_name == "code_edit":
+        if args.get("dry_run") is not False:
+            return None
+        if str(args.get("op") or "") in _CODE_EDIT_READONLY_OPS:
+            return None
+    raw_path = args.get("path")
+    if _edit_path_exempt(raw_path):
+        return None
+    if _active_plan_exists():
+        return None
+    shown = raw_path if isinstance(raw_path, str) else "<pfad>"
+    return (
+        f"[plan_follow Policy] Kein aktiver plan_follow-Plan — {tool_name}({shown!r}) "
+        "blockiert, Datei NICHT geaendert. Erst plan_create: "
+        'plan_create(goal="<Ziel>", tasks=[{"id": "t1", "name": "<Task>"}]); '
+        "dann plan_current().\nAbschalten: PLAN_FOLLOW_EDIT_GUARD=0 oder policy_enforce=false"
+    )
+
+
 def _stage_dir() -> Path:
     try:
         from .plan_stage import paths as stage_paths
@@ -418,9 +479,15 @@ def on_tool_execution(
                     str(cmd or "")
                 )
             elif tool_name in ("write_file", "patch"):
-                replacement = _markdown_plan_replacement(tool_name, args) or _stage_write_replacement(
-                    tool_name, args
+                replacement = (
+                    _markdown_plan_replacement(tool_name, args)
+                    or _stage_write_replacement(tool_name, args)
                 )
+                if replacement is None and edit_guard_enabled():
+                    replacement = _edit_guard_replacement(tool_name, args)
+            elif tool_name == "code_edit":
+                if edit_guard_enabled():
+                    replacement = _edit_guard_replacement(tool_name, args)
         except Exception:  # noqa: BLE001 — Policy darf nie werfen
             replacement = None
     if replacement is not None:
