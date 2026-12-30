@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2947 tests · 0.8.23
+> 27 tools · 6 hooks · 13 templates · 2947 tests · 0.8.24
 
-[![Version](https://img.shields.io/badge/version-0.8.23-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2947%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.24-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2947%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.23-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2947%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.24-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2947%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.23
+**Version:** 0.8.24
 
 **Tests:** 2947 tests
 
@@ -236,6 +236,22 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.24] — 2026-12-30
+
+### Edit-Guard: kein Editieren ohne aktiven Plan
+
+- **Policy-Middleware erweitert** (`policy.py`, Schalter `edit_guard` default true,
+  Env `PLAN_FOLLOW_EDIT_GUARD=0`): ohne aktiven plan_follow-Plan blockiert die Middleware
+  `write_file`/`patch`/`code_edit` und liefert einen Blocktext mit direktem
+  `plan_create(...)`-Aufruf. `code_edit` zaehlt nur bei `dry_run=false` und `op != help`
+  als Edit (Vorschau bleibt frei; delete/move/format/refactor usw. zaehlen als Edit).
+- **Terminal-Schreib-Guard:** `sed -i`, `perl -i`, `tee`, `truncate`, `rm`, `mv`, `cp`,
+  `touch`, `dd`, `install`, `patch`, `chmod` und `>`/`>>`-Redirects ohne aktiven Plan
+  blockiert (Lesebefehle, git, systemctl, pytest, /dev/null und Temp-Ziele bleiben frei).
+- Temp/Scratch-Ausnahme: TMPDIR, /tmp, /var/tmp, ~/.hermes/cache/scratch.
+- `edit_guard` in `plugin.yaml` config_schema + SKILL-Doku.
+- Tests: 2 neue Testdateien (Edit-Guard, Terminal-Edit-Guard).
+
 ## [0.8.23] — 2026-12-30
 
 ### Tool-Adoption erzwingen (nach code_intel-Vorbild) + Stage-Ops
@@ -244,11 +260,6 @@ Validate the integrity of a plan. |
 ## [0.8.22] — 2026-12-29
 
 ### Bug-Hunt Runde 18, Welle 4 — P3 (8 Befunde, R18 damit komplett)
-
-
-## [0.8.21] — 2026-12-29
-
-### Bug-Hunt Runde 18, Welle 3 — P3 (8 Befunde)
 
 
 <!-- END README_AUTO -->
