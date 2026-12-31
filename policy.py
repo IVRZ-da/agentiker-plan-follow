@@ -395,7 +395,11 @@ def _markdown_plan_replacement(tool_name: str, args: Any) -> Optional[str]:
     )
 
 
-_EDIT_TOOLS = frozenset({"write_file", "patch", "code_edit"})
+_FLAT_CODE_WRITE_TOOLS = frozenset({
+    "code_replace_body", "code_rename", "code_refactor", "code_batch_refactor", "code_move",
+    "code_safe_delete", "code_insert_before", "code_insert_after", "code_migration", "code_format",
+})
+_EDIT_TOOLS = frozenset({"write_file", "patch", "code_edit"}) | _FLAT_CODE_WRITE_TOOLS
 _CODE_EDIT_READONLY_OPS = frozenset({"help"})
 _TMP_DIRS = ("/tmp", "/var/tmp")
 
@@ -431,6 +435,11 @@ def _edit_guard_replacement(tool_name: str, args: Any) -> Optional[str]:
         if args.get("dry_run") is not False:
             return None
         if str(args.get("op") or "") in _CODE_EDIT_READONLY_OPS:
+            return None
+    elif tool_name in _FLAT_CODE_WRITE_TOOLS:
+        # R19-A3: Flat-Mode code_*-Einzeltools (Default-Toolflaeche). dry_run-Default
+        # ist True (Vorschau); erst ein falsy dry_run (False/0/None) schreibt.
+        if bool(args.get("dry_run", True)):
             return None
     raw_path = args.get("path")
     if _edit_path_exempt(raw_path):
@@ -795,7 +804,7 @@ def on_tool_execution(
                 )
                 if replacement is None and edit_guard_enabled():
                     replacement = _edit_guard_replacement(tool_name, args)
-            elif tool_name == "code_edit":
+            elif tool_name == "code_edit" or tool_name in _FLAT_CODE_WRITE_TOOLS:
                 if edit_guard_enabled():
                     replacement = _edit_guard_replacement(tool_name, args)
         except Exception:  # noqa: BLE001 — Policy darf nie werfen

@@ -81,3 +81,35 @@ def test_r19_a7_echtes_plan_lesen_wird_erkannt():
     assert policy._terminal_is_plan_read('python3 -c "print(open(\''
                                          + str(plans) + '/x.json\').read())"') is True
     assert policy._terminal_is_plan_read("cat /etc/hosts") is False
+
+
+_FLAT_TOOLS = [
+    "code_replace_body", "code_rename", "code_refactor", "code_batch_refactor", "code_move",
+    "code_safe_delete", "code_insert_before", "code_insert_after", "code_migration", "code_format",
+]
+
+
+@pytest.mark.parametrize("tool", _FLAT_TOOLS)
+def test_r19_a3_flat_code_write_tool_ohne_plan_blockiert(tool):
+    out = policy.on_tool_execution(
+        tool, {"path": "/srv/projekt/app.py", "dry_run": False}, _sentinel
+    )
+    assert _blocked(out), tool
+
+
+@pytest.mark.parametrize("tool", _FLAT_TOOLS)
+def test_r19_a3_flat_code_preview_und_mit_plan_frei(tool, monkeypatch):
+    args = {"path": "/srv/projekt/app.py", "dry_run": True}
+    assert policy.on_tool_execution(tool, args, _sentinel) == ("NEXT", args)
+    args_nodry = {"path": "/srv/projekt/app.py"}
+    assert policy.on_tool_execution(tool, args_nodry, _sentinel) == ("NEXT", args_nodry)
+    monkeypatch.setattr(policy, "_active_plan_exists", lambda: True)
+    write_args = {"path": "/srv/projekt/app.py", "dry_run": False}
+    assert policy.on_tool_execution(tool, write_args, _sentinel) == ("NEXT", write_args)
+
+
+def test_r19_a3_flat_code_dry_run_null_zaehlt_als_schreiben():
+    out = policy.on_tool_execution(
+        "code_replace_body", {"path": "/srv/projekt/app.py", "dry_run": 0}, _sentinel
+    )
+    assert _blocked(out)
