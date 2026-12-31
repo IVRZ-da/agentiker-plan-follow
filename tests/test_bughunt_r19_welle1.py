@@ -171,3 +171,20 @@ def test_r19_c3_restart_fallback_auf_state_bei_none(tmp_path, monkeypatch):
     assert res.get("ok") is True, res
     st_new = json.loads(path.read_text(encoding="utf-8"))
     assert st_new["verify"] == "pytest alt"
+
+
+def test_r19_b1_plan_detail_ohne_scope_archived():
+    """R19-B1: PlanDetail darf die Detail-URL nicht auf scope=archived einschraenken.
+
+    app.js schickte ?scope=archived, wenn der Listenfilter 'Archiviert' aktiv war;
+    Overview-Panels zeigen aktive Plaene unabhaengig vom Filter -> Klick = 404.
+    """
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parent.parent
+    app_js = (repo / "dashboard" / "app.js").read_text(encoding="utf-8")
+    marker = app_js.index("function PlanDetail")
+    detail_block = app_js[marker:marker + 900]
+    assert 'props.scope === "archived"' not in detail_block
+    assert "var qs" not in detail_block
+    assert '"/plans/" + encodeURIComponent(props.planId))' in detail_block

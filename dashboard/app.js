@@ -198,8 +198,9 @@
 
     useEffect(function () {
       var alive = true;
-      var qs = props.scope === "archived" ? "?scope=archived" : "";
-      SDK.fetchJSON(BASE + "/plans/" + encodeURIComponent(props.planId) + qs)
+      // R19-B1: Detail immer ohne scope-Filter holen — Overview-Panels zeigen aktive
+      // Plaene auch bei Listenfilter "Archiviert"; ?scope=archived lieferte 404.
+      SDK.fetchJSON(BASE + "/plans/" + encodeURIComponent(props.planId))
         .then(function (data) { if (alive) { setPlan(data); setError(null); } })
         .catch(function (e) { if (alive) { setError(errText(e)); } });
       return function () { alive = false; };
