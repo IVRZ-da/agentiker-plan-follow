@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.30] — 2026-12-31
+
+### Bug-Hunt R19 Welle 3 — Policy-P3 (A2/A6/A8/A9/A10/A11/A12/A13)
+
+- **R19-A2/A6/A13:** fd-/Clobber-Redirects (`1>`, `2>`, `&>`, `>|`, `1>>`) sind Schreibziele;
+  /tmp-Exemption prueft nur echte Ziele (kein FP durch /etc-Lesen, relative Ziele blocken);
+  `dd of=/dev/null` frei; Shell-Flags wie `-lc` werden als `-c` gewertet; git
+  apply/restore/checkout/reset --hard/clean/rm/mv/switch, find -delete/-exec, xargs, env/sudo,
+  bash -c, python -c und `ln -s` blocken ohne aktiven Plan.
+- **R19-A8:** Stage-Terminal-Guard strukturell (nur Pfadargumente, die expandiert im
+  Stage-Store liegen und `.json` enden; `${HOME}` funktioniert) — Textnemungen loesen keinen
+  Ersatz mehr aus.
+- **R19-A9:** Schreibzugriffe auf Plan-Store-JSON (write_file/patch/V4A/flat code_*-Tools/
+  terminal) werden IMMER blockiert (auch mit aktivem Plan) mit Hinweis auf plan-Tools.
+- **R19-A10:** `search_files` auf `plans/templates` bleibt frei (wie classify_path).
+- **R19-A11:** execute_code mit hermes_tools-Schreibaufruf und skill_manage-Schreibops
+  blocken ohne aktiven Plan; rein lesende Aufrufe und exempt-Pfade frei.
+- **R19-A12:** `_bool_setting` behandelt numerische Config-Werte (0 -> False, 1 -> True).
+- Tests: `tests/test_bughunt_r19_welle3.py` (44 Tests); Findings 0fdaec6f/0dda4c3e/5574f7e5/
+  0036c017/86ed895e/3837101e/c12bd56f/5b81b000 in Session 6ee51d98-9cb auf fixed.
+
 ## [0.8.29] — 2026-12-31
 
 ### Coverage-Fix zu 0.8.28 (R19 Welle 2)

@@ -3,7 +3,7 @@
   "label": "Pläne",
   "description": "plan_follow-Übersicht: offene, umgesetzte und archivierte Pläne mit Details, Stage-Gates, Fälligkeiten, Sessions und Roadmaps",
   "icon": "FileText",
-  "version": "0.8.29",
+  "version": "0.8.30",
   "tab": {
     "path": "/plans",
     "position": "after:skills"

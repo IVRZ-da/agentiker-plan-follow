@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3098 tests · 0.8.29
+> 27 tools · 6 hooks · 13 templates · 3098 tests · 0.8.30
 
-[![Version](https://img.shields.io/badge/version-0.8.29-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3098%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.30-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3098%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.29-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3098%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.30-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3098%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.29
+**Version:** 0.8.30
 
 **Tests:** 3098 tests
 
@@ -236,6 +236,27 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.30] — 2026-12-31
+
+### Bug-Hunt R19 Welle 3 — Policy-P3 (A2/A6/A8/A9/A10/A11/A12/A13)
+
+- **R19-A2/A6/A13:** fd-/Clobber-Redirects (`1>`, `2>`, `&>`, `>|`, `1>>`) sind Schreibziele;
+  /tmp-Exemption prueft nur echte Ziele (kein FP durch /etc-Lesen, relative Ziele blocken);
+  `dd of=/dev/null` frei; Shell-Flags wie `-lc` werden als `-c` gewertet; git
+  apply/restore/checkout/reset --hard/clean/rm/mv/switch, find -delete/-exec, xargs, env/sudo,
+  bash -c, python -c und `ln -s` blocken ohne aktiven Plan.
+- **R19-A8:** Stage-Terminal-Guard strukturell (nur Pfadargumente, die expandiert im
+  Stage-Store liegen und `.json` enden; `${HOME}` funktioniert) — Textnemungen loesen keinen
+  Ersatz mehr aus.
+- **R19-A9:** Schreibzugriffe auf Plan-Store-JSON (write_file/patch/V4A/flat code_*-Tools/
+  terminal) werden IMMER blockiert (auch mit aktivem Plan) mit Hinweis auf plan-Tools.
+- **R19-A10:** `search_files` auf `plans/templates` bleibt frei (wie classify_path).
+- **R19-A11:** execute_code mit hermes_tools-Schreibaufruf und skill_manage-Schreibops
+  blocken ohne aktiven Plan; rein lesende Aufrufe und exempt-Pfade frei.
+- **R19-A12:** `_bool_setting` behandelt numerische Config-Werte (0 -> False, 1 -> True).
+- Tests: `tests/test_bughunt_r19_welle3.py` (44 Tests); Findings 0fdaec6f/0dda4c3e/5574f7e5/
+  0036c017/86ed895e/3837101e/c12bd56f/5b81b000 in Session 6ee51d98-9cb auf fixed.
+
 ## [0.8.29] — 2026-12-31
 
 ### Coverage-Fix zu 0.8.28 (R19 Welle 2)
@@ -250,27 +271,6 @@ Validate the integrity of a plan. |
 
 ### Bug-Hunt R19 Welle 2 — Edit-Guard wirksam (A1/A7/A3/A5/A4)
 
-
-## [0.8.27] — 2026-12-31
-
-### Bug-Hunt R19 Welle 1 — Stage-Sync-Integritaet + Guard-Hooks (C2/C1/C3/B1/C4)
-
-- **R19-C2 (`plan_stage.state._invalidate_gates_from_verify`, `apply_update` by="sync"):**
-  ein geaendertes `task.verify` verwirft jetzt ALLE Gates ab Stufe `verify` (verify, review,
-  release) und setzt eine spaetere Stufe auf `verify` zurueck. Vorher blieben review/release
-  gruen und `stage(op=advance)` setzte `done` ohne gueltiges verify-Gate.
-- **R19-C1:** `stale`/`stale_reason` werden beim Sync nur noch fuer die Stufe `verify`
-  zurueckgesetzt; Datei-Staleness spaeterer Stufen bleibt erhalten (sonst advance(done)
-  trotz geaenderter Dateien).
-- **R19-C3:** leeres/entferntes `task.verify` wird per Sync geleert und invalidiert; `stage
-  op=restart` unterscheidet `_plan_verify_for` None (Plan/Task nicht lesbar -> Fallback
-  State) von "" (Task ohne verify -> uebernehmen).
-- **R19-B1 (`dashboard/app.js`):** PlanDetail holt die Detail-URL ohne `?scope=archived`
-  (Klick auf aktive Plaene aus Overview-Panels bei Listenfilter „Archiviert“ -> 404).
-- **R19-C4 (`plan_hooks.on_pre_llm_call`):** Intent-Hint (truthy) und Stage-Banner werden
-  kombiniert; das `[STAGE i/n]`-Banner manueller States verschwindet nicht mehr.
-- Tests: `tests/test_bughunt_r19_welle1.py` (10 Tests); Findings f3b07fd0/3aaf6045/63cc2cb2/
-  b8b0d2a4/b44a758b in Session 6ee51d98-9cb auf fixed.
 
 <!-- END README_AUTO -->
 
