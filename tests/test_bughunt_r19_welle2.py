@@ -193,3 +193,52 @@ def test_r19_a4_plan_mit_nur_erledigten_tasks_zaehlt_nicht(monkeypatch):
         "tasks": {"t1": {"status": "completed"}, "t2": {"status": "aborted"}},
     })
     assert policy._active_plan_exists() is False
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "env FOO=1 rm src/x.py",
+        "sudo -u jo rm src/x.py",
+        "nohup touch src/x.py",
+        "git apply fix.patch",
+        "git checkout -- src/x.py",
+        "git restore src/x.py",
+        "git reset --hard HEAD~1",
+        "git clean -fd",
+        "git rm src/x.py",
+        "git switch main",
+        "find src -name '*.pyc' -delete",
+        "find src -name '*.pyc' -exec rm {} ;",
+        "ls src | xargs rm",
+        "sed -i -e 's/a/b/' /srv/projekt/x.py",
+        "echo hi | tee src/x.py",
+        "dd if=/dev/zero of=src/x bs=1",
+        "python3 -c \"import os; os.remove('src/x.py')\"",
+        "python3 -c \"open('src/x.py','w').write('x')\"",
+        "find . -name x -exec rm {} \\;",
+    ],
+)
+def test_r19_a1_wrapper_und_schreibprogramme_blocken(cmd):
+    assert _blocked(_term(cmd)), cmd
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "git status",
+        "git log --oneline -3",
+        "find src -name '*.pyc'",
+        "ls | xargs cat",
+        "sed -e 's/a/b/' src/x.py",
+        "echo hi | tee",
+        "dd if=/dev/zero of=/tmp/r19-dd bs=1 count=1",
+        "python3 -c \"import shutil; shutil.copy('/tmp/a','/tmp/b')\"",
+        "python3 -c \"print(1)\"",
+        "python3 script.py",
+        "bash -c 'ls'",
+    ],
+)
+def test_r19_a1_nicht_schreibende_varianten_frei(cmd):
+    out = _term(cmd)
+    assert out == ("NEXT", {"command": cmd}), out

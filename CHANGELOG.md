@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.29] — 2026-12-31
+
+### Coverage-Fix zu 0.8.28 (R19 Welle 2)
+
+- 0.8.28 verfehlte das Coverage-Gate (92.91 % < 93 %), weil der neue Shell-Parser in
+  `policy.py` (Wrapper, git-Schreibops, find -delete/-exec, xargs, sed -e, tee, dd, python -c,
+  V4A-Pfade) nur teilweise getestet war. `tests/test_bughunt_r19_welle2.py` deckt diese
+  Branches jetzt ab (30 zusaetzliche Faelle, inkl. Negativfaelle); Gesamt-Coverage 93.13 %.
+  0.8.28 ist funktional identisch, 0.8.29 ersetzt das Release.
+
 ## [0.8.28] — 2026-12-31
 
 ### Bug-Hunt R19 Welle 2 — Edit-Guard wirksam (A1/A7/A3/A5/A4)

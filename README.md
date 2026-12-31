@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3030 tests · 0.8.28
+> 27 tools · 6 hooks · 13 templates · 3060 tests · 0.8.29
 
-[![Version](https://img.shields.io/badge/version-0.8.28-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3030%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.29-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3060%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,11 +110,11 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.28-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3030%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.29-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3060%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.28
+**Version:** 0.8.29
 
-**Tests:** 3030 tests
+**Tests:** 3060 tests
 
 **Tools (27):**
 
@@ -236,6 +236,16 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.29] — 2026-12-31
+
+### Coverage-Fix zu 0.8.28 (R19 Welle 2)
+
+- 0.8.28 verfehlte das Coverage-Gate (92.91 % < 93 %), weil der neue Shell-Parser in
+  `policy.py` (Wrapper, git-Schreibops, find -delete/-exec, xargs, sed -e, tee, dd, python -c,
+  V4A-Pfade) nur teilweise getestet war. `tests/test_bughunt_r19_welle2.py` deckt diese
+  Branches jetzt ab (30 zusaetzliche Faelle, inkl. Negativfaelle); Gesamt-Coverage 93.13 %.
+  0.8.28 ist funktional identisch, 0.8.29 ersetzt das Release.
+
 ## [0.8.28] — 2026-12-31
 
 ### Bug-Hunt R19 Welle 2 — Edit-Guard wirksam (A1/A7/A3/A5/A4)
@@ -261,22 +271,6 @@ Validate the integrity of a plan. |
   kombiniert; das `[STAGE i/n]`-Banner manueller States verschwindet nicht mehr.
 - Tests: `tests/test_bughunt_r19_welle1.py` (10 Tests); Findings f3b07fd0/3aaf6045/63cc2cb2/
   b8b0d2a4/b44a758b in Session 6ee51d98-9cb auf fixed.
-
-## [0.8.26] — 2026-12-31
-
-### Fix: Stage-State folgt geaendertem verify aus plan_update
-
-- **`plan_stage.state.apply_update` (`by="sync"`):** uebernimmt eine geaenderte
-  `task.verify` jetzt sofort in den Stage-State (vorher `verify (nur setzen wenn leer)`
-  — das verify-Gate fuhr bis plan_complete den alten Befehl). Dabei wird ein altes
-  `verify`-Gate entfernt und `stale`/`stale_reason`/`gate_fingerprint` zurueckgesetzt;
-  History `by=sync`, applied `verify aktualisiert`. `stage op=update` (`by="update"`)
-  bleibt monoton (nur setzen wenn leer).
-- **`stage op=restart`:** nimmt den aktuellen Plan-Befehl (`_plan_verify_for`) statt des
-  archivierten State-Werts; explizites `verify`-Argument gewinnt weiter.
-- Tests: neu `tests/test_stage_verify_sync.py` (4 Tests); Bestandstests
-  `test_plan_stage_update`, `test_bughunt_r18_welle1`, `test_plan_stage_autoinit` an den
-  neuen Sync-Vertrag angepasst.
 
 <!-- END README_AUTO -->
 
