@@ -194,18 +194,23 @@ def _grade_from_plan_task(task: dict) -> str:
     return "S"
 
 
-def _plan_verify_for(plan_id: str | None, task_id: str) -> str:
-    """Aktueller verify-Befehl des Plan-Tasks (Fallback ""); wirft nie."""
+def _plan_verify_for(plan_id: str | None, task_id: str) -> str | None:
+    """Aktueller verify-Befehl des Plan-Tasks; None = Plan/Task nicht ermittelbar.
+
+    Rueckgabe "" heisst: Task existiert, hat aber (bewusst) keinen verify-Befehl
+    (R19-C3); nur bei None darf der Aufrufer auf den archivierten State-Wert
+    zurueckfallen. Wirft nie.
+    """
     if not plan_id:
-        return ""
+        return None
     try:
         plan = _load_plan(str(plan_id))
         task = _plan_task(plan, task_id) if plan else None
     except Exception:  # noqa: BLE001 — Plan-Lesen darf Restart nicht blockieren
-        return ""
+        return None
     if isinstance(task, dict):
         return str(task.get("verify") or "").strip()
-    return ""
+    return None
 
 
 def _op_start(args: dict) -> dict:
@@ -853,11 +858,12 @@ def _op_restart(args: dict) -> dict:
     restart_args.setdefault("files", list(state.get("files") or []))
     restart_args.setdefault("globs", list(state.get("globs") or []))
     if not str(restart_args.get("verify") or "").strip():
-        # 0.8.26: Restart uebernimmt den aktuellen Plan-Befehl statt das alte
-        # verify aus dem archivierten State (Plan gewinnt, State nur Fallback).
+        # 0.8.26/0.8.27 (R19-C3): Restart uebernimmt den aktuellen Plan-Befehl
+        # (auch ein leeres verify) statt des archivierten State-Werts; der State
+        # ist nur Fallback, wenn der Plan-Task nicht lesbar ist (None).
+        plan_verify = _plan_verify_for(state.get("plan_id"), state["task_id"])
         restart_args["verify"] = (
-            _plan_verify_for(state.get("plan_id"), state["task_id"])
-            or state.get("verify") or ""
+            plan_verify if plan_verify is not None else (state.get("verify") or "")
         )
     restart_args.setdefault("repo", state.get("main_repo") or state.get("repo") or "")
     # R17-A7: Archivierung + Neustart unter dem Task-Lock (reentrant im Thread).

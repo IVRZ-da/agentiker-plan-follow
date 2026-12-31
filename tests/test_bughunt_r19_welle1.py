@@ -9,7 +9,13 @@ R19-C1: sync wischt stale/gate_fingerprint auch bei Datei-Staleness spaeterer
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import uuid
+
 import pytest
+from plan_follow import plan_core
 from plan_follow.plan_stage.state import StageError, advance, apply_update, create_state
 
 
@@ -74,3 +80,94 @@ def test_r19_c2_grades_stages_bleiben_unberuehrt():
     assert st["stage"] == "verify"
     assert set(st["gates"]) == {"implement"}
     assert st["stale"] is False
+
+
+def _git_repo(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for args in (("init", "-q", "-b", "main"), ("config", "user.name", "Test"),
+                 ("config", "user.email", "test@example.com")):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True, env=env)
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    return root
+
+
+def _plan_with_verify(repo, verify: str) -> str:
+    from plan_follow.plan_tools import plan_create_tool
+
+    pid = "r19c3-" + uuid.uuid4().hex[:8]
+    plan_create_tool({
+        "goal": "c3", "plan_id": pid, "repo": str(repo),
+        "tasks": [{"id": "T1", "name": "T1", "kind": "fix", "files": ["a.py"],
+                   "verify": verify, "review_profile": "unit-test"}],
+    })
+    return pid
+
+
+def test_r19_c3_sync_leeres_verify_leert_state_und_gates():
+    st = _state("verify")
+    res = apply_update(st, verify="", by="sync")
+    assert res["changed"] is True
+    assert st["verify"] == ""
+    assert "verify" not in (st.get("gates") or {})
+    assert st["stale"] is False
+
+
+def test_r19_c3_restart_uebernimmt_leeres_plan_verify(tmp_path, monkeypatch):
+    from plan_follow.plan_stage.tool import stage_tool
+
+    stage_dir = tmp_path / "stage-data"
+    monkeypatch.setenv("STAGE_GATE_DATA_DIR", str(stage_dir))
+    monkeypatch.setenv("STAGE_GATE_PLANS_DIR", str(plan_core.PLANS_DIR))
+    repo = _git_repo(tmp_path)
+    pid = _plan_with_verify(repo, "pytest alt")
+    path = stage_dir / pid / "T1" / "state.json"
+    st = json.loads(path.read_text(encoding="utf-8"))
+    st["verify"] = "pytest alt"
+    path.write_text(json.dumps(st), encoding="utf-8")
+    plan = plan_core._load_plan(pid)
+    plan["tasks"]["T1"]["verify"] = ""
+    plan_core._save_plan(plan)
+
+    assert json.loads(stage_tool({"op": "abort", "plan_id": pid, "task_id": "T1",
+                                  "reason": "Neustart"})).get("ok") is True
+    res = json.loads(stage_tool({"op": "restart", "plan_id": pid, "task_id": "T1"}))
+    assert res.get("ok") is True, res
+    st_new = json.loads(path.read_text(encoding="utf-8"))
+    assert st_new["verify"] == ""
+
+
+def test_r19_c3_plan_verify_for_none_vs_leer(tmp_path, monkeypatch):
+    from plan_follow.plan_stage.tool import _plan_verify_for
+
+    monkeypatch.setenv("STAGE_GATE_DATA_DIR", str(tmp_path / "stage-data"))
+    monkeypatch.setenv("STAGE_GATE_PLANS_DIR", str(plan_core.PLANS_DIR))
+    repo = _git_repo(tmp_path)
+    pid = _plan_with_verify(repo, "")
+    assert _plan_verify_for(pid, "T1") == ""
+    assert _plan_verify_for(None, "T1") is None
+    assert _plan_verify_for("gibt-es-nicht-" + uuid.uuid4().hex[:6], "T1") is None
+
+
+def test_r19_c3_restart_fallback_auf_state_bei_none(tmp_path, monkeypatch):
+    from plan_follow.plan_stage import tool as stage_tool_mod
+
+    stage_dir = tmp_path / "stage-data"
+    monkeypatch.setenv("STAGE_GATE_DATA_DIR", str(stage_dir))
+    monkeypatch.setenv("STAGE_GATE_PLANS_DIR", str(plan_core.PLANS_DIR))
+    repo = _git_repo(tmp_path)
+    pid = _plan_with_verify(repo, "pytest neu")
+    path = stage_dir / pid / "T1" / "state.json"
+    st = json.loads(path.read_text(encoding="utf-8"))
+    st["verify"] = "pytest alt"
+    path.write_text(json.dumps(st), encoding="utf-8")
+    monkeypatch.setattr(stage_tool_mod, "_plan_verify_for", lambda *_a: None)
+
+    assert json.loads(stage_tool_mod.stage_tool(
+        {"op": "abort", "plan_id": pid, "task_id": "T1", "reason": "Neustart"})).get("ok") is True
+    res = json.loads(stage_tool_mod.stage_tool(
+        {"op": "restart", "plan_id": pid, "task_id": "T1"}))
+    assert res.get("ok") is True, res
+    st_new = json.loads(path.read_text(encoding="utf-8"))
+    assert st_new["verify"] == "pytest alt"
