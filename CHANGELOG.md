@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.27] — 2026-12-31
+
+### Bug-Hunt R19 Welle 1 — Stage-Sync-Integritaet + Guard-Hooks (C2/C1/C3/B1/C4)
+
+- **R19-C2 (`plan_stage.state._invalidate_gates_from_verify`, `apply_update` by="sync"):**
+  ein geaendertes `task.verify` verwirft jetzt ALLE Gates ab Stufe `verify` (verify, review,
+  release) und setzt eine spaetere Stufe auf `verify` zurueck. Vorher blieben review/release
+  gruen und `stage(op=advance)` setzte `done` ohne gueltiges verify-Gate.
+- **R19-C1:** `stale`/`stale_reason` werden beim Sync nur noch fuer die Stufe `verify`
+  zurueckgesetzt; Datei-Staleness spaeterer Stufen bleibt erhalten (sonst advance(done)
+  trotz geaenderter Dateien).
+- **R19-C3:** leeres/entferntes `task.verify` wird per Sync geleert und invalidiert; `stage
+  op=restart` unterscheidet `_plan_verify_for` None (Plan/Task nicht lesbar -> Fallback
+  State) von "" (Task ohne verify -> uebernehmen).
+- **R19-B1 (`dashboard/app.js`):** PlanDetail holt die Detail-URL ohne `?scope=archived`
+  (Klick auf aktive Plaene aus Overview-Panels bei Listenfilter „Archiviert“ -> 404).
+- **R19-C4 (`plan_hooks.on_pre_llm_call`):** Intent-Hint (truthy) und Stage-Banner werden
+  kombiniert; das `[STAGE i/n]`-Banner manueller States verschwindet nicht mehr.
+- Tests: `tests/test_bughunt_r19_welle1.py` (10 Tests); Findings f3b07fd0/3aaf6045/63cc2cb2/
+  b8b0d2a4/b44a758b in Session 6ee51d98-9cb auf fixed.
+
 ## [0.8.26] — 2026-12-31
 
 ### Fix: Stage-State folgt geaendertem verify aus plan_update

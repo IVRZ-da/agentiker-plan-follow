@@ -84,9 +84,9 @@ def test_hooks_delegieren_an_plan_stage(monkeypatch):
     plan_hooks.on_post_tool_call(tool_name="patch", session_id="s")
     assert seen == ["patch"]
 
-    # Ein plan_follow-Banner hat Vorrang; der Stage-Banner wird dann nicht gefragt.
+    # R19-C4: plan_follow-Banner und Stage-Banner werden kombiniert (plan_follow zuerst).
     monkeypatch.setattr(plan_hooks, "_on_pre_llm_call_impl", lambda **kw: "PLAN-Banner")
-    assert plan_hooks.on_pre_llm_call(session_id="s") == "PLAN-Banner"
+    assert plan_hooks.on_pre_llm_call(session_id="s") == "PLAN-Banner\nSTAGE-Banner"
 
 
 def test_register_hooks_registriert_plan_hooks_wrapper():

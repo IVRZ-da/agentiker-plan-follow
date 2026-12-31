@@ -114,3 +114,14 @@ plan_hooks.py:1547).
 - **Sync ist zu optimistisch:** C1/C2/C3 — der verify-Sync verwirft Evidenz (stale) und
   Downstream-Gates nicht korrekt und kann leeres verify nicht darstellen.
 - **Zwei Rueckgabekanaele im selben Hook:** C4 — Hint truthy unterdrueckt Stage-Banner.
+
+## Fix-Status
+
+| Welle | Version | Findings | Status |
+|---|---|---|---|
+| 1 | 0.8.27 | C2, C1, C3, B1, C4 | fixed (Commits 514e096, ef9bc3e, 1d234ac, 69ee6af + Release) |
+| 2 | — | A1, A3, A4, A5, A7 | offen |
+| 3 | — | A2, A6, A8–A13 | offen |
+| 4 | — | B2–B9, C5 | offen |
+
+Welle 1: 10 neue Tests in `tests/test_bughunt_r19_welle1.py`, volle Suite gruen.

@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2984 tests · 0.8.26
+> 27 tools · 6 hooks · 13 templates · 2984 tests · 0.8.27
 
-[![Version](https://img.shields.io/badge/version-0.8.26-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2984%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.27-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2984%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.26-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2984%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.27-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2984%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.26
+**Version:** 0.8.27
 
 **Tests:** 2984 tests
 
@@ -236,6 +236,27 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.27] — 2026-12-31
+
+### Bug-Hunt R19 Welle 1 — Stage-Sync-Integritaet + Guard-Hooks (C2/C1/C3/B1/C4)
+
+- **R19-C2 (`plan_stage.state._invalidate_gates_from_verify`, `apply_update` by="sync"):**
+  ein geaendertes `task.verify` verwirft jetzt ALLE Gates ab Stufe `verify` (verify, review,
+  release) und setzt eine spaetere Stufe auf `verify` zurueck. Vorher blieben review/release
+  gruen und `stage(op=advance)` setzte `done` ohne gueltiges verify-Gate.
+- **R19-C1:** `stale`/`stale_reason` werden beim Sync nur noch fuer die Stufe `verify`
+  zurueckgesetzt; Datei-Staleness spaeterer Stufen bleibt erhalten (sonst advance(done)
+  trotz geaenderter Dateien).
+- **R19-C3:** leeres/entferntes `task.verify` wird per Sync geleert und invalidiert; `stage
+  op=restart` unterscheidet `_plan_verify_for` None (Plan/Task nicht lesbar -> Fallback
+  State) von "" (Task ohne verify -> uebernehmen).
+- **R19-B1 (`dashboard/app.js`):** PlanDetail holt die Detail-URL ohne `?scope=archived`
+  (Klick auf aktive Plaene aus Overview-Panels bei Listenfilter „Archiviert“ -> 404).
+- **R19-C4 (`plan_hooks.on_pre_llm_call`):** Intent-Hint (truthy) und Stage-Banner werden
+  kombiniert; das `[STAGE i/n]`-Banner manueller States verschwindet nicht mehr.
+- Tests: `tests/test_bughunt_r19_welle1.py` (10 Tests); Findings f3b07fd0/3aaf6045/63cc2cb2/
+  b8b0d2a4/b44a758b in Session 6ee51d98-9cb auf fixed.
+
 ## [0.8.26] — 2026-12-31
 
 ### Fix: Stage-State folgt geaendertem verify aus plan_update
@@ -269,22 +290,6 @@ Validate the integrity of a plan. |
   Archiv-Fallback und Detailfeldern; Klassifikation offen/umgesetzt/archiviert (Altpläne ohne
   `completed_at` zählen als umgesetzt), mtime/size-Cache, Sessions/Locks/Roadmaps, fehlertolerant.
 - Tests: `tests/test_dashboard_api.py`, `tests/test_dashboard_manifest.py`.
-
-## [0.8.24] — 2026-12-30
-
-### Edit-Guard: kein Editieren ohne aktiven Plan
-
-- **Policy-Middleware erweitert** (`policy.py`, Schalter `edit_guard` default true,
-  Env `PLAN_FOLLOW_EDIT_GUARD=0`): ohne aktiven plan_follow-Plan blockiert die Middleware
-  `write_file`/`patch`/`code_edit` und liefert einen Blocktext mit direktem
-  `plan_create(...)`-Aufruf. `code_edit` zaehlt nur bei `dry_run=false` und `op != help`
-  als Edit (Vorschau bleibt frei; delete/move/format/refactor usw. zaehlen als Edit).
-- **Terminal-Schreib-Guard:** `sed -i`, `perl -i`, `tee`, `truncate`, `rm`, `mv`, `cp`,
-  `touch`, `dd`, `install`, `patch`, `chmod` und `>`/`>>`-Redirects ohne aktiven Plan
-  blockiert (Lesebefehle, git, systemctl, pytest, /dev/null und Temp-Ziele bleiben frei).
-- Temp/Scratch-Ausnahme: TMPDIR, /tmp, /var/tmp, ~/.hermes/cache/scratch.
-- `edit_guard` in `plugin.yaml` config_schema + SKILL-Doku.
-- Tests: 2 neue Testdateien (Edit-Guard, Terminal-Edit-Guard).
 
 <!-- END README_AUTO -->
 

@@ -230,12 +230,13 @@ def test_stage_hook_markiert_stale_ueber_gebundene_session(temp_plans, stage_dir
     assert stage_state.load_state(None, "m1")["stale"] is False
 
 
-def test_plan_hooks_wrapper_kettet_stage_banner_nur_ohne_plan(monkeypatch):
+def test_plan_hooks_wrapper_kombiniert_stage_banner(monkeypatch):
     from plan_follow.plan_stage import hooks as stage_hooks
 
     monkeypatch.setattr(stage_hooks, "on_pre_llm_call", lambda **kw: "STAGE 1/2 implement")
     monkeypatch.setattr(plan_hooks, "_on_pre_llm_call_impl", lambda **kw: None)
     assert plan_hooks.on_pre_llm_call(session_id="s") == "STAGE 1/2 implement"
 
+    # R19-C4: plan_follow-Banner + Stage-Banner werden kombiniert (plan_follow zuerst).
     monkeypatch.setattr(plan_hooks, "_on_pre_llm_call_impl", lambda **kw: "PLAN-Banner")
-    assert plan_hooks.on_pre_llm_call(session_id="s") == "PLAN-Banner"
+    assert plan_hooks.on_pre_llm_call(session_id="s") == "PLAN-Banner\nSTAGE 1/2 implement"
