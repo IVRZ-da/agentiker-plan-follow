@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import shlex
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -187,22 +188,136 @@ def _search_files_replacement(args: Any) -> Optional[str]:
     )
 
 
-_READ_CMD = re.compile(
-    r"\b(?:grep|egrep|fgrep|rg|sed|cat|head|tail|awk|nl|less|more|jq|python3?|perl)\b", re.I
+# ─── Shell-Parsing (R19-A1/A7) ─────────────────────────────────────────────────
+
+_SHELL_SEP_CHARS = set(";&|()")
+_SHELL_REDIRECT_OPS = frozenset(
+    {">", ">>", ">|", "&>", "&>>", "<", "<<", "<<<", "<>", ">&", "<&"}
+)
+_SHELL_WRITE_REDIRECTS = frozenset({">", ">>", ">|", "&>", "&>>", ">&"})
+_SHELL_WRAPPERS = frozenset(
+    {"sudo", "env", "nohup", "command", "time", "exec", "nice", "ionice", "stdbuf", "timeout"}
+)
+_SHELL_INTERPRETERS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+_DEV_TARGETS = ("/dev/null", "/dev/stdout", "/dev/stderr")
+_READ_PROGS = frozenset(
+    {"grep", "egrep", "fgrep", "rg", "sed", "cat", "head", "tail", "awk", "nl", "less", "more",
+     "jq", "python", "python3", "perl"}
 )
 
 
+def _shell_tokenize(command: Any) -> list[str]:
+    """Shell-Zeile tokenisieren (shlex; Quotes werden zu echten Werten)."""
+    if not isinstance(command, str) or not command.strip():
+        return []
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        return list(lex)
+    except Exception:  # noqa: BLE001 — kaputte Quotes: grobe Wortliste
+        return command.split()
+
+
+def _shell_commands(tokens: list[str]) -> list[list[str]]:
+    """Tokens an Kontrolloperatoren (; && || | & ( )) in einfache Kommandos trennen."""
+    out: list[list[str]] = []
+    cur: list[str] = []
+    for tok in tokens:
+        if tok and all(ch in _SHELL_SEP_CHARS for ch in tok):
+            if cur:
+                out.append(cur)
+                cur = []
+        else:
+            cur.append(tok)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _split_command(words: list[str]) -> tuple[list[str], list[str]]:
+    """(Kommandoworte ohne Redirects, Schreibziele aus Redirects)."""
+    cmd: list[str] = []
+    targets: list[str] = []
+    i = 0
+    n = len(words)
+    while i < n:
+        tok = words[i]
+        if tok in ("<<", "<<<"):
+            # Heredoc/Here-String: Delimiter und Rumpf bis zum Delimiter ueberspringen
+            delim = words[i + 1] if i + 1 < n else ""
+            i += 2
+            while delim and i < n and words[i] != delim:
+                i += 1
+            i += 1
+            continue
+        if tok.isdigit() and i + 1 < n and words[i + 1] in _SHELL_REDIRECT_OPS:
+            i += 1  # fd-Praefix: Operator folgt als naechstes Token
+            continue
+        if tok in _SHELL_REDIRECT_OPS:
+            tgt = words[i + 1] if i + 1 < n else ""
+            if tok in _SHELL_WRITE_REDIRECTS and tgt:
+                if tgt not in _DEV_TARGETS and not tgt.isdigit() and "&" not in tgt:
+                    targets.append(tgt)
+            i += 2 if i + 1 < n else 1
+            continue
+        cmd.append(tok)
+        i += 1
+    return cmd, targets
+
+
+def _command_program(cmd: list[str]) -> tuple[str, list[str]]:
+    """Erstes echtes Programm (Wrappers/VAR=val ueberspringen) + seine Argumente."""
+    words = list(cmd)
+    while words:
+        w = words[0]
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w):
+            words.pop(0)
+            continue
+        base = os.path.basename(w)
+        if base in _SHELL_WRAPPERS:
+            words.pop(0)
+            while words and words[0].startswith("-"):
+                flag = words.pop(0)
+                if flag in ("-u", "-g", "-n", "-C") and words and not words[0].startswith("-"):
+                    words.pop(0)
+            continue
+        return base, words[1:]
+    return "", []
+
+
 def _terminal_is_plan_read(command: Any) -> bool:
-    """True, wenn ein terminal-Kommando Plan-JSON liest (Pfad + .json + Lesekommandos)."""
+    """True nur wenn ein echtes Lese-Kommando ein Plan-JSON als Argument liest (R19-A7)."""
     if not isinstance(command, str) or not command.strip():
         return False
-    plans = str(_plans_dir())
-    candidates = {plans, "~/.hermes/plans", "$HOME/.hermes/plans", f"{Path.home()}/.hermes/plans"}
-    if not any(c and c in command for c in candidates):
-        return False
-    if ".json" not in command:
-        return False
-    return bool(_READ_CMD.search(command))
+    plans_dir = _plans_dir()
+    for words in _shell_commands(_shell_tokenize(command)):
+        cmd, _redir = _split_command(words)
+        prog, args = _command_program(cmd)
+        if prog not in _READ_PROGS:
+            continue
+        if prog in ("python", "python3", "perl") and "-c" in args:
+            idx = args.index("-c")
+            inner = args[idx + 1] if idx + 1 < len(args) else ""
+            if not inner or not re.search(r"json|open\(", inner):
+                continue
+            for lit in re.findall(r"['\"]([^'\"]+\.json)['\"]", inner):
+                try:
+                    resolved = Path(os.path.expandvars(lit)).expanduser().resolve()
+                    resolved.relative_to(plans_dir)
+                    return True
+                except Exception:  # noqa: BLE001
+                    continue
+            continue
+        for arg in args:
+            if not isinstance(arg, str) or ".json" not in arg:
+                continue
+            try:
+                resolved = Path(os.path.expandvars(arg)).expanduser().resolve()
+                resolved.relative_to(plans_dir)
+            except Exception:  # noqa: BLE001
+                continue
+            return True
+    return False
 
 
 def _terminal_replacement(command: str) -> Optional[str]:
@@ -331,40 +446,183 @@ def _edit_guard_replacement(tool_name: str, args: Any) -> Optional[str]:
     )
 
 
-_WRITE_CMD_RE = re.compile(
-    r"(?:^|[;&|(]\s*)(?:sudo\s+)?"
-    r"(?:sed\s+-i|perl\s+-\S*i\b|tee\b|truncate\b|rm\b|mv\b|cp\b|touch\b|dd\b|install\b|patch\b|chmod\b)",
-    re.IGNORECASE,
+_WRITE_PROGRAMS = frozenset(
+    {"tee", "truncate", "rm", "mv", "cp", "touch", "dd", "install", "patch", "chmod", "chown",
+     "ln", "unlink", "shred", "rsync"}
 )
-_QUOTED_RE = re.compile(r"'[^']*'|\"[^\"]*\"")
-_REDIRECT_RE = re.compile(r"(?<![<>0-9&-])>>?\s*([^\s;|&<>()]+)")
-_DEV_TARGETS = ("/dev/null", "/dev/stdout", "/dev/stderr")
+_OPT_WITH_VALUE = frozenset(
+    {"-t", "--target-directory", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g",
+     "--group"}
+)
+_PY_WRITE_RE = re.compile(
+    r"\bwrite_text\b|\bwrite_bytes\b|\bshutil\.(?:copy|copyfile|copy2|move|rmtree)\b|"
+    r"\bos\.(?:remove|unlink|rename|replace|makedirs|mkdir|rmdir)\b|\bsubprocess\b|"
+    r"open\([^)]*['\"][rwaxbt+]{1,4}['\"]"
+)
 
 
-def _terminal_write_targets(scan: str) -> list[str]:
+def _path_args(args: list[str], *, skip_first: bool = False) -> list[str]:
     out: list[str] = []
-    for target in _REDIRECT_RE.findall(scan):
-        cleaned = target.strip("'\"")
-        if not cleaned or cleaned in _DEV_TARGETS or cleaned.startswith("&"):
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            out.extend(args[i + 1:])
+            break
+        if arg.startswith("-") and arg != "-":
+            if arg in _OPT_WITH_VALUE:
+                if i + 1 < len(args):
+                    out.append(args[i + 1])
+                i += 2
+                continue
+            i += 1
             continue
-        out.append(cleaned)
+        out.append(arg)
+        i += 1
+    if skip_first and out:
+        out = out[1:]
     return out
+
+
+def _inplace_flag(args: list[str]) -> bool:
+    return any(
+        a == "--in-place" or a.startswith("--in-place=")
+        or (a.startswith("-") and not a.startswith("--") and "i" in a[1:])
+        for a in args
+    )
+
+
+def _git_write_targets(args: list[str]) -> Optional[list[str]]:
+    """None = kein git-Schreibbefehl; Liste (ggf. ['']=unbekanntes Ziel) sonst."""
+    i = 0
+    words: list[str] = []
+    while i < len(args):
+        arg = args[i]
+        if arg in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            i += 2
+            continue
+        if arg.startswith("-"):
+            i += 1
+            continue
+        words = args[i:]
+        break
+    if not words:
+        return None
+    sub, rest = words[0], words[1:]
+    if sub == "apply":
+        return [""]  # Zielpfade stehen im Patch-Text -> fail-closed
+    if sub == "reset":
+        return _path_args(rest) or [""] if "--hard" in rest else None
+    if sub == "clean":
+        return _path_args(rest) or [""] if any(x.startswith("-") and "f" in x for x in rest) else None
+    if sub in ("checkout", "restore", "rm", "mv", "switch"):
+        return _path_args(rest) or [""]
+    return None
+
+
+def _write_targets_from_command(cmd: list[str], depth: int = 0) -> list[str]:
+    """Schreibziele eines einfachen Kommandos; [] = kein Schreibbefehl."""
+    prog, args = _command_program(cmd)
+    if not prog:
+        return []
+    if prog in ("sed", "perl"):
+        if not _inplace_flag(args):
+            return []
+        has_script_opt = any(
+            a in ("-e", "-f") or a.startswith("--expression") or a.startswith("--file")
+            for a in args
+        )
+        return _path_args(args, skip_first=not has_script_opt)
+    if prog in _WRITE_PROGRAMS:
+        if prog == "dd":
+            return [a[3:] for a in args if a.startswith("of=") and a[3:]]
+        if prog == "tee" and not _path_args(args):
+            return []  # tee ohne Datei schreibt nur stdout
+        return _path_args(args) or [""]  # z. B. patch -p1 < fix.diff: Ziel unbekannt
+    if prog == "find":
+        if any(a in ("-delete", "-fls") for a in args) or "-exec" in args:
+            roots: list[str] = []
+            for a in args:
+                if a.startswith("-") or a in ("(", ")"):
+                    break
+                roots.append(a)
+            return roots or ["."]
+        return []
+    if prog in _SHELL_INTERPRETERS and "-c" in args:
+        idx = args.index("-c")
+        if idx + 1 < len(args) and depth < 3:
+            return _terminal_write_targets_v2(args[idx + 1], depth + 1)
+        return []
+    if prog in ("python", "python3") and "-c" in args:
+        idx = args.index("-c")
+        inner = args[idx + 1] if idx + 1 < len(args) else ""
+        if not inner or not _PY_WRITE_RE.search(inner):
+            return []
+        cands = [m for m in re.findall(r"['\"]([^'\"]+)['\"]", inner)
+                 if ("/" in m or "." in m) and len(m) < 200 and " " not in m
+                 and not re.fullmatch(r"[rwaxb+]{1,3}", m)]
+        return cands or [""]
+    if prog == "xargs":
+        idx = 0
+        while idx < len(args) and args[idx].startswith("-"):
+            flag = args[idx]
+            idx += 1
+            if flag in ("-I", "-n", "-P", "-L", "-d", "-s") and idx < len(args):
+                idx += 1
+        sub = args[idx:]
+        if not sub or depth >= 3:
+            return []
+        if not _command_is_writer(sub):
+            return []
+        return _write_targets_from_command(sub, depth + 1) or [""]
+    if prog == "git":
+        return _git_write_targets(args) or []
+    return []
+
+
+def _command_is_writer(cmd: list[str]) -> bool:
+    prog, args = _command_program(cmd)
+    if not prog:
+        return False
+    if prog in ("sed", "perl"):
+        return _inplace_flag(args)
+    if prog in _WRITE_PROGRAMS:
+        return True
+    if prog == "find":
+        return any(a in ("-delete", "-fls") for a in args) or "-exec" in args
+    if prog == "git":
+        return _git_write_targets(args) is not None
+    if prog == "xargs":
+        idx = 0
+        while idx < len(args) and args[idx].startswith("-"):
+            flag = args[idx]
+            idx += 1
+            if flag in ("-I", "-n", "-P", "-L", "-d", "-s") and idx < len(args):
+                idx += 1
+        return _command_is_writer(args[idx:])
+    if prog in _SHELL_INTERPRETERS or prog in ("python", "python3"):
+        return bool(_write_targets_from_command(cmd))
+    return False
+
+
+def _terminal_write_targets_v2(command: str, depth: int = 0) -> list[str]:
+    """Alle Schreibziele (Redirects + Schreibbefehle) eines Shell-Kommandos."""
+    targets: list[str] = []
+    for words in _shell_commands(_shell_tokenize(command)):
+        cmd, redir = _split_command(words)
+        targets.extend(redir)
+        targets.extend(_write_targets_from_command(cmd, depth))
+    return targets
 
 
 def _terminal_edit_guard_replacement(command: Any) -> Optional[str]:
     """Ohne aktiven Plan: terminal-Schreibbefehl -> Block + direkter plan_create."""
     if not isinstance(command, str) or not command.strip():
         return None
-    scan = _QUOTED_RE.sub(" ", command)
-    has_cmd = bool(_WRITE_CMD_RE.search(scan))
-    targets = _terminal_write_targets(scan)
-    if not has_cmd and not targets:
+    targets = _terminal_write_targets_v2(command)
+    if not any(t == "" or not _edit_path_exempt(t) for t in targets):
         return None
     if _active_plan_exists():
-        return None
-    path_tokens = [t.strip("'\"") for t in scan.split() if "/" in t]
-    exempt_paths = targets + path_tokens
-    if exempt_paths and all(_edit_path_exempt(p) for p in exempt_paths):
         return None
     shown = " ".join(command.split())
     if len(shown) > 120:
