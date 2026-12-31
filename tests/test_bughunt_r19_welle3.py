@@ -134,3 +134,47 @@ def test_r19_a12_bool_setting_numerisch(val, expect, monkeypatch):
     monkeypatch.setattr(policy, "_CTX", _Cfg(val))
     monkeypatch.delenv("PLAN_FOLLOW_EDIT_GUARD", raising=False)
     assert policy.edit_guard_enabled() is expect
+
+
+def test_r19_a9_plan_store_write_immer_blockiert(monkeypatch):
+    plans = plan_core.PLANS_DIR
+    plan_file = str(plans / "p1.json")
+    monkeypatch.setattr(policy, "_active_plan_exists", lambda: True)
+    for tool in ("write_file", "patch", "code_replace_body"):
+        args = {"path": plan_file, "content": "x", "new_string": "y", "dry_run": False}
+        out = policy.on_tool_execution(tool, args, _sentinel)
+        assert _blocked(out), tool
+        assert "Plan-Store" in out
+    out = policy.on_tool_execution(
+        "patch", {"mode": "patch", "patch": f"*** Delete File: {plan_file}\n"}, _sentinel
+    )
+    assert _blocked(out) and "Plan-Store" in out
+    out = _term(f"echo x > {plan_file}")
+    assert _blocked(out) and "Plan-Store" in out
+    args = {"path": "/srv/projekt/app.py", "content": "x"}
+    assert policy.on_tool_execution("write_file", args, _sentinel) == ("NEXT", args)
+
+
+def test_r19_a11_execute_code_schreibaufruf_ohne_plan_blockiert(monkeypatch):
+    code = "from hermes_tools import write_file\nwrite_file('/srv/projekt/app.py', 'x')"
+    out = policy.on_tool_execution("execute_code", {"code": code}, _sentinel)
+    assert _blocked(out)
+    ro = {"code": "import json\nprint(json.load(open('/etc/hosts')))"}
+    assert policy.on_tool_execution("execute_code", ro, _sentinel) == ("NEXT", ro)
+    tmpc = {"code": "from hermes_tools import write_file\nwrite_file('/tmp/x.py', 'x')"}
+    assert policy.on_tool_execution("execute_code", tmpc, _sentinel) == ("NEXT", tmpc)
+    monkeypatch.setattr(policy, "_active_plan_exists", lambda: True)
+    args = {"code": code}
+    assert policy.on_tool_execution("execute_code", args, _sentinel) == ("NEXT", args)
+
+
+def test_r19_a11_skill_manage_schreibop_ohne_plan_blockiert(monkeypatch):
+    args = {"skill": "x", "operations": [
+        {"action": "patch", "name": "x", "old_string": "a", "new_string": "b"}
+    ]}
+    out = policy.on_tool_execution("skill_manage", args, _sentinel)
+    assert _blocked(out)
+    readonly = {"skill": "x", "operations": [{"action": "view"}]}
+    assert policy.on_tool_execution("skill_manage", readonly, _sentinel) == ("NEXT", readonly)
+    monkeypatch.setattr(policy, "_active_plan_exists", lambda: True)
+    assert policy.on_tool_execution("skill_manage", args, _sentinel) == ("NEXT", args)

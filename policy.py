@@ -847,6 +847,109 @@ def _stage_terminal_replacement(command: str) -> Optional[str]:
     )
 
 
+_PLAN_WRITE_HINT = (
+    'tool_call({"calls":[{"name":"plan_update","arguments":{"plan_id":"<id>",'
+    '"changes":{"name":"<neu>"}}}]}) oder plan_admin/plan_create'
+)
+
+
+def _plan_store_write_replacement(tool_name: str, args: Any) -> Optional[str]:
+    """R19-A9: Schreibzugriff auf Plan-Store-JSON ist IMMER tabu (auch mit aktivem Plan)."""
+    if not isinstance(args, dict):
+        return None
+    paths: list[Any] = [args.get("path")]
+    paths += _v4a_patch_paths(args)
+    for raw in paths:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        if classify_path(raw) is None:
+            continue
+        return (
+            f"[plan_follow Policy] 🚫 {tool_name}({raw!r}) — Plan-Store-Daten werden nur ueber "
+            "plan_follow-Tools geaendert. Datei NICHT geschrieben.\n"
+            f"Direkt: {_PLAN_WRITE_HINT}\nAbschalten: PLAN_FOLLOW_POLICY=0"
+        )
+    return None
+
+
+def _terminal_plan_store_write_replacement(command: Any) -> Optional[str]:
+    """R19-A9: terminal-Schreibziel im Plan-Store wird immer blockiert."""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    for target in _terminal_write_targets_v2(command):
+        if not target:
+            continue
+        if classify_path(target) is None:
+            continue
+        return (
+            f"[plan_follow Policy] 🚫 terminal-Schreibziel {target!r} liegt im Plan-Store — "
+            "Plan-Daten werden nur ueber plan_follow-Tools geaendert (Datei NICHT geschrieben).\n"
+            f"Direkt: {_PLAN_WRITE_HINT}\nAbschalten: PLAN_FOLLOW_POLICY=0"
+        )
+    return None
+
+
+_EXEC_WRITE_RE = re.compile(r"\b(?:write_file|patch|write_text|write_bytes|open)\s*\(")
+
+
+def _execute_code_write_replacement(args: Any) -> Optional[str]:
+    """R19-A11: execute_code mit hermes_tools-Schreibaufruf ohne aktiven Plan blocken."""
+    if not isinstance(args, dict):
+        return None
+    code = args.get("code")
+    if not isinstance(code, str) or not code.strip():
+        return None
+    if "hermes_tools" not in code and "write_file" not in code and "patch(" not in code:
+        return None
+    if not _EXEC_WRITE_RE.search(code):
+        return None
+    lits = re.findall(r"['\"]([^'\"]+)['\"]", code)
+    cands = [
+        p for p in lits
+        if ("/" in p or "." in p) and len(p) < 200 and " " not in p
+        and not re.fullmatch(r"[rwaxb+]{1,3}", p)
+    ]
+    if cands and all(_edit_path_exempt(p) for p in cands):
+        return None
+    if _active_plan_exists():
+        return None
+    return (
+        "[plan_follow Policy] Kein aktiver plan_follow-Plan — execute_code mit Schreibaufruf "
+        "(hermes_tools.write_file/patch) blockiert, nichts geaendert. Erst plan_create:\n"
+        'plan_create(goal="<Ziel>", tasks=[{"id": "t1", "name": "<Task>"}])\n'
+        "Abschalten: PLAN_FOLLOW_EDIT_GUARD=0 oder policy_enforce=false"
+    )
+
+
+_SKILL_WRITE_ACTIONS = frozenset({"create", "patch", "write_file", "remove_file", "delete"})
+
+
+def _skill_manage_write_replacement(args: Any) -> Optional[str]:
+    """R19-A11: skill_manage-Schreiboperationen ohne aktiven Plan blocken."""
+    if not isinstance(args, dict):
+        return None
+    ops = args.get("operations")
+    actions: set[str] = set()
+    if isinstance(ops, list):
+        actions = {
+            str(op.get("action") or "").strip().lower()
+            for op in ops if isinstance(op, dict)
+        }
+    action = str(args.get("action") or "").strip().lower()
+    if action:
+        actions.add(action)
+    if not (actions & _SKILL_WRITE_ACTIONS):
+        return None
+    if _active_plan_exists():
+        return None
+    return (
+        "[plan_follow Policy] Kein aktiver plan_follow-Plan — skill_manage-Schreiboperation "
+        "blockiert, Skill unveraendert. Erst plan_create:\n"
+        'plan_create(goal="<Ziel>", tasks=[{"id": "t1", "name": "<Task>"}])\n'
+        "Abschalten: PLAN_FOLLOW_EDIT_GUARD=0 oder policy_enforce=false"
+    )
+
+
 def on_tool_execution(
     tool_name: str,
     args: Any,
@@ -874,6 +977,7 @@ def on_tool_execution(
                 cmd = args.get("command") if isinstance(args, dict) else None
                 replacement = (
                     _terminal_replacement(str(cmd or ""))
+                    or _terminal_plan_store_write_replacement(cmd)
                     or _stage_terminal_replacement(str(cmd or ""))
                     or (
                         _terminal_edit_guard_replacement(cmd)
@@ -883,14 +987,22 @@ def on_tool_execution(
                 )
             elif tool_name in ("write_file", "patch"):
                 replacement = (
-                    _markdown_plan_replacement(tool_name, args)
+                    _plan_store_write_replacement(tool_name, args)
+                    or _markdown_plan_replacement(tool_name, args)
                     or _stage_write_replacement(tool_name, args)
                 )
                 if replacement is None and edit_guard_enabled():
                     replacement = _edit_guard_replacement(tool_name, args)
             elif tool_name == "code_edit" or tool_name in _FLAT_CODE_WRITE_TOOLS:
-                if edit_guard_enabled():
+                replacement = _plan_store_write_replacement(tool_name, args)
+                if replacement is None and edit_guard_enabled():
                     replacement = _edit_guard_replacement(tool_name, args)
+            elif tool_name == "execute_code":
+                if edit_guard_enabled():
+                    replacement = _execute_code_write_replacement(args)
+            elif tool_name == "skill_manage":
+                if edit_guard_enabled():
+                    replacement = _skill_manage_write_replacement(args)
         except Exception:  # noqa: BLE001 — Policy darf nie werfen
             replacement = None
     if replacement is not None:
