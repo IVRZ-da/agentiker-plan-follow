@@ -90,6 +90,9 @@ def _git_repo(tmp_path):
                  ("config", "user.email", "test@example.com")):
         subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True, env=env)
     (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True, text=True, env=env)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True,
+                   capture_output=True, text=True, env=env)
     return root
 
 
@@ -188,3 +191,24 @@ def test_r19_b1_plan_detail_ohne_scope_archived():
     assert 'props.scope === "archived"' not in detail_block
     assert "var qs" not in detail_block
     assert '"/plans/" + encodeURIComponent(props.planId))' in detail_block
+
+
+def test_r19_c4_hint_unterdrueckt_stage_banner_nicht(tmp_path, monkeypatch):
+    """R19-C4: der truthy Intent-Hint darf das [STAGE i/n]-Banner manueller States nicht schlucken."""
+    from plan_follow import plan_hooks as hooks
+    from plan_follow.plan_stage.tool import stage_tool
+
+    monkeypatch.setenv("STAGE_GATE_DATA_DIR", str(tmp_path / "stage-data"))
+    monkeypatch.setenv("STAGE_GATE_PLANS_DIR", str(plan_core.PLANS_DIR))
+    repo = _git_repo(tmp_path)
+    started = json.loads(stage_tool({
+        "op": "start", "task_id": "manual-r19", "grade": "M", "verify": "true",
+        "files": ["a.py"], "repo": str(repo), "goal": "manuell",
+    }))
+    assert started.get("ok") is True, started
+    sid = "s-r19c4-" + uuid.uuid4().hex[:8]
+    hooks.on_pre_llm_call(session_id=sid, user_message="bitte Status pruefen")
+    out = hooks.on_pre_llm_call(session_id=sid, user_message="Was ist der Status?")
+    text = str(out or "")
+    assert "[STAGE " in text
+    assert "passende Tools" in text

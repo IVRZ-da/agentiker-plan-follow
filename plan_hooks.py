@@ -2082,12 +2082,22 @@ def _stage_hook(name: str, **kwargs: Any) -> Any:
 
 
 def on_pre_llm_call(**kwargs: Any) -> Optional[str]:
-    """plan_follow-Banner zuerst; ohne Banner (kein aktiver Plan) der Stage-Banner."""
+    """plan_follow-Banner und Stage-Banner kombinieren (R19-C4).
+
+    Frueher brach ``if out:`` ab, sobald der planlose Intent-Hint (truthy String)
+    zurueckkam — das [STAGE i/n]-Banner manueller States verschwand dann. Jetzt
+    werden beide Teile aneinandergehaengt (plan_follow zuerst, Stage danach).
+    """
     out = _on_pre_llm_call_impl(**kwargs)
-    if out:
-        return out
     stage = _stage_hook("on_pre_llm_call", **kwargs)
-    return stage if isinstance(stage, str) and stage.strip() else out
+    parts: list[str] = []
+    if isinstance(out, str) and out.strip():
+        parts.append(out)
+    if isinstance(stage, str) and stage.strip():
+        parts.append(stage)
+    if not parts:
+        return out if isinstance(out, str) else None
+    return "\n".join(parts)
 
 
 def on_post_tool_call(**kwargs: Any) -> None:
