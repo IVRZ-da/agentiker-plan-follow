@@ -601,7 +601,7 @@ def _write_targets_from_command(cmd: list[str], depth: int = 0) -> list[str]:
         return _path_args(args, skip_first=not has_script_opt)
     if prog in _WRITE_PROGRAMS:
         if prog == "dd":
-            return [a[3:] for a in args if a.startswith("of=") and a[3:]]
+            return [a[3:] for a in args if a.startswith("of=") and a[3:] and a[3:] not in _DEV_TARGETS]
         if prog == "tee" and not _path_args(args):
             return []  # tee ohne Datei schreibt nur stdout
         return _path_args(args) or [""]  # z. B. patch -p1 < fix.diff: Ziel unbekannt
@@ -614,10 +614,14 @@ def _write_targets_from_command(cmd: list[str], depth: int = 0) -> list[str]:
                 roots.append(a)
             return roots or ["."]
         return []
-    if prog in _SHELL_INTERPRETERS and "-c" in args:
-        idx = args.index("-c")
-        if idx + 1 < len(args) and depth < 3:
-            return _terminal_write_targets_v2(args[idx + 1], depth + 1)
+    if prog in _SHELL_INTERPRETERS:
+        flag_idx = next(
+            (i for i, a in enumerate(args)
+             if a == "-c" or (a.startswith("-") and not a.startswith("--") and "c" in a[1:])),
+            None,
+        )
+        if flag_idx is not None and flag_idx + 1 < len(args) and depth < 3:
+            return _terminal_write_targets_v2(args[flag_idx + 1], depth + 1)
         return []
     if prog in ("python", "python3") and "-c" in args:
         idx = args.index("-c")
