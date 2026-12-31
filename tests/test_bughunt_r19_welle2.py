@@ -113,3 +113,47 @@ def test_r19_a3_flat_code_dry_run_null_zaehlt_als_schreiben():
         "code_replace_body", {"path": "/srv/projekt/app.py", "dry_run": 0}, _sentinel
     )
     assert _blocked(out)
+
+
+def test_r19_a5_v4a_patch_nach_tmp_ohne_plan_frei():
+    args = {"mode": "patch", "patch": "*** Update File: /tmp/r19a5/x.py\n@@\n-a\n+b\n"}
+    assert policy.on_tool_execution("patch", args, _sentinel) == ("NEXT", args)
+
+
+def test_r19_a5_v4a_patch_repo_ohne_plan_blockiert():
+    args = {"mode": "patch", "patch": "*** Update File: /srv/projekt/app.py\n@@\n-a\n+b\n"}
+    assert _blocked(policy.on_tool_execution("patch", args, _sentinel))
+
+
+def test_r19_a5_v4a_gemischt_tmp_und_repo_blockiert():
+    args = {"mode": "patch", "patch": (
+        "*** Update File: /tmp/r19a5/a.py\n@@\n-a\n+b\n"
+        "*** Delete File: /srv/projekt/b.py\n"
+    )}
+    assert _blocked(policy.on_tool_execution("patch", args, _sentinel))
+
+
+def test_r19_a5_v4a_move_to_repo_blockiert():
+    args = {"mode": "patch", "patch": (
+        "*** Update File: /tmp/r19a5/a.py\n*** Move to: /srv/projekt/b.py\n@@\n-a\n+b\n"
+    )}
+    assert _blocked(policy.on_tool_execution("patch", args, _sentinel))
+
+
+def test_r19_a5_v4a_stage_state_mit_aktivem_plan_blockiert(monkeypatch, tmp_path):
+    monkeypatch.setattr(policy, "_stage_dir", lambda: tmp_path / "stage")
+    monkeypatch.setattr(policy, "_active_plan_exists", lambda: True)
+    state_file = tmp_path / "stage" / "p1" / "t1" / "state.json"
+    args = {"mode": "patch", "patch": f"*** Update File: {state_file}\n@@\n-a\n+b\n"}
+    out = policy.on_tool_execution("patch", args, _sentinel)
+    assert _blocked(out)
+    assert "stage" in out
+
+
+def test_r19_a5_v4a_markdown_plan_blockiert():
+    args = {"mode": "patch", "patch": (
+        "*** Add File: /srv/projekt/plan.md\n+# Plan\n+- [ ] eins\n- [ ] zwei\n- [ ] drei\n"
+    )}
+    out = policy.on_tool_execution("patch", args, _sentinel)
+    assert _blocked(out)
+    assert "Markdown" in out

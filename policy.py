@@ -368,21 +368,57 @@ def _active_plan_exists() -> bool:
         return False
 
 
+_V4A_HEADER_RE = re.compile(
+    r"(?m)^\*\*\* (?:Add File|Update File|Delete File):\s*(.+?)\s*$"
+    r"|^\*\*\* Move to:\s*(.+?)\s*$"
+)
+
+
+def _v4a_patch_paths(args: Any) -> list[str]:
+    """R19-A5: Zielpfade aus einem V4A-Patch (Hermes patch mode="patch")."""
+    if not isinstance(args, dict):
+        return []
+    if str(args.get("mode") or "").lower() != "patch":
+        return []
+    text = args.get("patch")
+    if not isinstance(text, str):
+        return []
+    out: list[str] = []
+    for m in _V4A_HEADER_RE.finditer(text):
+        raw = (m.group(1) or m.group(2) or "").strip().strip('"')
+        if raw and raw not in out:
+            out.append(raw)
+    return out
+
+
 def _markdown_plan_replacement(tool_name: str, args: Any) -> Optional[str]:
-    """write_file/patch mit Plan-Checkliste ohne aktiven Plan -> Block + plan_create-Payload."""
+    """write_file/patch (auch V4A) mit Plan-Checkliste ohne aktiven Plan -> Block + plan_create."""
     if not isinstance(args, dict):
         return None
-    raw_path = str(args.get("path") or "")
+    paths = [str(args.get("path") or "")] + _v4a_patch_paths(args)
+    md_paths = [p for p in paths if p]
     try:
-        if Path(raw_path).suffix.lower() not in _MD_PLAN_EXT:
+        if not any(Path(p).suffix.lower() in _MD_PLAN_EXT for p in md_paths):
             return None
     except Exception:  # noqa: BLE001
         return None
-    text = args.get("content") if tool_name == "write_file" else args.get("new_string")
+    is_v4a = str(args.get("mode") or "").lower() == "patch"
+    if tool_name == "write_file":
+        text = args.get("content")
+    elif is_v4a:
+        # V4A: neue Zeilen tragen '+' — fuer die Checkbox-/Header-Heuristik entfernen
+        raw_text = args.get("patch")
+        text = "\n".join(
+            line[1:] if line.startswith("+") and not line.startswith("+++") else line
+            for line in str(raw_text or "").splitlines()
+        )
+    else:
+        text = args.get("new_string")
     if not _looks_like_markdown_plan(text):
         return None
     if _active_plan_exists():
         return None
+    raw_path = md_paths[0]
     names = _extract_markdown_plan_tasks(str(text))
     tasks = [{"id": f"t{i + 1}", "name": nm} for i, nm in enumerate(names)]
     if not tasks:
@@ -442,11 +478,13 @@ def _edit_guard_replacement(tool_name: str, args: Any) -> Optional[str]:
         if bool(args.get("dry_run", True)):
             return None
     raw_path = args.get("path")
-    if _edit_path_exempt(raw_path):
+    paths = [raw_path] if isinstance(raw_path, str) and raw_path.strip() else []
+    paths += _v4a_patch_paths(args)
+    if paths and all(_edit_path_exempt(p) for p in paths):
         return None
     if _active_plan_exists():
         return None
-    shown = raw_path if isinstance(raw_path, str) else "<pfad>"
+    shown = paths[0] if paths else "<pfad>"
     return (
         f"[plan_follow Policy] Kein aktiver plan_follow-Plan — {tool_name}({shown!r}) "
         "blockiert, Datei NICHT geaendert. Erst plan_create: "
@@ -730,6 +768,12 @@ def _stage_write_replacement(tool_name: str, args: Any) -> Optional[str]:
         return None
     raw_path = args.get("path")
     cls = classify_stage_path(raw_path)
+    if cls is None:
+        for cand in _v4a_patch_paths(args):
+            cls = classify_stage_path(cand)
+            if cls is not None:
+                raw_path = cand
+                break
     if cls is None:
         return None
     kind, _plan_id, task_id = cls
