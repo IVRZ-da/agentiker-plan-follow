@@ -48,6 +48,8 @@ def _bool_setting(env_name: str, config_key: str) -> bool:
             return True
         if isinstance(val, bool):
             return val
+        if isinstance(val, (int, float)):
+            return bool(val)
         if isinstance(val, str):
             return val.strip().lower() not in ("",) + _FALSY
     return True
@@ -173,7 +175,9 @@ def _search_files_replacement(args: Any) -> Optional[str]:
         return None
     in_store = False
     try:
-        resolved.relative_to(_plans_dir())
+        rel = resolved.relative_to(_plans_dir())
+        if rel.parts and rel.parts[0] == "templates":
+            return None  # R19-A10: templates sind exempt wie in classify_path
         in_store = True
     except Exception:  # noqa: BLE001
         in_store = classify_path(raw_path) is not None
@@ -809,18 +813,31 @@ def _stage_write_replacement(tool_name: str, args: Any) -> Optional[str]:
 
 
 def _stage_terminal_replacement(command: str) -> Optional[str]:
+    """terminal-Lesezugriff auf Stage-State (.json) -> stage(op=status)-Ersatz (R19-A8).
+
+    Strukturell: nur echte Pfadargumente, die (expandiert) im Stage-Store liegen und
+    auf .json enden — Textnemungen oder andere .json-Dateien loesen keinen Ersatz aus.
+    """
     if not isinstance(command, str) or not command.strip():
         return None
-    stage = str(_stage_dir())
-    markers = {
-        stage,
-        "~/.hermes/plugin-data/agentiker-stage",
-        "$HOME/.hermes/plugin-data/agentiker-stage",
-        f"{Path.home()}/.hermes/plugin-data/agentiker-stage",
-    }
-    if not any(m and m in command for m in markers):
-        return None
-    if ".json" not in command:
+    stage_dir = _stage_dir()
+    hit = False
+    for words in _shell_commands(_shell_tokenize(command)):
+        cmd, _redir = _split_command(words)
+        _prog, args = _command_program(cmd)
+        for arg in args:
+            if not isinstance(arg, str) or ".json" not in arg:
+                continue
+            try:
+                resolved = Path(os.path.expandvars(arg)).expanduser().resolve()
+                resolved.relative_to(stage_dir)
+            except Exception:  # noqa: BLE001
+                continue
+            hit = True
+            break
+        if hit:
+            break
+    if not hit:
         return None
     payload = _stage_list() or ""
     return (

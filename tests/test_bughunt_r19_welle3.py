@@ -90,3 +90,47 @@ def test_r19_a13_write_bypasses_blocken(cmd):
 def test_r19_a13_harmlose_befehle_frei(cmd):
     out = _term(cmd)
     assert out == ("NEXT", {"command": cmd}), out
+
+
+def test_r19_a8_stage_terminal_strukturell(monkeypatch, tmp_path):
+    stage_dir = tmp_path / ".hermes" / "plugin-data" / "agentiker-stage"
+    monkeypatch.setattr(policy, "_stage_dir", lambda: stage_dir)
+    out = _term("cat ${HOME}/.hermes/plugin-data/agentiker-stage/active.json")
+    assert isinstance(out, str) and "stage-Tool" in out
+    for cmd in (
+        "echo 'backup ~/.hermes/plugin-data/agentiker-stage/active.json'",
+        "grep -n foo /tmp/a.json",
+    ):
+        assert _term(cmd) == ("NEXT", {"command": cmd}), cmd
+
+
+def test_r19_a10_search_files_templates_exempt(monkeypatch):
+    plans = plan_core.PLANS_DIR
+    tpl = plans / "templates"
+    tpl.mkdir(parents=True, exist_ok=True)
+    args = {"pattern": "x", "path": str(tpl), "target": "content"}
+    assert policy.on_tool_execution("search_files", args, _sentinel) == ("NEXT", args)
+
+    monkeypatch.setattr(policy, "_search_plans", lambda q: "TREFFER")
+    args2 = {"pattern": "x", "path": str(plans), "target": "content"}
+    out = policy.on_tool_execution("search_files", args2, _sentinel)
+    assert isinstance(out, str) and "plan_search" in out
+
+
+class _Cfg:
+    def __init__(self, v):
+        self.v = v
+
+    def get_config(self, key, default=None):
+        return self.v
+
+
+@pytest.mark.parametrize(
+    "val,expect",
+    [(0, False), (1, True), (False, False), (True, True), ("false", False), ("true", True),
+     ("0", False), ("", False)],
+)
+def test_r19_a12_bool_setting_numerisch(val, expect, monkeypatch):
+    monkeypatch.setattr(policy, "_CTX", _Cfg(val))
+    monkeypatch.delenv("PLAN_FOLLOW_EDIT_GUARD", raising=False)
+    assert policy.edit_guard_enabled() is expect
