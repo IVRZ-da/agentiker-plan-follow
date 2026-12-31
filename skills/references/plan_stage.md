@@ -42,10 +42,11 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
   (bool), `status` (pending|in_progress|aborted|blocked; `completed` nur ueber
   `plan_complete`), `review_profile`, `parallel_groups`; `task_id` darf fehlen, wenn
   `changes` nur `parallel_groups` enthaelt (planweite Aenderung, `scope: "plan"`).
-- Nach jedem `plan_update` werden Aenderungen monoton in den vorhandenen Stage-State
+- Nach jedem `plan_update` werden Aenderungen in den vorhandenen Stage-State
   uebernommen (`plan_stage_bridge.sync_stage_state`, History `by=sync`):
   - `files`/`globs`: Union (nur ergaenzen, nie entfernen)
-  - `verify`/`goal`: nur setzen, wenn im State leer; abweichende Werte werden ignoriert
+  - `verify`: folgt dem Plan (`task.verify` wird uebernommen, altes `verify`-Gate entfernt,
+    `stale` zurueckgesetzt — ab 0.8.26); `goal`: nur setzen, wenn im State leer
   - `grade`: nur hochstufen S<M<L (`grade_for_task` aus kind/review_profile), `stages` neu
   - Opt-out (`stage=false` oder `kind` in OFF_KINDS): pending/aktive States -> `aborted`
     (Blockade weg, History `by=opt_out`, Reason `opt-out (sync)`); `stage=true` bzw. `kind` wieder
@@ -57,8 +58,11 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
     States behalten ihre laufende Stufe
   - `review.py:_scope_fingerprint` enthaelt `globs` (Review wird bei Glob-Aenderung ungueltig)
 - `stage op=update task_id=... files=... globs=... verify=... goal=... grade=... opt_out=true`
-  wendet dieselbe monotone Regel direkt an (`by=update`), schreibt bei Aenderung BRIEFING.md
-  neu und meldet `changed/applied/ignored`. Mindestens ein Feld/opt_out ist Pflicht.
+  wendet dieselbe monotone Regel direkt an (`by=update`; `verify`/`goal` nur wenn leer),
+  schreibt bei Aenderung BRIEFING.md neu und meldet `changed/applied/ignored`. Mindestens
+  ein Feld/opt_out ist Pflicht.
+- `stage op=restart` uebernimmt `verify` aus dem aktuellen Plan-Task (Fallback: State-Wert,
+  explizites `verify`-Argument gewinnt).
 - `gate_fingerprint` bleibt unangetastet: erweiterte `files`/`globs` aendern den
   `tree_fingerprint` -> `refresh_stale` markiert ehrlich stale, bis das Gate neu laeuft.
 

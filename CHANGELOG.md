@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.26] — 2026-12-31
+
+### Fix: Stage-State folgt geaendertem verify aus plan_update
+
+- **`plan_stage.state.apply_update` (`by="sync"`):** uebernimmt eine geaenderte
+  `task.verify` jetzt sofort in den Stage-State (vorher `verify (nur setzen wenn leer)`
+  — das verify-Gate fuhr bis plan_complete den alten Befehl). Dabei wird ein altes
+  `verify`-Gate entfernt und `stale`/`stale_reason`/`gate_fingerprint` zurueckgesetzt;
+  History `by=sync`, applied `verify aktualisiert`. `stage op=update` (`by="update"`)
+  bleibt monoton (nur setzen wenn leer).
+- **`stage op=restart`:** nimmt den aktuellen Plan-Befehl (`_plan_verify_for`) statt des
+  archivierten State-Werts; explizites `verify`-Argument gewinnt weiter.
+- Tests: neu `tests/test_stage_verify_sync.py` (4 Tests); Bestandstests
+  `test_plan_stage_update`, `test_bughunt_r18_welle1`, `test_plan_stage_autoinit` an den
+  neuen Sync-Vertrag angepasst.
+
 ## [0.8.25] — 2026-12-30
 
 ### Dashboard-Tab "Pläne" (read-only)

@@ -141,13 +141,18 @@ review, plan, report).
 - `review.py:_scope_fingerprint` enthaelt `globs`; eine `globs`-Aenderung invalidiert ein
   gespeichertes `review_result` wie eine `files`-Aenderung.
 - `plan_stage_bridge.sync_stage_state(plan_id, task, repo="", sync_active=True)` uebernimmt
-  Task-Aenderungen monoton (`plan_stage.state.apply_update`, History `by=sync`):
-  `files`/`globs` Union; `verify`/`goal` nur wenn leer; `grade` nur hoch (S<M<L, `stages` neu);
+  Task-Aenderungen (`plan_stage.state.apply_update`, History `by=sync`):
+  `files`/`globs` Union; `verify` folgt dem Plan (geaenderter `task.verify` wird
+  uebernommen, altes `verify`-Gate entfernt, `stale` zurueckgesetzt — ab 0.8.26);
+  `goal` nur wenn leer; `grade` nur hoch (S<M<L, `stages` neu);
   Opt-out (`stage=false`/OFF_KIND) beendet pending/aktive States als `aborted` (History
   `by=opt_out`); done/aborted eingefroren. `sync_active=False` laesst `active.json` unberuehrt.
+  `stage op=restart` uebernimmt `verify` aus dem aktuellen Plan-Task (Fallback State-Wert;
+  explizites `verify`-Argument gewinnt).
 - `stage op=update` wendet dieselbe Regel direkt an (`files/globs/verify/goal/grade/opt_out`,
   mindestens eines noetig; BRIEFING.md wird bei Aenderung neu geschrieben; Rueckgabe
-  `changed/applied/ignored`). `gate_fingerprint` bleibt unveraendert — erweiterte Deklaration
+  `changed/applied/ignored`). Hier bleiben `verify`/`goal` monoton (nur wenn leer).
+  `gate_fingerprint` bleibt unveraendert — erweiterte Deklaration
   macht bestehende Gates via `refresh_stale` stale, bis sie neu laufen.
 
 ## Gate-Haertung (ab 0.6.4)
