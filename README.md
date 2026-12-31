@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 2974 tests · 0.8.25
+> 27 tools · 6 hooks · 13 templates · 2974 tests · 0.8.26
 
-[![Version](https://img.shields.io/badge/version-0.8.25-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2974%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.26-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2974%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.25-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2974%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.26-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-2974%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.25
+**Version:** 0.8.26
 
 **Tests:** 2974 tests
 
@@ -236,6 +236,22 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.26] — 2026-12-31
+
+### Fix: Stage-State folgt geaendertem verify aus plan_update
+
+- **`plan_stage.state.apply_update` (`by="sync"`):** uebernimmt eine geaenderte
+  `task.verify` jetzt sofort in den Stage-State (vorher `verify (nur setzen wenn leer)`
+  — das verify-Gate fuhr bis plan_complete den alten Befehl). Dabei wird ein altes
+  `verify`-Gate entfernt und `stale`/`stale_reason`/`gate_fingerprint` zurueckgesetzt;
+  History `by=sync`, applied `verify aktualisiert`. `stage op=update` (`by="update"`)
+  bleibt monoton (nur setzen wenn leer).
+- **`stage op=restart`:** nimmt den aktuellen Plan-Befehl (`_plan_verify_for`) statt des
+  archivierten State-Werts; explizites `verify`-Argument gewinnt weiter.
+- Tests: neu `tests/test_stage_verify_sync.py` (4 Tests); Bestandstests
+  `test_plan_stage_update`, `test_bughunt_r18_welle1`, `test_plan_stage_autoinit` an den
+  neuen Sync-Vertrag angepasst.
+
 ## [0.8.25] — 2026-12-30
 
 ### Dashboard-Tab "Pläne" (read-only)
@@ -269,11 +285,6 @@ Validate the integrity of a plan. |
 - Temp/Scratch-Ausnahme: TMPDIR, /tmp, /var/tmp, ~/.hermes/cache/scratch.
 - `edit_guard` in `plugin.yaml` config_schema + SKILL-Doku.
 - Tests: 2 neue Testdateien (Edit-Guard, Terminal-Edit-Guard).
-
-## [0.8.23] — 2026-12-30
-
-### Tool-Adoption erzwingen (nach code_intel-Vorbild) + Stage-Ops
-
 
 <!-- END README_AUTO -->
 
