@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3030 tests · 0.8.27
+> 27 tools · 6 hooks · 13 templates · 3030 tests · 0.8.28
 
-[![Version](https://img.shields.io/badge/version-0.8.27-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3030%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.28-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3030%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.27-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3030%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.28-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3030%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.27
+**Version:** 0.8.28
 
 **Tests:** 3030 tests
 
@@ -236,6 +236,11 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.28] — 2026-12-31
+
+### Bug-Hunt R19 Welle 2 — Edit-Guard wirksam (A1/A7/A3/A5/A4)
+
+
 ## [0.8.27] — 2026-12-31
 
 ### Bug-Hunt R19 Welle 1 — Stage-Sync-Integritaet + Guard-Hooks (C2/C1/C3/B1/C4)
@@ -272,24 +277,6 @@ Validate the integrity of a plan. |
 - Tests: neu `tests/test_stage_verify_sync.py` (4 Tests); Bestandstests
   `test_plan_stage_update`, `test_bughunt_r18_welle1`, `test_plan_stage_autoinit` an den
   neuen Sync-Vertrag angepasst.
-
-## [0.8.25] — 2026-12-30
-
-### Dashboard-Tab "Pläne" (read-only)
-
-- **Dashboard-Plugin komplett neu** (`dashboard/manifest.json` im aktuellen Schema: name
-  `agentiker-plan-follow`, tab `/plans`, entry `app.js`, api `plugin_api.py`, Version = VERSION);
-  altes `dashboard/dist/index.js` (Alt-SDK `registerTab`, von plugin-deploy ausgeschlossen) entfernt.
-- **Frontend `dashboard/app.js`:** KPI-Karten (offen/umgesetzt/archiviert/Tasks/überfällig/stale),
-  Segmente Offen/Umgesetzt/Archiviert/Alle, Suche, Sortierung, Liste mit Fortschritt/Badges,
-  Plan-Detail (Tasks mit Stage/Gates/Review/due/verify/depends_on/acceptance, Parallel-Gruppen,
-  Roadmap), Panels Fällig/Überfällig, Läuft gerade (Sessions+Locks), Stage-Brennpunkte,
-  Roadmaps, Auto-Refresh 30s, Deep-Link `?plan=<id>`.
-- **Backend `dashboard/plugin_api.py`:** Router ohne Prefix (Mount `/api/plugins/agentiker-plan-follow`),
-  neue Routen `/overview` und Scope/Suche/Sort/Pagination auf `/plans`; `/plans/{id}` mit
-  Archiv-Fallback und Detailfeldern; Klassifikation offen/umgesetzt/archiviert (Altpläne ohne
-  `completed_at` zählen als umgesetzt), mtime/size-Cache, Sessions/Locks/Roadmaps, fehlertolerant.
-- Tests: `tests/test_dashboard_api.py`, `tests/test_dashboard_manifest.py`.
 
 <!-- END README_AUTO -->
 

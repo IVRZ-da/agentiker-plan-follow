@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.28] — 2026-12-31
+
+### Bug-Hunt R19 Welle 2 — Edit-Guard wirksam (A1/A7/A3/A5/A4)
+
+- **R19-A1 (`policy.py` Terminal-Guard):** Kommandos werden mit shlex tokenisiert
+  (Quotes liefern echte Ziele), Kontrolloperatoren/Redirects getrennt, Heredoc-Delimiter
+  uebersprungen, stdlib-/fd-Praefixe erkannt. `echo > "src/x.py"`, `cp /tmp/x "pfad"`,
+  `bash -c '… > x'`, `python3 -c "open('x','w')…"` blocken jetzt ohne Plan; Schreibbefehle
+  werden an ihren echten Zielen geprueft (`/tmp` bleibt frei, relative Ziele blocken).
+  Zusaetzlich erkannt: `git apply/checkout/restore/reset --hard/clean -f/rm/mv/switch`,
+  `find -delete/-exec`, `xargs <writer>`, Wrapper (env/sudo/nohup/…).
+- **R19-A7:** `_terminal_is_plan_read` prueft Kommandostruktur (Lese-Programm + Pfadargument
+  im Plan-Store, `.json`) statt Substring — `git commit -m "...s plans_index.json ..."` wird
+  nicht mehr durch `plan_list` ersetzt.
+- **R19-A3:** Edit-Guard deckt die Flat-Mode-`code_*`-Schreibwerkzeuge (code_replace_body,
+  code_rename, code_refactor, code_batch_refactor, code_move, code_safe_delete,
+  code_insert_before/after, code_migration, code_format); `dry_run` truthy = Vorschau frei,
+  falsy/0 = Schreiben blockt ohne aktiven Plan.
+- **R19-A5:** V4A-Patch (`patch mode="patch"`, `args["patch"]`) wird geparst
+  (`*** Add/Update/Delete File`, `*** Move to`): Edit-Guard, Markdown-Plan-Heuristik
+  (`+`-Praefixe werden entfernt) und Stage-State-Guard sehen die Ziele; nur-`/tmp` bleibt frei.
+- **R19-A4:** `_active_plan_exists` verlangt einen offenen Plan mit offenem Task;
+  `completed`/`aborted`/`archived` zaehlt nicht mehr (Edit-Guard bleibt nach `plan_complete`
+  in-process aktiv).
+- Tests: `tests/test_bughunt_r19_welle2.py` (36 Tests); Findings 41f775ac/f1201fdd/94e2cc59/
+  9e462921/6ec1b1b4 in Session 6ee51d98-9cb auf fixed.
+
 ## [0.8.27] — 2026-12-31
 
 ### Bug-Hunt R19 Welle 1 — Stage-Sync-Integritaet + Guard-Hooks (C2/C1/C3/B1/C4)

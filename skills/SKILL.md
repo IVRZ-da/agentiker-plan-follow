@@ -9,7 +9,7 @@ related_skills: [requesting-code-review, code-intel-code-review, plan-peer-revie
 
 # Plan-Follow Skill v1.11.17
 
-**Plugin-provided skill (plan_follow plugin, v0.8.27).** Dashboard-Tab "Pläne" (`/plans`) zeigt Pläne read-only (offen/umgesetzt/archiviert, Details, Stage, Fälligkeiten, Sessions). Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
+**Plugin-provided skill (plan_follow plugin, v0.8.28).** Dashboard-Tab "Pläne" (`/plans`) zeigt Pläne read-only (offen/umgesetzt/archiviert, Details, Stage, Fälligkeiten, Sessions). Nutze `plan_create` → `plan_current` → `plan_complete` für strukturierte Task-Abarbeitung mit optionalem Review-Gate, Auto-Verify, Auto-Commit, parallelen Gruppen, automatischem Peer Review und TTS-Event-Markern.
 
 Seit v1.4.2 Module-Split: `plan_core.py` ist Re-Export-Facade, die Logik liegt im `tools/`-Subpackage.
 
