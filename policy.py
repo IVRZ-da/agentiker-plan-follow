@@ -359,11 +359,30 @@ def _extract_markdown_plan_tasks(text: str) -> list[str]:
 
 
 def _active_plan_exists() -> bool:
+    """R19-A4: offener Plan mit mindestens einem offenen Task; completed/aborted zaehlt nicht.
+
+    Der STATE-Cache (_get_active_plan) liefert nach plan_complete noch den letzten Plan
+    (status completed) — der Edit-Guard darf dann nicht ausbleiben.
+    """
     try:
         from . import plan_core
 
         plan = plan_core._get_active_plan(recover=False)
-        return isinstance(plan, dict) and bool(plan.get("plan_id"))
+        if not isinstance(plan, dict) or not plan.get("plan_id"):
+            return False
+        status = str(plan.get("status") or "active").strip().lower()
+        if status in ("completed", "aborted", "archived", "finished", "cancelled", "deleted"):
+            return False
+        tasks = plan.get("tasks")
+        if isinstance(tasks, dict):
+            open_statuses = ("pending", "in_progress", "blocked", "open")
+            for task in tasks.values():
+                if not isinstance(task, dict):
+                    return True
+                if str(task.get("status") or "pending").strip().lower() in open_statuses:
+                    return True
+            return False
+        return True
     except Exception:  # noqa: BLE001
         return False
 

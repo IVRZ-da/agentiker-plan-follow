@@ -22,6 +22,9 @@ def _reset_policy(monkeypatch, tmp_path):
     monkeypatch.setattr(policy, "_active_plan_exists", lambda: False)
 
 
+_real_active_plan_exists = policy._active_plan_exists
+
+
 def _sentinel(args):
     return ("NEXT", args)
 
@@ -157,3 +160,36 @@ def test_r19_a5_v4a_markdown_plan_blockiert():
     out = policy.on_tool_execution("patch", args, _sentinel)
     assert _blocked(out)
     assert "Markdown" in out
+
+
+def test_r19_a4_completed_plan_zaehlt_nicht_als_aktiv(monkeypatch):
+    monkeypatch.setattr(policy, "_active_plan_exists", _real_active_plan_exists)
+    monkeypatch.setattr(plan_core, "_get_active_plan", lambda recover=False: {
+        "plan_id": "p1", "status": "completed", "current_task": None,
+        "tasks": {"t1": {"status": "completed"}},
+    })
+    assert policy._active_plan_exists() is False
+    out = policy.on_tool_execution(
+        "write_file", {"path": "/srv/projekt/app.py", "content": "x"}, _sentinel
+    )
+    assert _blocked(out)
+
+
+def test_r19_a4_aktiver_plan_mit_offenem_task_zaehlt(monkeypatch):
+    monkeypatch.setattr(policy, "_active_plan_exists", _real_active_plan_exists)
+    monkeypatch.setattr(plan_core, "_get_active_plan", lambda recover=False: {
+        "plan_id": "p1", "status": "active", "current_task": "t2",
+        "tasks": {"t1": {"status": "completed"}, "t2": {"status": "in_progress"}},
+    })
+    assert policy._active_plan_exists() is True
+    args = {"path": "/srv/projekt/app.py", "content": "x"}
+    assert policy.on_tool_execution("write_file", args, _sentinel) == ("NEXT", args)
+
+
+def test_r19_a4_plan_mit_nur_erledigten_tasks_zaehlt_nicht(monkeypatch):
+    monkeypatch.setattr(policy, "_active_plan_exists", _real_active_plan_exists)
+    monkeypatch.setattr(plan_core, "_get_active_plan", lambda recover=False: {
+        "plan_id": "p1", "status": "active",
+        "tasks": {"t1": {"status": "completed"}, "t2": {"status": "aborted"}},
+    })
+    assert policy._active_plan_exists() is False
