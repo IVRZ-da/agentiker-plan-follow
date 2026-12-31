@@ -582,8 +582,9 @@ def apply_update(
     """Monotone State-Erweiterung ("nur hoch") fuer `stage op=update` und plan_update-Sync.
 
     - files/globs: Union, nur ergaenzen (nie entfernen)
-    - verify/goal: nur setzen, wenn im State leer; abweichender Wert wird ignoriert
-      (plan_complete richtet bei verify-Drift aus, R18-A2)
+    - verify: leer -> setzen; by="sync" (plan_update) uebernimmt eine geaenderte
+      task.verify und verwirft das alte verify-Gate (anderer Befehl); by="update"
+      bleibt monoton (expliziter Aufruf ueberschreibt keinen gesetzten Befehl)
     - grade: nur hochstufen S<M<L; `stages` wird neu gesetzt, `stage` bleibt
     - opt_out: pending/active -> aborted (Stage-Blockade weg); done/aborted unveraendert
     - done/aborted: normale Updates eingefroren
@@ -626,11 +627,23 @@ def apply_update(
             state["verify"] = val
             applied.append("verify gesetzt")
         elif val and cur and val != cur:
-            # Monotoner Vertrag (Tests test_plan_stage_update): ein explizit gesetzter
-            # verify-Befehl wird nicht per sync/update ueberschrieben. Eine geaenderte
-            # task.verify zwingt erst plan_complete, den State auszurichten (R18-A2,
-            # _stage_verify_for_complete) — so bleibt die Aenderung am Plan sichtbar.
-            ignored.append("verify (nur setzen wenn leer)")
+            if by == "sync":
+                # 0.8.26: plan_update hat task.verify geaendert — der Stage-State
+                # folgt dem Plan; altes verify-Gate (anderer Befehl) und stale-Marker
+                # werden verworfen, damit das Gate den NEUEN Befehl ausfuehrt.
+                state["verify"] = val
+                gates = state.get("gates")
+                if isinstance(gates, dict):
+                    gates.pop("verify", None)
+                state["stale"] = False
+                state["stale_reason"] = None
+                state["gate_fingerprint"] = None
+                applied.append("verify aktualisiert")
+            else:
+                # `stage op=update` bleibt monoton (ein explizit gesetzter Befehl
+                # wird nicht per update ueberschrieben); Plan-Aenderungen laufen
+                # ueber by="sync" (plan_update) bzw. _op_restart.
+                ignored.append("verify (nur setzen wenn leer)")
     if goal is not None:
         val = str(goal).strip()
         cur = str(state.get("goal") or "").strip()

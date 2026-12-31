@@ -218,7 +218,7 @@ def test_plan_update_laesst_off_kind_ohne_state(temp_plans, stage_dir):
     assert bridge.read_stage_state("p-upd-docs", "D1") is None
 
 
-def test_plan_update_ueberschreibt_bestehenden_state_nicht(temp_plans, stage_dir):
+def test_plan_update_ueberschreibt_bestehenden_state_nur_verify(temp_plans, stage_dir):
     tasks = [{"id": "T1", "name": "Fix", "kind": "fix", "verify": "test -f a.py"}]
     result = _create("p-upd-keep", tasks)
     assert result["status"] in ("created", "warning"), result
@@ -228,7 +228,10 @@ def test_plan_update_ueberschreibt_bestehenden_state_nicht(temp_plans, stage_dir
     updated = _parse(plan_update_tool({"task_id": "T1", "changes": {"verify": "pytest -q"}}))
     assert updated["status"] == "updated", updated
     after = bridge.read_stage_state("p-upd-keep", "T1")
-    assert after == before
+    # 0.8.26: verify folgt dem Plan (Sync), alles andere bleibt wie angelegt.
+    assert after["verify"] == "pytest -q"
+    for key in ("repo", "base_head", "created", "goal", "grade", "status", "stage", "files", "globs"):
+        assert after.get(key) == before.get(key)
 
 
 def test_plan_update_warnung_blockiert_update_nicht(temp_plans, stage_dir, monkeypatch):

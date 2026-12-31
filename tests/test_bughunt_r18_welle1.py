@@ -204,10 +204,12 @@ def test_r18_a2_verify_aenderung_fuehrt_nach_rotem_gate_zum_neuen_lauf(stage_env
 
     ch = plan_update_tool({"plan_id": pid, "task_id": "T1", "changes": {"verify": "true"}})
     assert "updated" in str(ch).lower(), ch
-    # Monotoner Sync-Vertrag (test_plan_stage_update): der State behaelt den alten Befehl ...
-    assert _stage_state(stage_env, pid, "T1")["verify"] == "test -f missing"
+    # 0.8.26: Sync uebernimmt den Plan-Befehl sofort und verwirft das alte verify-Gate.
+    st_after_update = _stage_state(stage_env, pid, "T1")
+    assert st_after_update["verify"] == "true"
+    assert "verify" not in (st_after_update.get("gates") or {})
 
-    # ... plan_complete richtet ihn auf den Plan-Befehl aus und laesst das Gate neu laufen.
+    # plan_complete laesst das Gate mit dem NEUEN Befehl laufen.
     plan_complete_tool({"task_id": "T1", "auto_verify": True, "skip_review": True})
     assert plan_core._load_plan(pid)["tasks"]["T1"]["status"] == "completed"
     st = _stage_state(stage_env, pid, "T1")

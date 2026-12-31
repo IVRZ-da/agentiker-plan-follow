@@ -223,7 +223,7 @@ def test_plan_update_sync_monoton_und_grade_hoch(temp_plans, stage_dir):
     }))
     assert weak["status"] == "updated", weak
     state2 = bridge.read_stage_state("p-sync", "T1")
-    assert state2["verify"] == "pytest -q"
+    assert state2["verify"] == "true"  # 0.8.26: Plan-Verify gewinnt beim Sync
     assert state2["grade"] == "L"
     assert state2["goal"] == "Fix"
     assert plan_core._load_plan("p-sync")["tasks"]["T1"]["name"] == "Anders"

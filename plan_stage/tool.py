@@ -194,6 +194,20 @@ def _grade_from_plan_task(task: dict) -> str:
     return "S"
 
 
+def _plan_verify_for(plan_id: str | None, task_id: str) -> str:
+    """Aktueller verify-Befehl des Plan-Tasks (Fallback ""); wirft nie."""
+    if not plan_id:
+        return ""
+    try:
+        plan = _load_plan(str(plan_id))
+        task = _plan_task(plan, task_id) if plan else None
+    except Exception:  # noqa: BLE001 — Plan-Lesen darf Restart nicht blockieren
+        return ""
+    if isinstance(task, dict):
+        return str(task.get("verify") or "").strip()
+    return ""
+
+
 def _op_start(args: dict) -> dict:
     task_id = str(args.get("task_id") or "").strip()
     if not task_id:
@@ -838,7 +852,13 @@ def _op_restart(args: dict) -> dict:
     restart_args.setdefault("goal", state.get("goal") or "")
     restart_args.setdefault("files", list(state.get("files") or []))
     restart_args.setdefault("globs", list(state.get("globs") or []))
-    restart_args.setdefault("verify", state.get("verify") or "")
+    if not str(restart_args.get("verify") or "").strip():
+        # 0.8.26: Restart uebernimmt den aktuellen Plan-Befehl statt das alte
+        # verify aus dem archivierten State (Plan gewinnt, State nur Fallback).
+        restart_args["verify"] = (
+            _plan_verify_for(state.get("plan_id"), state["task_id"])
+            or state.get("verify") or ""
+        )
     restart_args.setdefault("repo", state.get("main_repo") or state.get("repo") or "")
     # R17-A7: Archivierung + Neustart unter dem Task-Lock (reentrant im Thread).
     with _locked(state_path(plan_id, state["task_id"])):
