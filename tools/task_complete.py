@@ -676,6 +676,53 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
             )
         return fmt_err(stage_block, title="⛔ Stage-Gate offen")
 
+    # B1 (2027-01-01): skip_review=true auf einem review-pflichtigen Task braucht
+    # eine Begruendung (Analyse: 1.741 von 1.916 skips ohne Grund) und am Plan-Ende
+    # ein Gesamt-Review, wenn Tasks gewaived oder invalidiert sind.
+    review_required = str(current.get("review_profile") or "none") not in ("none", "")
+    final_review_note = str(args.get("final_review") or "").strip()
+    if skip_review and review_required and not plan_core.is_review_passed(current):
+        if not str(args.get("skip_review_reason") or "").strip():
+            return fmt_err(
+                "Review-Gate uebersprungen ohne Begruendung — skip_review=true braucht "
+                "skip_review_reason (z. B. 'Stage-Review-Gate gruen (REVIEW.md)' oder "
+                "'Review ueber Gesamt-Diff am Planende').\n"
+                f"Suggestion: plan_complete(task_id='{task_id}', skip_review=true, "
+                "skip_review_reason='...').",
+                title="⛔ Review-Begruendung fehlt",
+            )
+    plan_for_end = plan_core._get_active_plan() or {}
+    tasks_for_end = plan_for_end.get("tasks") or {}
+    is_last_open = not any(
+        tid != task_id and isinstance(item, dict)
+        and item.get("status") not in ("completed", "aborted")
+        for tid, item in tasks_for_end.items()
+    )
+    if is_last_open and not final_review_note and not plan_for_end.get("final_review"):
+        waived_tasks = [
+            item for item in tasks_for_end.values()
+            if isinstance(item, dict) and item.get("review_waived")
+        ]
+        will_waive = (
+            skip_review and review_required and not plan_core.is_review_passed(current)
+            and not current.get("review_waived")
+        )
+        waived_count = len(waived_tasks) + (1 if will_waive else 0)
+        invalid_tasks = [
+            tid for tid, item in tasks_for_end.items()
+            if isinstance(item, dict) and item.get("review_invalidated")
+            and not plan_core.is_review_passed(item) and item.get("status") != "aborted"
+        ]
+        if waived_count or invalid_tasks:
+            return fmt_err(
+                f"Plan-Ende: {waived_count} review-waived Task(s), "
+                f"{len(invalid_tasks)} invalidiertes Review ohne Ersatz — "
+                "Gesamt-Review ueber den Plan-Diff fehlt.\n"
+                "Suggestion: Gesamt-Diff pruefen, dann plan_complete(..., final_review="
+                "'<Ergebnis des Gesamt-Reviews>') erneut aufrufen.",
+                title="⛔ Gesamt-Review fehlt (Plan-Ende)",
+            )
+
     # REVIEW GATE
     if not skip_review and not plan_core.is_review_passed(current):
         review_state = plan_core.get_task_review_state(current)
@@ -807,6 +854,20 @@ def plan_complete_tool(args: dict, **kwargs) -> str:
     if result.get("status") == "completed":
         result["auto_verify"] = verify_result
         result["drift"] = drift_info
+        if final_review_note and active_plan_id:
+            # B1: Gesamt-Review-Ergebnis am Plan festhalten
+            try:
+                plan_final = plan_core._load_plan(active_plan_id)
+                if isinstance(plan_final, dict):
+                    plan_final["final_review"] = {
+                        "at": datetime.now(timezone.utc).isoformat(),
+                        "by": get_session_id(),
+                        "note": final_review_note[:500],
+                    }
+                    plan_core._save_plan(plan_final)
+                    result["final_review"] = plan_final["final_review"]
+            except Exception as exc:  # noqa: BLE001 — Buchhaltung nach dem Abschluss
+                logger.warning("final_review speichern fehlgeschlagen: %s", exc)
 
         # Auto-Commit after completion (VOR der Aktivierung des Folge-Tasks: dessen
         # base_head muss NACH dem Auto-Commit des Vorgaengers liegen)

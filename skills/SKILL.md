@@ -107,6 +107,8 @@ Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
 **Review-Audit (0.8.8):** `skip_review=true` auf review-pflichtigem Task schreibt
 `review_waived={at, session, reason}`; verworfene Reviews stehen als
 `review_invalidated={at, reason}` (`plan_status`: `review: waived|invalidated`).
+**Review-Pflicht (0.8.33):** `skip_review=true` verlangt `skip_review_reason`; am Plan-Ende
+verlangt `plan_complete` `final_review="<Gesamt-Diff-Ergebnis>"`, wenn Tasks waived/invalidiert sind.
 
 ## Roadmap Subcommands (11)
 

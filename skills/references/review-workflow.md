@@ -34,7 +34,10 @@
    (Verify gekürzt, Suite extern belegt). Ein neues `passed` loescht `review_invalidated`
    und `review_waived`. `skip_review=true` auf einem review-pflichtigen Task ohne
    bestandenen Review schreibt `review_waived={at, session, reason}` an den Task —
-   `skip_review_reason` macht den Grund nachvollziehbar (`plan_status` → `review: waived`).
+   `skip_review_reason` **ist Pflicht** (seit 0.8.33): `skip_review=true` ohne Begruendung
+   wird abgelehnt; am Plan-Ende verlangt `plan_complete` zusaetzlich `final_review`
+   (Ergebnis des Gesamt-Diff-Reviews), wenn Tasks waived oder invalidiert sind
+   (`plan_status` → `review: waived`).
 
 **Zwei Gates scheitern an der Umgebung, nicht am Code — beide haben einen legalen Ausweg,
 der den Review trotzdem stattfinden lässt:**

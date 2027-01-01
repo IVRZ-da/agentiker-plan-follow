@@ -64,6 +64,7 @@ def test_skip_review_records_waiver_with_reason():
         "task_id": "T1",
         "skip_review": True,
         "skip_review_reason": "Analyse ohne Pruefgegenstand",
+        "final_review": "Gesamt-Diff geprueft (Test)",
     }))
     assert out.get("status") == "completed", out
     waiver = out.get("review_waived") or {}
@@ -171,6 +172,7 @@ def test_skip_review_on_failed_review_records_waiver_and_caps_reason():
         "task_id": "T1",
         "skip_review": True,
         "skip_review_reason": "x" * 250,
+        "final_review": "Gesamt-Diff geprueft (Test)",
     }))
     assert out.get("status") == "completed", out
     assert len(out["review_waived"]["reason"]) == 200
@@ -178,13 +180,14 @@ def test_skip_review_on_failed_review_records_waiver_and_caps_reason():
     assert task["review_waived"]["reason"] == "x" * 200
 
 
-def test_skip_review_with_empty_reason_records_empty_string():
+def test_skip_review_without_reason_is_rejected():
+    # B1 (2027-01-01): leerer skip_review_reason war 1.741x Dauerzustand — jetzt Pflicht.
     _create()
     out = _parse(plan_complete_tool({"task_id": "T1", "skip_review": True}))
-    assert out.get("status") == "completed", out
-    assert out["review_waived"]["reason"] == ""
+    assert out.get("status") == "error", out
+    assert "skip_review_reason" in out.get("error", "")
     task = plan_core._load_plan("p-review")["tasks"]["T1"]
-    assert task["review_waived"]["reason"] == ""
+    assert task["status"] != "completed"
 
 
 def test_invalidated_banner_pads_and_ellipsizes_long_reason():
@@ -204,7 +207,10 @@ def test_invalidated_banner_pads_and_ellipsizes_long_reason():
 
 def test_plan_status_marks_waived_and_invalidated():
     _create()
-    _parse(plan_complete_tool({"task_id": "T1", "skip_review": True}))
+    _parse(plan_complete_tool({
+        "task_id": "T1", "skip_review": True, "skip_review_reason": "Test-Waiver",
+        "final_review": "Gesamt-Diff geprueft (Test)",
+    }))
     plan_core.set_active_plan("p-review")
     status = _parse(plan_status_tool({}))
     entry = next(t for t in status["tasks"] if t["id"] == "T1")
