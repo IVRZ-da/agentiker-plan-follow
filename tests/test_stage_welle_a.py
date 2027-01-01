@@ -12,9 +12,11 @@ import os
 import subprocess
 
 import pytest
+from plan_follow import plan_core
 from plan_follow.plan_stage.paths import task_dir
 from plan_follow.plan_stage.state import create_state, load_state, save_state
 from plan_follow.plan_stage.tool import STAGE_SCHEMA, stage_tool
+from plan_follow.plan_tools import plan_create_tool
 
 
 @pytest.fixture(autouse=True)
@@ -156,3 +158,110 @@ def test_schema_hat_advance_flag():
     assert props["advance"]["type"] == "boolean"
     assert "auto_advance" in props["advance"]["description"]
     assert "S+M" in STAGE_SCHEMA["description"] or "S+M" in json.dumps(STAGE_SCHEMA)
+
+
+# ── Welle A2 (2027-01-01): Scope-Fail-Payload + Opt-out-Auskunft + Fehlertexte ──
+
+
+def test_scope_fail_liefert_fertigen_update_aufruf(repo):
+    _task(repo, grade="M", stage="implement")
+    (repo / "b.py").write_text("print('neu')\n", encoding="utf-8")
+    out = call(op="gate", task_id="t1")
+    assert out["status"] == "fail"
+    assert "b.py" in out["reason"]
+    sug = out["suggested"]
+    assert sug["op"] == "update" and sug["task_id"] == "t1"
+    assert "a.py" in sug["files"] and "b.py" in sug["files"]
+    assert "stage(op=update" in out["next"] and "b.py" in out["next"]
+
+
+def test_scope_fail_ohne_offender_hat_kein_suggested(repo):
+    _task(repo, grade="M", stage="implement", verify="true")
+    (repo / "a.py").write_text("print('zurueck')\n", encoding="utf-8")
+    _git(repo, "checkout", "--", "a.py")  # keine Aenderung mehr im Repo
+    out = call(op="gate", task_id="t1")
+    assert out["status"] == "fail" and out["suggested"] is None
+    assert "keine Aenderung" in out["reason"]
+
+
+@pytest.fixture
+def temp_plans(tmp_path, monkeypatch):
+    test_plans = tmp_path / "plans_optout"
+    test_plans.mkdir()
+    monkeypatch.setattr(plan_core, "PLANS_DIR", test_plans)
+    monkeypatch.setattr(plan_core, "PLANS_INDEX", test_plans / "plans_index.json")
+    monkeypatch.setattr(plan_core, "ARCHIVE_DIR", test_plans / "archived")
+    monkeypatch.setenv("STAGE_GATE_PLANS_DIR", str(test_plans))
+    plan_core._reset_cache()
+    yield test_plans
+
+
+def test_optout_task_antwortet_ok_true_statt_fehler(temp_plans, repo):
+    created = json.loads(plan_create_tool({
+        "goal": "Doku-Plan", "plan_id": "p-docs",
+        "tasks": [{"id": "d1", "name": "Doku", "kind": "docs", "files": ["a.py"]}],
+        "repo": str(repo),
+    }))
+    assert created["status"] in ("created", "warning"), created
+    out = call(op="gate", plan_id="p-docs", task_id="d1")
+    assert out["ok"] is True and out["opted_out"] is True
+    assert out["status"] == "no_stage" and out["stage"] is None
+    assert "kein Stage-Gate" in out["message"] and "kind=docs" in out["message"]
+    cur = call(op="current", plan_id="p-docs", task_id="d1")
+    assert cur["ok"] is True and cur["opted_out"] is True
+
+
+def test_optout_stage_false_antwortet_ok_true(temp_plans, repo):
+    created = json.loads(plan_create_tool({
+        "goal": "Manuell-Plan", "plan_id": "p-manual",
+        "tasks": [{"id": "m1", "name": "Fix", "kind": "fix", "stage": False, "files": ["a.py"]}],
+        "repo": str(repo),
+    }))
+    assert created["status"] in ("created", "warning"), created
+    out = call(op="gate", plan_id="p-manual", task_id="m1")
+    assert out["ok"] is True and out["opted_out"] is True
+    assert "stage=false" in out["message"]
+
+
+def test_code_task_ohne_state_bleibt_fehler(temp_plans, repo):
+    # Gegenprobe: ein Code-Task ohne State (z.B. State geloescht) muss weiter Fehler liefern
+    created = json.loads(plan_create_tool({
+        "goal": "Code-Plan", "plan_id": "p-code",
+        "tasks": [{"id": "c1", "name": "Fix", "kind": "fix", "files": ["a.py"], "verify": "test -f a.py"}],
+        "repo": str(repo),
+    }))
+    assert created["status"] in ("created", "warning"), created
+    from plan_follow import plan_stage_bridge as bridge
+
+    state_file = bridge.stage_state_path("p-code", "c1")
+    state_file.unlink()
+    out = call(op="gate", plan_id="p-code", task_id="c1")
+    assert out["ok"] is False and "Kein Stage-State" in out["error"]
+
+
+def test_back_ohne_reason_nennt_beispiel(repo):
+    _task(repo, grade="M", stage="implement")
+    out = call(op="back", task_id="t1")
+    assert out["ok"] is False and "reason" in out["error"]
+    assert "stage(op=back" in out["error"]
+
+
+def test_abort_ohne_reason_nennt_beispiel():
+    call(op="start", task_id="t1", grade="S")
+    out = call(op="abort", task_id="t1")
+    assert out["ok"] is False and "reason" in out["error"]
+    assert "stage(op=abort" in out["error"]
+
+
+def test_restart_auf_aktivem_task_nennt_wege():
+    call(op="start", task_id="t1", grade="S")
+    out = call(op="restart", task_id="t1")
+    assert out["ok"] is False and "aktiv" in out["error"]
+    assert "op=abort" in out["error"]
+
+
+def test_start_auf_existierendem_state_nennt_restart():
+    call(op="start", task_id="t1", grade="S")
+    out = call(op="start", task_id="t1", grade="S")
+    assert out["ok"] is False and "existiert bereits" in out["error"]
+    assert "op=restart" in out["error"]

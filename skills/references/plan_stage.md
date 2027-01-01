@@ -96,7 +96,9 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
   zusaetzlich: NOTES.md nennt mind. einen deklarierten Pfad/Glob, DESIGN.md nennt Pfad/Glob
   oder verify.
 - `implement`: nur deklarierte `files`/`globs` geaendert (Working Tree + Commits ab `base_head`;
-  untracked Dateien einzeln via `git status --porcelain -uall`).
+  untracked Dateien einzeln via `git status --porcelain -uall`). Scope-Fail liefert `suggested`
+  (fertiger `stage(op=update, files=[…])`-Aufruf mit files-Union inkl. Offender) und nennt
+  ihn in `next` (A2, 2027-01-01).
 - `verify`: `verify`-Command Exit 0 (Timeout `STAGE_GATE_VERIFY_TIMEOUT`, Default 300 s).
 - `review`: plan_follow `review_result=pass` (Scope-geprueft) hat Vorrang; ohne review_result
   zaehlt `REVIEW.md` mit Verdict `pass` (Nonce-Pfad ueber `stage(op=review)` + `subagent_stop`).
@@ -134,6 +136,9 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
 
 ## Fallen
 
+- Tasks ohne Stage-State, die bewusst stagelos sind (`kind` in OFF_KINDS oder `stage=false`),
+  antworten auf `gate`/`current` mit `ok: true, opted_out: true, status: "no_stage"` statt
+  „Kein Stage-State“ (A3, 2027-01-01) — ein State wird dafuer NICHT angelegt.
 - `implement` prueft den ganzen Working Tree; fremde Aenderungen committen oder `worktree=true`.
 - `advance` verweigert bei rotem Gate oder `stale`; `force_reason="..."` erzwingt mit History-Eintrag.
 - `back` leert die Gates ab Zielstufe; `verify` muss danach neu laufen. Default-Limit 2;

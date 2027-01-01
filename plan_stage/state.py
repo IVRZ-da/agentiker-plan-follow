@@ -1047,8 +1047,10 @@ def advance(state: dict) -> dict:
 
 
 def abort(state: dict, reason: str) -> dict:
-    if not (reason or "").strip():
-        raise StageError("reason fehlt fuer abort")
+    if not str(reason or "").strip():
+        raise StageError(
+            'reason fehlt fuer abort — z. B. stage(op=abort, task_id=…, reason="<Grund>")'
+        )
     state["status"] = "aborted"
     add_history(state, "abort", state["stage"], "aborted", reason)
     state["abort_reason"] = reason

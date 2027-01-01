@@ -255,7 +255,11 @@ def _op_start(args: dict) -> dict:
     grade = str(grade or cfg.get("grade") or plan_grade or "M").upper()
     verify = verify or str(cfg.get("verify") or "")
     if state_path(plan_id, task_id).exists():
-        raise StageError(f"State existiert bereits fuer {task_id!r} — stage op=status/abort")
+        raise StageError(
+            f"State existiert bereits fuer {task_id!r} — stage(op=status) zeigt ihn; "
+            "Neustart nur ueber stage(op=abort, reason=…) + stage(op=restart) "
+            "(nicht start erneut)"
+        )
     base_head = git_head(repo)
     worktree: str | None = None
     worktree_branch: str | None = None
@@ -460,10 +464,22 @@ def _op_gate(args: dict) -> dict:
         ):
             advance_state(fresh)
             auto_advanced = True
+        # A2 (2027-01-01): Scope-Fail liefert den fertigen Reparaturschritt
+        # (files-Union aus bisherigen files + Offendern) statt nur die Liste.
+        suggested = None
+        if final_entry["status"] == "fail" and stage == "implement":
+            offenders = [str(p) for p in (final_entry.get("evidence") or {}).get("offenders") or []]
+            if offenders:
+                merged = list(dict.fromkeys([*(fresh.get("files") or []), *offenders]))
+                suggested = {
+                    "op": "update", "task_id": fresh["task_id"], "files": merged,
+                    "then": "stage(op=gate)",
+                }
         return {
             "entry": final_entry, "task_id": fresh["task_id"],
             "stage": fresh["stage"], "stage_before": stage,
             "task_status": fresh["status"], "auto_advanced": auto_advanced,
+            "suggested": suggested,
         }
 
     result = update_state(plan_id, task_id, mutate=persist)
@@ -476,12 +492,19 @@ def _op_gate(args: dict) -> dict:
             next_hint = f"auto-advanced — Task {result['task_status']}"
     elif entry["status"] == "pass":
         next_hint = "stage op=advance"
+    elif result.get("suggested"):
+        sug = result["suggested"]
+        files_arg = json.dumps(sug["files"], ensure_ascii=False)
+        next_hint = (
+            f"stage(op=update, task_id={sug['task_id']}, files={files_arg}) "
+            "— oder Implementierung auf die deklarierten Pfade begrenzen; danach op=gate"
+        )
     else:
         next_hint = 'Ursache fixen, Gate erneut; oder stage(op=back, reason="<Grund>")'
     return {
         "ok": True, "op": "gate", "task_id": result["task_id"], "stage": result["stage"],
         "status": entry["status"], "reason": entry["reason"], "evidence": entry["evidence"],
-        "duration_s": entry.get("duration_s"),
+        "duration_s": entry.get("duration_s"), "suggested": result.get("suggested"),
         "auto_advanced": result["auto_advanced"], "task_status": result["task_status"],
         "next": next_hint,
     }
@@ -524,7 +547,9 @@ def _op_back(args: dict) -> dict:
     """Stufe um eins zurueck (Review-Finding, rotes Gate) — Default max 2x, Lead-Override force_reason."""
     reason = str(args.get("reason") or "").strip()
     if not reason:
-        raise StageError("reason fehlt fuer back")
+        raise StageError(
+            'reason fehlt fuer back — z. B. stage(op=back, reason="<Grund aus rotem Gate/Review>")'
+        )
     target_arg = str(args.get("target") or "").strip()
     force_reason = str(args.get("force_reason") or "").strip()
 
@@ -867,7 +892,10 @@ def _op_restart(args: dict) -> dict:
     plan_id, task_id = _resolve_task(args)
     state = load_state(plan_id, task_id)
     if state["status"] == "active":
-        raise StageError("Task ist noch aktiv — kein restart (erst abort oder abschliessen)")
+        raise StageError(
+            "Task ist noch aktiv — kein restart: zulaessig ist stage(op=advance) bis done "
+            "(oder plan_complete), oder vorher stage(op=abort, reason=…)"
+        )
     if state.get("worktree") and args.get("worktree"):
         _op_cleanup(args)
         state = load_state(plan_id, task_id)
@@ -979,6 +1007,34 @@ def _enrich_stage_error(message: str, work: Any) -> str:
     return message
 
 
+def _optout_info(work: dict, op: str) -> dict | None:
+    """A3 (2027-01-01): Task hat bewusst kein Stage-Gate (OFF_KINDS / stage=false).
+
+    Statt "Kein Stage-State ... erst stage(op=start)" (26x in 12 Tagen) antwortet der
+    Aufruf ok:true mit Auskunft — der Agent soll nichts anlegen.
+    """
+    try:
+        plan_id, task_id = _resolve_task(work)
+    except StageError:
+        return None
+    if not plan_id:
+        return None
+    plan = _load_plan(plan_id) or {}
+    tasks = plan.get("tasks") if isinstance(plan, dict) else None
+    task = tasks.get(task_id) if isinstance(tasks, dict) else None
+    if not isinstance(task, dict) or is_code_task(task):
+        return None
+    why = "stage=false" if task.get("stage") is False else f"kind={task.get('kind') or '-'}"
+    return {
+        "ok": True, "op": op, "task_id": task_id, "plan_id": plan_id,
+        "stage": None, "status": "no_stage", "opted_out": True,
+        "message": (
+            f"Task {task_id!r} hat bewusst kein Stage-Gate ({why}) — nichts zu tun; "
+            "weiter mit plan_complete."
+        ),
+    }
+
+
 def stage_tool(args: dict, **kwargs: Any) -> str:
     """Tool-Handler: args = {"op": ..., ...}. Fehler kommen als JSON, nie als Traceback."""
     raw_op = args.get("op") if isinstance(args, dict) else None
@@ -1022,7 +1078,12 @@ def stage_tool(args: dict, **kwargs: Any) -> str:
     try:
         result = handler(work)
     except StageError as exc:
-        return _dumps({"ok": False, "op": op, "error": _enrich_stage_error(str(exc), work)})
+        message = str(exc)
+        if message.startswith("Kein Stage-State"):
+            opted = _optout_info(work, op)
+            if opted is not None:
+                return _dumps(opted)
+        return _dumps({"ok": False, "op": op, "error": _enrich_stage_error(message, work)})
     except Exception as exc:
         return _dumps({"ok": False, "op": op, "error": f"{type(exc).__name__}: {exc}"})
     if ctx_key and result.get("ok") and op != "status":
