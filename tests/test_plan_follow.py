@@ -3,6 +3,7 @@
 import ast
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -160,7 +161,7 @@ def sample_tasks():
 class TestPlanCreate:
     def test_create_basic_plan(self, sample_tasks):
         plan_id = plan_core.create_plan("Fix validation", sample_tasks)
-        assert plan_id.startswith("2026-")
+        assert re.match(r"^\d{4}-", plan_id)
         assert "fix-validation" in plan_id
 
     def test_plan_id_format(self, sample_tasks):
@@ -922,7 +923,8 @@ class TestPlanManagement:
         create_plan("Test", sample_tasks)
         plans = list_plans()
         assert len(plans) >= 1
-        assert plans[0]["plan_id"].startswith("2026-")
+        import re
+        assert re.match(r"^\d{4}-", plans[0]["plan_id"])
         assert plans[0]["is_active"] is True
 
     def test_list_plans_shows_progress(self, sample_tasks):

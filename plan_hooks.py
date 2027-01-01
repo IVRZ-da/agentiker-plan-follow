@@ -1548,6 +1548,10 @@ def _plan_intent_hint(kwargs: dict, current: Optional[dict] = None) -> Optional[
     """Passende plan_follow-Tools zur letzten User-Nachricht (max 3, kopierfertig)."""
     if os.environ.get("PLAN_FOLLOW_INTENT_HINTS", "1").strip().lower() in ("0", "off", "false", "no"):
         return None
+    # R19-C5: auf unbeaufsichtigten Plattformen (cron/webhook/api/...) ist der Hint nur Rauschen.
+    platform = str(kwargs.get("platform") or "").strip().lower()
+    if platform in _NUDGE_SKIP_PLATFORMS:
+        return None
     msg = _intent_last_user_text(kwargs)
     if not msg:
         return None

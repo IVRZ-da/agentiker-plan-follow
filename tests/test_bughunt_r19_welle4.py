@@ -150,3 +150,13 @@ def test_r19_b9_tote_sessions_gefiltert(env):
         "dead-old": {"plan_id": "p1", "last_seen": old, "cwd": "/x", "pid": 999999},
     })
     assert api._load_sessions_map() == {}
+
+
+def test_r19_c5_intent_hint_skip_plattformen():
+    from plan_follow import plan_hooks
+
+    msg = "bitte erstelle einen Plan fuer die Migration"
+    assert plan_hooks._plan_intent_hint({"user_message": msg, "platform": "cron"}) is None
+    assert plan_hooks._plan_intent_hint({"user_message": msg, "platform": "api_server"}) is None
+    cli = plan_hooks._plan_intent_hint({"user_message": msg, "platform": "cli"})
+    assert isinstance(cli, str) and "plan_create" in cli
