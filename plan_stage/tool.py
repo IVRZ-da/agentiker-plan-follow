@@ -111,6 +111,13 @@ STAGE_SCHEMA = {
                     "sonst gilt .stage.json auto_advance, Default Grade S+M automatisch)"
                 ),
             },
+            "verbose": {
+                "type": "boolean",
+                "description": (
+                    "op=status: alle Tasks statt neueste 25; op=review: fertiger delegate_block "
+                    "(Diff-Volltext) statt kompaktem Pfad+Nonce"
+                ),
+            },
         },
         "required": ["op"],
     },
@@ -704,11 +711,28 @@ def _op_review(args: dict) -> dict:
         return str(fresh["task_id"])
 
     update_state(state.get("plan_id"), str(state["task_id"]), store_pending)
-    return {
+    result = {
         "ok": True, "op": "review", "task_id": state["task_id"], "stage": state["stage"],
         "files": digest["files"], "diff_bytes": digest["bytes"], "truncated": digest["truncated"],
-        "prompt": str(path), "nonce": nonce, "delegate_block": block,
+        "prompt": str(path), "nonce": nonce,
+        "delegate_args": {
+            "goal": f"Unabhaengiges Code-Review Task {state['task_id']}: {goal}",
+            "context_file": str(path),
+            "output_schema": REVIEW_SCHEMA,
+        },
     }
+    # A5 (2027-01-01): Default kompakt (Pfad+Nonce, 7,6 KB -> ~1 KB); der fertige
+    # delegate_task-Block (mit Diff-Volltext) nur mit verbose=true.
+    if args.get("verbose"):
+        result["delegate_block"] = block
+    else:
+        result["hint"] = (
+            "delegate_task mit tasks=[{goal: delegate_args.goal, context: <Inhalt von "
+            "delegate_args.context_file>, output_schema: delegate_args.output_schema}]; "
+            "verbose=true liefert den fertigen Block. Kein REVIEW.md nach Subagent-Ende? "
+            "Dann REVIEW.md selbst schreiben (Verdict-Zeile) oder op=review wiederholen."
+        )
+    return result
 
 
 def _op_lesson(args: dict) -> dict:
@@ -794,6 +818,7 @@ def _op_update(args: dict) -> dict:
 def _op_status(args: dict) -> dict:
     wanted = str(args.get("status") or "").strip()
     plan_filter = str(args.get("plan_id") or "").strip() or None
+    verbose = bool(args.get("verbose"))
     tasks = []
     selected: list[dict] = []
     for state in list_states(limit=None):
@@ -809,9 +834,14 @@ def _op_status(args: dict) -> dict:
             "status": state["status"], "stale": bool(state.get("stale")),
             "gate": gate.get("status", "offen"), "updated_at": state.get("updated_at"),
         })
+    total = len(tasks)
+    # A5 (2027-01-01): status war 10,3 KB im Schnitt (alle States). Default: neueste 25;
+    # verbose=true liefert alle.
+    if not verbose and total > 25:
+        tasks = sorted(tasks, key=lambda item: item.get("updated_at") or "", reverse=True)[:25]
     return {
-        "ok": True, "op": "status", "count": len(tasks),
-        "filter": wanted or None, "plan_id": plan_filter,
+        "ok": True, "op": "status", "count": total, "shown": len(tasks),
+        "truncated": len(tasks) < total, "filter": wanted or None, "plan_id": plan_filter,
         "metrics": status_metrics(selected), "tasks": tasks,
     }
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 from plan_follow import plan_core
@@ -265,3 +266,43 @@ def test_start_auf_existierendem_state_nennt_restart():
     out = call(op="start", task_id="t1", grade="S")
     assert out["ok"] is False and "existiert bereits" in out["error"]
     assert "op=restart" in out["error"]
+
+
+# ── Welle A3 (2027-01-01): Kompakt-Vertraege (status, review) ────────────────
+
+
+def test_review_default_kompakt_mit_prompt_pfad(repo):
+    call(op="start", task_id="t1", grade="S", repo=str(repo), files=["a.py"], verify="true",
+         goal="Kompakt")
+    (repo / "a.py").write_text("print('neu')\n", encoding="utf-8")
+    out = call(op="review", task_id="t1")
+    assert out["ok"] and "delegate_block" not in out
+    assert "hint" in out and "context_file" in out["hint"]
+    args = out["delegate_args"]
+    assert args["context_file"] == out["prompt"]
+    assert "Kompakt" in args["goal"] and "output_schema" in args
+    prompt = Path(out["prompt"])
+    assert prompt.exists() and "print('neu')" in prompt.read_text(encoding="utf-8")
+    assert out["nonce"] in prompt.read_text(encoding="utf-8")
+
+
+def test_review_verbose_liefert_delegate_block(repo):
+    call(op="start", task_id="t1", grade="S", repo=str(repo), files=["a.py"], verify="true")
+    (repo / "a.py").write_text("print('neu')\n", encoding="utf-8")
+    out = call(op="review", task_id="t1", verbose=True)
+    assert out["delegate_block"].startswith("tool_call(")
+    assert "hint" not in out
+
+
+def test_status_default_deckelt_auf_25():
+    for idx in range(27):
+        call(op="start", task_id=f"t{idx}", grade="S")
+    out = call(op="status")
+    assert out["count"] == 27 and out["shown"] == 25 and out["truncated"] is True
+    full = call(op="status", verbose=True)
+    assert full["count"] == 27 and full["shown"] == 27 and full["truncated"] is False
+
+
+def test_schema_hat_verbose_flag():
+    props = STAGE_SCHEMA["parameters"]["properties"]
+    assert props["verbose"]["type"] == "boolean"

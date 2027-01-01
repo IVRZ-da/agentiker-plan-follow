@@ -89,6 +89,9 @@ opt_out), `status`, `abort`, `handoff`, `cleanup`, `restart`.
 State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/state.json`
 (Env `STAGE_GATE_DATA_DIR`), atomar unter `.lock`. Task-Ordner enthaelt `BRIEFING.md`,
 `VERIFY.log`, `REVIEW.md`/`REVIEW_PROMPT.md`, `LESSON.md`, `HANDOFF.md`.
+Kompakt-Vertraege (A5, 2027-01-01): `op=status` liefert Default die neuesten 25 States
+(`count`/`shown`/`truncated`), `verbose=true` alle; `op=review` liefert Default `prompt`-Pfad,
+`nonce` und `delegate_args` (context_file), `verbose=true` den fertigen `delegate_block`.
 
 ## Gates
 

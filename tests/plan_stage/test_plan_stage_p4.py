@@ -322,5 +322,5 @@ def test_e2e_plan_id_worktree_review(repo):
     worktree = Path(started["worktree"])
     (worktree / "a.py").write_text("print('e2e')\n")
     assert call(op="gate", task_id="t5", plan_id="plan9")["status"] == "pass"
-    review = call(op="review", task_id="t5", plan_id="plan9")
+    review = call(op="review", task_id="t5", plan_id="plan9", verbose=True)
     assert review["ok"] and "a.py" in review["files"] and "print('e2e')" in review["delegate_block"]

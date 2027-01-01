@@ -22,7 +22,7 @@ def test_review_op_returns_prompt_and_delegate_block(repo):
     call(op="start", task_id="t1", grade="S", repo=str(repo), files=["a.py"], verify="true",
          goal="Bug fixen")
     (repo / "a.py").write_text("print('neu')\n")
-    result = call(op="review", task_id="t1")
+    result = call(op="review", task_id="t1", verbose=True)
     assert result["ok"] and result["op"] == "review"
     assert "a.py" in result["files"]
     assert result["delegate_block"].startswith("tool_call(")
@@ -38,7 +38,7 @@ def test_review_op_returns_prompt_and_delegate_block(repo):
 def test_review_op_truncates_big_diff(repo):
     call(op="start", task_id="t1", grade="S", repo=str(repo), files=["a.py"], verify="true")
     (repo / "a.py").write_text("x = 1\n" * 2000)
-    result = call(op="review", task_id="t1")
+    result = call(op="review", task_id="t1", verbose=True)
     assert result["truncated"] is True
     assert "gekuerzt" in result["delegate_block"]
 
