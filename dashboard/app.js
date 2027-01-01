@@ -108,7 +108,7 @@
     var plan = props.plan;
     var prog = plan.progress || { total: plan.task_count || 0, completed: 0, percent: 0 };
     var sessions = plan.active_sessions || [];
-    var dueText = (prog.completed || 0) + "/" + (prog.total || 0) + " Tasks";
+    var dueText = ((prog.completed || 0) + (prog.aborted || 0)) + "/" + (prog.total || 0) + " Tasks";
     return h("div", {
       className: "rounded-md border p-3 cursor-pointer hover:bg-muted/40 transition-colors",
       role: "button",
@@ -263,7 +263,7 @@
           h("div", { className: "mt-3" },
             h(ProgressBar, {
               value: pct(prog),
-              label: (prog.completed || 0) + "/" + (prog.total || 0) + " Tasks · " + pct(prog) + "%"
+              label: ((prog.completed || 0) + (prog.aborted || 0)) + "/" + (prog.total || 0) + " Tasks · " + pct(prog) + "%"
             })
           ),
           sessions.length
@@ -283,7 +283,7 @@
         ? h(SectionCard, { title: "Parallel-Gruppen", count: groupKeys.length },
             groupKeys.map(function (gk) {
               var g = plan.parallel_groups[gk] || {};
-              var ids = g.tasks || [];
+              var ids = Array.isArray(g.tasks) ? g.tasks : [];
               return h("div", { key: gk, className: "border-t py-2 text-xs" },
                 h("span", { className: "font-medium" }, gk),
                 " (" + (g.status || "?") + "): ",

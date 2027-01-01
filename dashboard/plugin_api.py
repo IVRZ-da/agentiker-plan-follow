@@ -265,6 +265,31 @@ def _plan_files(directory: Path, *, skip_archived_parts: bool) -> list[Path]:
 # ─── Sessions / Locks / Roadmaps ─────────────────────────────────────────────
 
 
+_DEAD_SESSION_AGE_S = 7 * 86400
+
+
+def _session_alive(sess: dict) -> bool:
+    """R19-B9: uralte Sessions (>7d) und Sessions mit totem pid nicht als laufend zeigen."""
+    last_seen = sess.get("last_seen") or sess.get("registered") or ""
+    dt = _parse_ts(last_seen) if last_seen else None
+    if dt is not None and (datetime.now(timezone.utc) - dt).total_seconds() > _DEAD_SESSION_AGE_S:
+        return False
+    pid = sess.get("pid")
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return True
+    if pid_int <= 0:
+        return True
+    try:
+        os.kill(pid_int, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+
+
 def _load_sessions_map() -> dict[str, list[dict]]:
     path = _get_shared_dir() / "sessions.json"
     try:
@@ -276,6 +301,8 @@ def _load_sessions_map() -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
     for sid, sess in raw.items():
         if not isinstance(sess, dict):
+            continue
+        if not _session_alive(sess):
             continue
         pid = str(sess.get("plan_id") or "")
         if not pid:
@@ -441,10 +468,13 @@ def _build_summary(
     review_open = 0
     stage_stale = 0
     stage_current = None
+    task_stages: dict[str, dict] = {}
     for tid, task in tasks.items():
         if not isinstance(task, dict):
             continue
         info = _stage_info(plan_id, str(tid)) if compute_stage else None
+        if info:
+            task_stages[str(tid)] = info
         if info and info.get("stale"):
             stage_stale += 1
         if current_tid is not None and str(tid) == str(current_tid):
@@ -460,7 +490,7 @@ def _build_summary(
                 next_due_date = due_date
                 next_due_text = due_text
         review_profile = str(task.get("review_profile") or "none")
-        if review_profile != "none" and not task.get("review_result") and task_status != "completed":
+        if review_profile != "none" and not task.get("review_result") and task_status not in ("completed", "aborted"):
             review_open += 1
     effective_id = str(data.get("plan_id") or plan_id)
     return {
@@ -476,6 +506,10 @@ def _build_summary(
         "current_task_name": current_name,
         "repo": str(data.get("repo") or ""),
         "task_count": total,
+        "task_names": [
+            str(t.get("name") or "") for t in tasks.values()
+            if isinstance(t, dict) and t.get("name")
+        ],
         "status_summary": counts,
         "progress": {"total": total, "completed": completed, "aborted": aborted, "percent": percent},
         "overdue_count": overdue,
@@ -485,6 +519,7 @@ def _build_summary(
         "active_sessions": sessions_by_plan.get(effective_id, []),
         "stage_current": stage_current,
         "stage_stale": stage_stale,
+        "task_stages": task_stages,
         "has_tasks": total > 0,
     }
 
@@ -492,6 +527,7 @@ def _build_summary(
 def _scan_rows(
     *,
     include_archived: bool,
+    only_archived: bool = False,
     sessions_by_plan: dict[str, list[dict]] | None = None,
     today: date | None = None,
 ) -> list[tuple[dict, dict, bool]]:
@@ -499,7 +535,9 @@ def _scan_rows(
     if sessions_by_plan is None:
         sessions_by_plan = _load_sessions_map()
     rows: list[tuple[dict, dict, bool]] = []
-    dirs: list[tuple[Path, bool, bool]] = [(_get_plans_dir(), False, True)]
+    dirs: list[tuple[Path, bool, bool]] = []
+    if not only_archived:
+        dirs.append((_get_plans_dir(), False, True))
     if include_archived:
         dirs.append((_get_archive_dir(), True, False))
     for directory, archived, skip_archived_parts in dirs:
@@ -527,7 +565,8 @@ def _load_plans() -> list[dict]:
 
 
 def _load_archived() -> list[dict]:
-    return [row[0] for row in _scan_rows(include_archived=True) if row[2]]
+    # R19-B3: nur das Archiv-Verzeichnis scannen (vorher doppelter Aktiv-Scan).
+    return [row[0] for row in _scan_rows(include_archived=True, only_archived=True) if row[2]]
 
 
 def _summary_scope(summary: dict) -> str:
@@ -552,6 +591,7 @@ def _summary_matches(summary: dict, needle: str) -> bool:
         summary.get("current_task_name"),
         summary.get("current_task"),
         summary.get("repo"),
+        " ".join(summary.get("task_names") or []) if isinstance(summary.get("task_names"), list) else "",
     )
     return any(needle in str(f).lower() for f in fields if f)
 
@@ -600,7 +640,11 @@ def _compute_stats(plans: list[dict], archived: list[dict]) -> dict:
         if not isinstance(s, dict):
             s = {}
         completed_tasks += int(s.get("completed", 0) or 0)
-        pending_tasks += int(s.get("pending", 0) or 0) + int(s.get("in_progress", 0) or 0)
+        pending_tasks += (
+            int(s.get("pending", 0) or 0)
+            + int(s.get("in_progress", 0) or 0)
+            + int(s.get("blocked", 0) or 0)
+        )
         if _summary_scope(p) == "finished":
             finished_plans += 1
         else:
@@ -798,7 +842,9 @@ async def overview(limit: int = Query(100, ge=1, le=500)):
     today = _today()
     sessions_map = _load_sessions_map()
     active_rows = _scan_rows(include_archived=False, sessions_by_plan=sessions_map, today=today)
-    archived_rows = _scan_rows(include_archived=True, sessions_by_plan=sessions_map, today=today)
+    archived_rows = _scan_rows(
+        include_archived=True, only_archived=True, sessions_by_plan=sessions_map, today=today
+    )
     active_summaries = [row[0] for row in active_rows]
     archived_summaries = [row[0] for row in archived_rows if row[2]]
     stats = _compute_stats(active_summaries, archived_summaries)
@@ -836,7 +882,7 @@ async def overview(limit: int = Query(100, ge=1, le=500)):
                 elif days_left <= _SOON_DAYS:
                     due_items.append(entry)
             if not is_archived:
-                info = _stage_info(plan_id, str(tid))
+                info = (summary.get("task_stages") or {}).get(str(tid))
                 if info and str(info.get("status") or "") not in ("done", "completed"):
                     stage_hot.append({
                         "plan_id": plan_id,

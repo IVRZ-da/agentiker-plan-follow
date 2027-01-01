@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -52,10 +53,24 @@ def stage_op_counts(conn: sqlite3.Connection, days: int = 30) -> dict[str, Any]:
     errors: dict[str, int] = {}
     total = 0
     for (content,) in cur:
+        text = content if isinstance(content, str) else ""
+        if "[Duplicate tool output" in text:
+            continue  # R19-B8: Host-Dedupe-Platzhalter ist kein stage-Call
         total += 1
+        data: Any = None
         try:
-            data = json.loads(content) if isinstance(content, str) else {}
+            data = json.loads(text)
         except (ValueError, TypeError):
+            data = None
+        if not isinstance(data, dict):
+            # Bridge-Wrapper von tool_call: calls=[{'name': 'stage', 'arguments': {'op': ...}}]
+            if "[tool_call]" in text or "calls=" in text or '"calls"' in text:
+                m = re.search(r"['\"]op['\"]\s*:\s*['\"]([A-Za-z_]+)['\"]", text)
+                op = m.group(1) if m else "?"
+                ops[op] = ops.get(op, 0) + 1
+                if re.search(r"['\"]ok['\"]\s*:\s*(?:False|false)", text):
+                    errors[op] = errors.get(op, 0) + 1
+                continue
             data = {}
         op = str(data.get("op") or "?") if isinstance(data, dict) else "?"
         ops[op] = ops.get(op, 0) + 1

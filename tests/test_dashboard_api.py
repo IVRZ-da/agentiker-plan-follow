@@ -238,10 +238,11 @@ def test_stats_zaehler(env, monkeypatch):
     assert stats["finished_plans"] == 2
     assert stats["archived_plans"] == 1
     assert stats["completed_tasks"] == 2
-    assert stats["pending_tasks"] == 2
+    # R19-B4: blocked zaehlt als offen (vorher fehlte blocked im Nenner -> 100% bei offenem Plan)
+    assert stats["pending_tasks"] == 3
     assert stats["overdue_tasks"] == 1
     assert stats["stage_stale_tasks"] == 1
-    assert stats["completion_rate"] == 50.0
+    assert stats["completion_rate"] == 40.0
 
 
 # ─── Detail ──────────────────────────────────────────────────────────────────
@@ -316,8 +317,10 @@ def test_detail_archiv_und_fehlerfaelle(env):
 def test_overview_panels(env, monkeypatch):
     _fill(env)
     sid = "session-1"
+    # R19-B9: Session gilt nur als laufend, wenn sie frisch ist und der pid lebt.
     _write(env["shared"] / "sessions.json", {
-        sid: {"plan_id": "p-open", "last_seen": "2026-02-01T00:00:00+00:00", "cwd": "/repo/a", "pid": 42},
+        sid: {"plan_id": "p-open", "last_seen": datetime.now(timezone.utc).isoformat(),
+              "cwd": "/repo/a", "pid": None},
     })
     _write(env["shared"] / "locks.json", {
         "/repo/a/x.py": {"session_id": sid, "since": "2026-02-01T00:00:00+00:00",
