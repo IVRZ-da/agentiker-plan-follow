@@ -109,6 +109,7 @@ Vollstaendige Regeln, Gates und Fallen: `references/plan_stage.md`.
 `review_invalidated={at, reason}` (`plan_status`: `review: waived|invalidated`).
 **Review-Pflicht (0.8.33):** `skip_review=true` verlangt `skip_review_reason`; am Plan-Ende
 verlangt `plan_complete` `final_review="<Gesamt-Diff-Ergebnis>"`, wenn Tasks waived/invalidiert sind.
+**Releases (0.8.34):** Release-Tasks ohne `stage: false` durchs Gate; verify=`scripts/release_preflight.sh` VOR Tag/Push.
 
 ## Roadmap Subcommands (11)
 

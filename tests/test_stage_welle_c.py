@@ -185,3 +185,29 @@ def test_cleanup_state_im_plan_bleibt_nicht_orphan():
 def test_schema_hat_dry_run_flag():
     props = STAGE_SCHEMA["parameters"]["properties"]
     assert props["dry_run"]["type"] == "boolean"
+
+
+# ── Welle C4 (2027-01-01): Releases durchs Stage-Gate ────────────────────────
+
+
+def test_release_preflight_skript_existiert_und_prueft():
+    import os
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    script = root / "scripts" / "release_preflight.sh"
+    assert script.is_file()
+    text = script.read_text(encoding="utf-8")
+    for needle in ("version_check.py", "generate_readme.py", "pytest", "exit"):
+        assert needle in text, needle
+    assert os.access(script, os.X_OK), "release_preflight.sh nicht ausfuehrbar"
+
+
+def test_doku_release_durchs_stage_gate():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    ref = (root / "skills" / "references" / "plan_stage.md").read_text(encoding="utf-8")
+    assert "release_preflight.sh" in ref and "stage: false" in ref
+    skill = (root / "skills" / "SKILL.md").read_text(encoding="utf-8")
+    assert "release_preflight.sh" in skill

@@ -98,6 +98,18 @@ Orphan-Hygiene (C3, 2027-01-01): `op=cleanup` entfernt Worktree/Branch (nach don
 und verwaiste State-Ordner (Plan fehlt oder Task nicht mehr im Plan, `orphan=true`);
 `dry_run=true` meldet nur (`would_remove`). Aktive States verweigern cleanup.
 
+## Release durchs Stage-Gate (C4, 2027-01-01)
+
+- Release-Tasks (kind=release) bekommen KEIN pauschales `stage: false` — sie laufen durch
+  Stufen/Gates (Grade L: Review ueber `subagent_stop`/`plan_review_result`, B2). `stage: false`
+  nur mit Begruendung (reine Doku-/Ops-Releases) setzen.
+- `verify` des Release-Tasks: `scripts/release_preflight.sh` (Version konsistent, README
+  aktuell/generiert, volle Suite) — gruen VOR Tag/Push (Lehre 0.8.32: Coverage-Fail wurde
+  erst im verify_release.sh NACH dem Tag sichtbar).
+- release-Gate (`_release_gate`): verify-Evidence frisch — `.stage.json` `release.require_files`
+  (z. B. `["VERSION", "CHANGELOG.md", "README.md"]`) erzwingt die geaenderten Release-Dateien;
+  `VERSION` muss geaendert sein; optional `build_command`.
+
 ## Gates
 
 - `understand`: `NOTES.md` im Task-Ordner; `design`: `DESIGN.md`. Bei `strictness=enforce`
