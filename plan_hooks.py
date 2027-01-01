@@ -1485,18 +1485,12 @@ _PLAN_INTENT_HINTS: list[tuple[re.Pattern, str, dict, str]] = [
      "plan_create", {"goal": "<ziel>", "tasks": ["<task>"]}, "Plan erstellen"),
 ]
 
-# Stage-Ops (0.8.23): die toten Ops (0/2067 Calls: lesson, handoff, next, cleanup) und
-# ihre Geschwister brauchen Trigger. Mehrdeutige Woerter (briefing, lektion, uebergabe,
-# naechster schritt) nur bei Stage-Kontext (stage/stufe/gate) — sonst Fehltreffer.
+# Stage-Ops (0.8.23, bereinigt 0.8.34): die toten Ops lesson/handoff/next sind entfernt
+# (0/2067 Calls) — Hints nur noch fuer die lebenden Ops. Mehrdeutige Woerter (briefing,
+# status, naechster schritt) nur bei Stage-Kontext (stage/stufe/gate) — sonst Fehltreffer.
 _STAGE_CONTEXT_RE = re.compile(r"(?i)\b(stage|stufe|gate)\b")
 
 _STAGE_INTENT_HINTS: list[tuple[re.Pattern, str, dict, str, bool]] = [
-    (re.compile(r"(?i)\b(lektion|lesson|merksatz)\b"), "stage",
-     {"op": "lesson", "lesson": "<merksatz>", "task_id": ""}, "Stage-Lektion festhalten", True),
-    (re.compile(r"(?i)\b(handoff|(ü|ue)bergabe)\b"), "stage",
-     {"op": "handoff", "task_id": ""}, "Stage-Uebergabe", True),
-    (re.compile(r"(?i)n(ä|ae)chste[nr]? schritt|was kommt als n(ä|ae)chstes|wie geht('?s| es) weiter"),
-     "stage", {"op": "next", "task_id": ""}, "Naechster Stage-Schritt", True),
     (re.compile(r"(?i)\bbriefing\b"), "stage",
      {"op": "brief", "task_id": ""}, "Stage-Briefing", True),
     (re.compile(r"(?i)auf welcher stufe|welche stufe|stage.?stand|stage.?status"), "stage",

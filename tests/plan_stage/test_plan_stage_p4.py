@@ -286,27 +286,6 @@ def test_status_metrics_rejects_bad_counters():
 # --- t3: op lesson ----------------------------------------------------------
 
 
-def test_lesson_filters_medium_plus():
-    state = _review_ready()
-    (task_dir(state) / "REVIEW.md").write_text(
-        "# REVIEW\nVerdict: changes\n"
-        "- a.py:1 [high] Guard fehlt\n"
-        "- a.py:2 [low] Stil\n"
-        "- a.py:3 [medium] Test fehlt\n",
-        encoding="utf-8",
-    )
-    result = call(op="lesson", task_id="t1")
-    assert result["ok"] and result["count"] == 2
-    assert "Guard fehlt" in result["lesson"] and "Stil" not in result["lesson"]
-    assert Path(result["path"]).exists()
-
-
-def test_lesson_without_review_errors():
-    call(op="start", task_id="t1", grade="S")
-    result = call(op="lesson", task_id="t1")
-    assert result["ok"] is False and "REVIEW.md" in result["error"]
-
-
 # --- t4: E2E plan_id + worktree + review -----------------------------------
 
 

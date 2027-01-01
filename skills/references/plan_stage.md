@@ -81,14 +81,16 @@ Auto-Advance steuern: `<repo>/.stage.json` `"auto_advance": "SM"` (Default; `"S"
 Grade-Mapping (aus plan_follow-Task): `review_profile=full` oder kind release/deploy/infrastructure -> L;
 review_profile unit-test/api-route/ui-component/security oder kind feature/fix/bugfix/refactor/test -> M; sonst S.
 
-## Tool `stage` (deferred, 15 Ops, Toolset plan_follow)
+## Tool `stage` (deferred, 12 Ops, Toolset plan_follow)
 
-`start` (auch `plan_id=`/`worktree=true`), `current`, `next`, `brief`, `gate`, `advance`, `back`,
-`review` (Delegate-Payload + Nonce), `lesson`, `update` (monoton: files/globs/verify/goal/grade,
-opt_out), `status`, `abort`, `handoff`, `cleanup`, `restart`.
+`start` (auch `plan_id=`/`worktree=true`), `current`, `brief`, `gate`, `advance`, `back`,
+`review` (Delegate-Payload + Nonce), `update` (monoton: files/globs/verify/goal/grade,
+opt_out), `status`, `abort`, `cleanup`, `restart`.
+Tote Ops `next`/`lesson`/`handoff` sind seit 0.8.34 entfernt (0/2067 Calls in 12 Tagen) —
+unbekannt → `Unbekannter op`.
 State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/state.json`
 (Env `STAGE_GATE_DATA_DIR`), atomar unter `.lock`. Task-Ordner enthaelt `BRIEFING.md`,
-`VERIFY.log`, `REVIEW.md`/`REVIEW_PROMPT.md`, `LESSON.md`, `HANDOFF.md`.
+`VERIFY.log`, `REVIEW.md`/`REVIEW_PROMPT.md`.
 Kompakt-Vertraege (A5, 2027-01-01): `op=status` liefert Default die neuesten 25 States
 (`count`/`shown`/`truncated`), `verbose=true` alle; `op=review` liefert Default `prompt`-Pfad,
 `nonce` und `delegate_args` (context_file), `verbose=true` den fertigen `delegate_block`.

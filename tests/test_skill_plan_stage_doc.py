@@ -19,9 +19,11 @@ def test_referenz_datei_existiert_und_deckt_die_regeln_ab():
         "plan_stage_bridge.py", "sessions.json",
     ):
         assert needle in text, f"references/plan_stage.md: {needle!r} fehlt"
-    for op in ("start", "current", "next", "brief", "gate", "advance", "back",
-               "review", "lesson", "status", "abort", "handoff", "cleanup", "restart"):
+    for op in ("start", "current", "brief", "gate", "advance", "back",
+               "review", "update", "status", "abort", "cleanup", "restart"):
         assert f"`{op}`" in text, f"Op {op!r} fehlt in references/plan_stage.md"
+    for op in ("next", "lesson", "handoff"):
+        assert f"`{op}`" in text  # als entfernt dokumentiert (0.8.34)
 
 
 def test_skill_verweist_auf_plan_stage_referenz():

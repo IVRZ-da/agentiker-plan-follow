@@ -16,30 +16,16 @@ def _hint(monkeypatch, msg, task="t1"):
     return hooks._plan_intent_hint({"user_message": msg}, {"task_id": task})
 
 
-def test_lesson_mit_stage_kontext(monkeypatch):
-    hint = _hint(monkeypatch, "Bitte die Stage-Lektion festhalten")
-    assert hint is not None
-    assert '"op":"lesson"' in hint
-    assert '"name":"stage"' in hint
-    assert "tool_call(" in hint
-    assert '"task_id":"t1"' in hint
-
-
-def test_lesson_ohne_kontext_kein_hint(monkeypatch):
-    assert _hint(monkeypatch, "Bitte die Lektion festhalten") is None
-
-
-def test_handoff_mit_und_ohne_kontext(monkeypatch):
-    hint = _hint(monkeypatch, "Mach die Stage-Übergabe")
-    assert hint is not None
-    assert '"op":"handoff"' in hint
-    assert _hint(monkeypatch, "Mach die Übergabe") is None
-
-
-def test_next(monkeypatch):
-    hint = _hint(monkeypatch, "Was ist der nächste Schritt auf dieser Stufe?")
-    assert hint is not None
-    assert '"op":"next"' in hint
+def test_entfernte_ops_haben_keinen_hint(monkeypatch):
+    # 0.8.34 (Welle C1): lesson/handoff/next sind entfernte tote Ops — kein Intent-Hint mehr.
+    for msg in (
+        "Bitte die Stage-Lektion festhalten",
+        "Bitte die Lektion festhalten",
+        "Mach die Stage-Übergabe",
+        "Mach die Übergabe",
+        "Was ist der nächste Schritt auf dieser Stufe?",
+    ):
+        assert _hint(monkeypatch, msg) is None, msg
 
 
 def test_brief(monkeypatch):

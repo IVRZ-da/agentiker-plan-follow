@@ -67,18 +67,18 @@ from .state import (
 logger = logging.getLogger(__name__)
 
 OPS = (
-    "start", "current", "next", "brief", "gate", "advance", "back", "review", "lesson",
-    "update", "status", "abort", "handoff", "cleanup", "restart",
+    "start", "current", "brief", "gate", "advance", "back", "review",
+    "update", "status", "abort", "cleanup", "restart",
 )
 
 STAGE_SCHEMA = {
     "name": "stage",
     "description": (
         "Use when a code task needs the Stage-Gate state machine (Stufe, Gate, Briefing, "
-        "Evidence; stage op=gate|advance|back|update|status|brief|review|lesson|handoff): "
+        "Evidence; stage op=gate|advance|back|update|status|brief|review): "
         "Stage-Gate fuer Code-Aufgaben: Stufen-State-Machine mit ausfuehrbaren Gates "
-        "(verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/next/brief/gate/"
-        "advance/back/review/lesson/update/status/abort/handoff/cleanup/restart; "
+        "(verify, Pfad-Ownership, stale) und Briefing. Ops: start/current/brief/gate/"
+        "advance/back/review/update/status/abort/cleanup/restart; "
         "update erweitert den State monoton (files/globs Union, verify/goal nur wenn leer, "
         "grade nur hoch, opt_out beendet); status filtert per "
         "status=pending|active|done|aborted und plan_id; worktree=true legt ein eigenes git worktree an."
@@ -337,21 +337,6 @@ def _op_current(args: dict) -> dict:
         "next": hint["next"] if info["status"] == "active" else info["status"],
         "next_op": hint["next_op"],
     }
-
-
-def _op_next(args: dict) -> dict:
-    """Ein Call: aktuellen Gate-Stand pruefen und den naechsten Schritt liefern."""
-
-    def read(state: dict) -> dict:
-        refresh_stale(state)
-        hint = _next_hint(state)
-        return {
-            "task_id": state["task_id"], "stage": state["stage"], "status": state["status"],
-            "stale": bool(state.get("stale")), **hint,
-        }
-
-    info = update_state(*_resolve_task(args), mutate=read)
-    return {"ok": True, "op": "next", **info}
 
 
 def _op_brief(args: dict) -> dict:
@@ -735,33 +720,6 @@ def _op_review(args: dict) -> dict:
     return result
 
 
-def _op_lesson(args: dict) -> dict:
-    """REVIEW.md-Findings >= medium -> LESSON.md + Skill-Patch-Vorschlag."""
-    state = load_state(*_resolve_task(args))
-    review = task_dir(state) / "REVIEW.md"
-    if not review.exists():
-        raise StageError("REVIEW.md fehlt — erst Review einsammeln")
-    text = review.read_text(encoding="utf-8", errors="replace")
-    lessons: list[str] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line.startswith("- "):
-            continue
-        match = re.search(r"\[(high|medium|low)\]", line, re.IGNORECASE)
-        if not match or match.group(1).lower() not in ("high", "medium"):
-            continue
-        lessons.append(line[2:].strip())
-    body = "\n".join(f"- {item}" for item in lessons) if lessons else "Keine Findings >= medium."
-    content = f"# LESSON — {state['task_id']}\n\n{body}\n"
-    path = task_dir(state) / "LESSON.md"
-    path.write_text(content, encoding="utf-8")
-    patch_text = f"## Lessons ({state['task_id']})\n\n" + (body if lessons else "- keine")
-    return {
-        "ok": True, "op": "lesson", "task_id": state["task_id"], "count": len(lessons),
-        "path": str(path), "lesson": content, "skill_patch": patch_text,
-    }
-
-
 def _update_list_arg(value):
     if value is None:
         return None
@@ -853,31 +811,6 @@ def _op_abort(args: dict) -> dict:
 
     result = update_state(*_resolve_task(args), mutate=mutate)
     return {"ok": True, "op": "abort", "task_id": result["task_id"], "status": result["status"]}
-
-
-def _op_handoff(args: dict) -> dict:
-    state = load_state(*_resolve_task(args))
-    gate = (state.get("gates") or {}).get(state["stage"]) or {}
-    history = state.get("history") or []
-    lines = [
-        f"# HANDOFF — {state['task_id']} ({now_iso()})",
-        "",
-        f"Stufe: {state['stage']} (Grade {state['grade']}, Status {state['status']})",
-        f"Gate dieser Stufe: {gate.get('status', 'offen')}"
-        + (f" — {gate.get('reason')}" if gate.get("reason") else ""),
-        f"Stale: {state.get('stale')}" + (f" — {state.get('stale_reason')}" if state.get("stale_reason") else ""),
-        f"Repo: {state.get('repo') or '-'}",
-        f"Pfade: {', '.join(state.get('files') or []) or '-'}",
-        f"verify: {state.get('verify') or '-'}",
-    ]
-    if history:
-        last = history[-1]
-        lines.append(f"Letzter Schritt: {last.get('from') or '-'} -> {last.get('to') or '-'} ({last.get('by')})")
-    lines += ["", "Naechster Schritt: stage op=current, dann Gate/Advance wie angezeigt.", ""]
-    path = task_dir(state) / "HANDOFF.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return {"ok": True, "op": "handoff", "path": str(path)}
 
 
 def _op_cleanup(args: dict) -> dict:
@@ -981,17 +914,14 @@ def _op_restart(args: dict) -> dict:
 _HANDLERS: dict[str, Any] = {
     "start": _op_start,
     "current": _op_current,
-    "next": _op_next,
     "brief": _op_brief,
     "gate": _op_gate,
     "advance": _op_advance,
     "back": _op_back,
     "review": _op_review,
-    "lesson": _op_lesson,
     "update": _op_update,
     "status": _op_status,
     "abort": _op_abort,
-    "handoff": _op_handoff,
     "cleanup": _op_cleanup,
     "restart": _op_restart,
 }
@@ -1015,11 +945,22 @@ _ERROR_HINTS: list[tuple[str, str]] = [
 
 
 def _error_call_context(work: Any) -> str:
-    """Fertiges Args-Fragment (task_id/plan_id) fuer Korrektur-Hinweise."""
+    """Fertiges Args-Fragment (task_id/plan_id) fuer Korrektur-Hinweise.
+
+    C5 (2027-01-01): ohne plan_id-Argument die aufgeloeste Bindung (Session/Aktiv-Plan)
+    einsetzen, damit Hinweise nicht "task_id=t1" ohne plan_id zeigen.
+    """
     data = work if isinstance(work, dict) else {}
-    task = str(data.get("task_id") or "").strip() or "<task_id>"
+    task = str(data.get("task_id") or "").strip()
     plan = str(data.get("plan_id") or "").strip()
-    parts = [f"task_id={task}"]
+    if not plan:
+        try:
+            bound_plan, bound_task = _resolve_task(work)
+            plan = str(bound_plan or "").strip()
+            task = task or str(bound_task or "").strip()
+        except StageError:
+            pass
+    parts = [f"task_id={task or '<task_id>'}"]
     if plan:
         parts.append(f"plan_id={plan}")
     return ", ".join(parts)

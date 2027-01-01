@@ -188,7 +188,7 @@ Switch to a different saved plan as the active one. |
 
 | Tool | Description |
 |------|-------------|
-| `stage` | Use when a code task needs the Stage-Gate state machine (Stufe, Gate, Briefing, Evidence; stage op=gate\|advance\|back\|update\|status\|brief\|review\|les... |
+| `stage` | Use when a code task needs the Stage-Gate state machine (Stufe, Gate, Briefing, Evidence; stage op=gate\|advance\|back\|update\|status\|brief\|review): S... |
 
 
 ### Roadmap — Strategic Phases (1 Tools)
