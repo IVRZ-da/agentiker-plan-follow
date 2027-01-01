@@ -230,7 +230,7 @@ def test_review_gate_fails_on_high_finding_even_with_pass():
     assert "[high]" in evidence["high_findings"][0]
 
     (folder / "REVIEW.md").write_text(
-        "# Review\nVerdict: pass\n- tools/b.py:2 [medium] Stil\n"
+        "# Review\nVerdict: pass\n- tools/b.py:2 [medium] Stil\nFindings: 1 medium (keine high)\n"
     )
     assert gates.check_gate(state, "review")[0] == "pass"
 

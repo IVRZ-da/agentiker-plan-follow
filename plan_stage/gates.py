@@ -163,6 +163,12 @@ def high_findings(text: str) -> list[str]:
     return out
 
 
+_REVIEW_CONTENT_RE = re.compile(
+    r"(selbstcheck|self[- ]?check|findings|befunde|gepr(?:ue|ü)ft|pr(?:ue|ü)fung|reviewergebnis)",
+    re.IGNORECASE,
+)
+
+
 def parse_verdict(text: str) -> tuple[str | None, str | None]:
     """(kind, token) aus REVIEW.md — kind ist 'pass', 'changes' oder None."""
     for line in text.splitlines():
@@ -691,6 +697,17 @@ def _review_gate(state: dict) -> tuple[str, str, dict]:
     plan_gate = _plan_review_gate(state)
     if plan_gate is not None:
         return plan_gate
+    grade = str(state.get("grade") or "")
+    source = str((state.get("review") or {}).get("source") or "")
+    # B2 (2027-01-01): Grade L verlangt eine frische Review-Quelle
+    # (plan_follow review_result wurde oben behandelt, sonst subagent_stop-Hook).
+    if grade == "L" and source != "subagent_stop":
+        return (
+            "fail",
+            "Grade L verlangt frisches Review: plan_follow review_result=pass oder "
+            "stage(op=review) + Subagent (subagent_stop) — REVIEW.md allein reicht fuer L nicht",
+            {"source": "gate"},
+        )
     path = task_dir(state) / "REVIEW.md"
     if not path.exists():
         return "fail", "REVIEW.md fehlt (Clean-Context-Review, Verdict pass)", {}
@@ -710,6 +727,16 @@ def _review_gate(state: dict) -> tuple[str, str, dict]:
             evidence,
         )
     if kind == "pass":
+        # B2 (2027-01-01): Verdict allein ist Selbstauskunft ohne Inhalt —
+        # Grade M braucht eine Selbstcheck-/Findings-Sektion (Subagent-Reviews
+        # ausgenommen).
+        if grade == "M" and source != "subagent_stop" and not _REVIEW_CONTENT_RE.search(text):
+            return (
+                "fail",
+                "REVIEW.md ohne Selbstcheck-/Findings-Sektion — 'Verdict: pass' allein zaehlt "
+                "bei Grade M nicht (Selbstcheck, Findings, Geprueft o.ae. ergaenzen)",
+                evidence,
+            )
         return "pass", f"REVIEW verdict {token}", evidence
     if kind == "changes":
         return "fail", f"REVIEW verdict {token}", evidence

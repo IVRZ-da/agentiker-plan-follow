@@ -77,7 +77,9 @@ def test_m_verify_gate_auto_advanced_zu_review_und_done(repo):
     assert second["status"] == "pass" and second["auto_advanced"] is True
     assert second["stage"] == "review"  # M hat nach verify noch die Review-Stufe
 
-    (task_dir(load_state(None, "t1")) / "REVIEW.md").write_text("## Verdict: pass\n", encoding="utf-8")
+    (task_dir(load_state(None, "t1")) / "REVIEW.md").write_text(
+        "## Verdict: pass\n\nSelbstcheck: Tests gruen, keine Findings\n", encoding="utf-8"
+    )
     done = call(op="gate", task_id="t1")
     assert done["status"] == "pass" and done["auto_advanced"] is True
     assert done["task_status"] == "done"

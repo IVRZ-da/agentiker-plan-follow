@@ -115,3 +115,46 @@ def test_invalidiertes_review_ohne_ersatz_zaehlt_am_planende(repo):
     out = _complete(task_id="t1", skip_review=True, skip_review_reason="Stage-Review gruen")
     text = json.dumps(out, ensure_ascii=False)
     assert "invalid" in text.lower() and "Gesamt-Review" in text, out
+
+
+# ── Welle B2 (2027-01-01): Stage-Review substanzieller ───────────────────────
+
+
+def _review_state(grade: str) -> dict:
+    from plan_follow.plan_stage.state import create_state
+
+    state = create_state("r1", grade=grade, repo="", files=[], verify="true")
+    state["stage"] = "review"
+    return state
+
+
+def test_m_review_verdikt_allein_ist_rot():
+    from plan_follow.plan_stage.gates import check_gate
+    from plan_follow.plan_stage.paths import task_dir
+
+    state = _review_state("M")
+    task_dir(state).mkdir(parents=True, exist_ok=True)
+    (task_dir(state) / "REVIEW.md").write_text("Verdict: pass\n", encoding="utf-8")
+    status, reason, _ = check_gate(state, "review")
+    assert status == "fail" and "Selbstcheck" in reason
+
+    (task_dir(state) / "REVIEW.md").write_text(
+        "Verdict: pass\n\nSelbstcheck: Tests gruen, keine Findings\n", encoding="utf-8"
+    )
+    assert check_gate(state, "review")[0] == "pass"
+
+
+def test_l_review_verlangt_frische_quelle():
+    from plan_follow.plan_stage.gates import check_gate
+    from plan_follow.plan_stage.paths import task_dir
+
+    state = _review_state("L")
+    task_dir(state).mkdir(parents=True, exist_ok=True)
+    (task_dir(state) / "REVIEW.md").write_text(
+        "Verdict: pass\n\nSelbstcheck: ok\n", encoding="utf-8"
+    )
+    status, reason, _ = check_gate(state, "review")
+    assert status == "fail" and "Grade L" in reason
+
+    state["review"] = {"source": "subagent_stop"}
+    assert check_gate(state, "review")[0] == "pass"

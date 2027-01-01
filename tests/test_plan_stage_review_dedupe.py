@@ -101,7 +101,9 @@ def test_ohne_review_result_bleibt_der_nonce_pfad_aktiv(temp_plans, stage_dir):
     assert "REVIEW.md fehlt" in out["reason"]
 
     state = bridge.read_stage_state("p-nonce", "T1")
-    (task_dir(state) / "REVIEW.md").write_text("Verdict: pass\n", encoding="utf-8")
+    (task_dir(state) / "REVIEW.md").write_text(
+        "Verdict: pass\n\nSelbstcheck: keine Findings\n", encoding="utf-8"
+    )
     out = _gate("p-nonce")
     assert out["status"] == "pass", out
     assert out["reason"].startswith("REVIEW verdict pass")
@@ -145,6 +147,8 @@ def test_manueller_state_ohne_plan_id_nutzt_REVIEW_md(stage_dir):
     state = create_state("m1", grade="M", repo="", files=[], verify="true")
     state["stage"] = "review"
     task_dir(state).mkdir(parents=True, exist_ok=True)
-    (task_dir(state) / "REVIEW.md").write_text("Verdict: pass\n", encoding="utf-8")
+    (task_dir(state) / "REVIEW.md").write_text(
+        "Verdict: pass\n\nSelbstcheck: keine Findings\n", encoding="utf-8"
+    )
     status, reason, _ = check_gate(state, "review")
     assert status == "pass" and reason.startswith("REVIEW verdict pass")

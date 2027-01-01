@@ -171,7 +171,7 @@ def test_review_verdict_tolerant_runde_header():
 def test_review_verdict_first_line_wins():
     state = _mk("review")
     (task_dir(state) / "REVIEW.md").write_text(
-        "Verdict: pass\n\nRunde 1: verdict: changes (behoben)\n", encoding="utf-8"
+        "Verdict: pass\n\nSelbstcheck: Runde 1 verdict changes (behoben)\n", encoding="utf-8"
     )
     assert gates.check_gate(state, "review")[0] == "pass"
     (task_dir(state) / "REVIEW.md").write_text(

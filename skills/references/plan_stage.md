@@ -105,6 +105,10 @@ Kompakt-Vertraege (A5, 2027-01-01): `op=status` liefert Default die neuesten 25 
 - `verify`: `verify`-Command Exit 0 (Timeout `STAGE_GATE_VERIFY_TIMEOUT`, Default 300 s).
 - `review`: plan_follow `review_result=pass` (Scope-geprueft) hat Vorrang; ohne review_result
   zaehlt `REVIEW.md` mit Verdict `pass` (Nonce-Pfad ueber `stage(op=review)` + `subagent_stop`).
+  Grade M verlangt zusaetzlich eine Selbstcheck-/Findings-Sektion in REVIEW.md (Verdict allein
+  ist rot; Subagent-Reviews ausgenommen); Grade L verlangt eine frische Quelle
+  (plan_follow review_result oder `subagent_stop` — REVIEW.md allein reicht fuer L nicht)
+  (B2, 2027-01-01).
   Findings mit Schwere `high|critical|blocker|error|important` (`[high]`, `severity: high`,
   `"severity": "error"` in issues) machen das Gate rot, auch bei Verdict/Status pass.
 - `release`: verify-Evidence frisch (gleicher Fingerprint), `.stage.json`
