@@ -1515,7 +1515,10 @@ class TestReviewGate:
         tasks = [{"id": "p1", "name": "T1", "files": [],
                   "review_profile": "unit-test"}]
         plan_create_tool({"goal": "Test", "tasks": tasks})
-        result = _parse_result(plan_complete_tool({"task_id": "p1", "skip_review": True}))
+        result = _parse_result(plan_complete_tool({
+            "task_id": "p1", "skip_review": True,
+            "skip_review_reason": "Test-Waiver", "final_review": "Gesamt-Diff geprueft (Test)",
+        }))
         assert result["status"] == "completed"
 
     def test_complete_blocks_with_failed_review(self):

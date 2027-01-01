@@ -62,8 +62,11 @@ def test_truthiness_skip_review_string_false_blockt():
     assert "error" in mit_false, mit_false
     assert "Review not passed" in mit_false["error"]
 
-    # Gegenprobe: echtes True überspringt das Gate.
-    mit_true = _complete(task_id="a", skip_review=True)
+    # Gegenprobe: echtes True ueberspringt das Gate (mit Begruendung + Gesamt-Review am Plan-Ende).
+    mit_true = _complete(
+        task_id="a", skip_review=True,
+        skip_review_reason="Test-Waiver", final_review="Gesamt-Diff geprueft (Test)",
+    )
     assert mit_true.get("status") == "completed", mit_true
 
 

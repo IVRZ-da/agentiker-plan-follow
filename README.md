@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3138 tests · 0.8.32
+> 27 tools · 6 hooks · 13 templates · 3138 tests · 0.8.33
 
-[![Version](https://img.shields.io/badge/version-0.8.32-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3138%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3138%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.32-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3138%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3138%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.32
+**Version:** 0.8.33
 
 **Tests:** 3138 tests
 
@@ -236,6 +236,23 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.33] — 2027-01-01
+
+### Welle B — Review-Kette ehrlich (Analyse references/stage-analyse-2027-01.md)
+
+- **B1a:** `plan_complete(skip_review=true)` auf review-pflichtigem Task ohne bestandenen Review
+  verlangt `skip_review_reason` (war 1.741x leer); sonst `⛔ Review-Begruendung fehlt`.
+- **B1b:** Plan-Ende (letzter offener Task): wenn Tasks `review_waived` sind oder ein
+  `review_invalidated` ohne Ersatz besteht, verlangt `plan_complete` `final_review="<Gesamt-Diff-Ergebnis>"`
+  und schreibt `plan.final_review {at, by, note}` — sonst `⛔ Gesamt-Review fehlt (Plan-Ende)`.
+- **B2:** Stage-Review substanzieller: Grade M verlangt eine Selbstcheck-/Findings-Sektion in
+  `REVIEW.md` (`Verdict: pass` allein ist rot; Subagent-Reviews ausgenommen); Grade L verlangt eine
+  frische Quelle (`plan_follow review_result` oder `subagent_stop`) — `REVIEW.md` allein reicht nicht.
+- `op=review`-Antwort nennt den Nonce-Fallback (REVIEW.md selbst oder op=review wiederholen).
+- Schema `plan_complete`: `skip_review_reason` (Pflicht-Hinweis), `final_review` neu.
+- Tests: `tests/test_stage_welle_b.py` (7), `test_review_audit.py` auf den neuen Vertrag;
+  REVIEW.md-Fixtures der plan_stage-Suite mit Selbstcheck-Zeile.
+
 ## [0.8.32] — 2027-01-01
 
 ### Welle A — Stage-Alltagsreibung (Analyse references/stage-analyse-2027-01.md)
@@ -261,27 +278,6 @@ Validate the integrity of a plan. |
 
 ### Bug-Hunt R19 Welle 4 — Dashboard/Report (B2-B9) + Intent-Hints (C5)
 
-
-## [0.8.30] — 2026-12-31
-
-### Bug-Hunt R19 Welle 3 — Policy-P3 (A2/A6/A8/A9/A10/A11/A12/A13)
-
-- **R19-A2/A6/A13:** fd-/Clobber-Redirects (`1>`, `2>`, `&>`, `>|`, `1>>`) sind Schreibziele;
-  /tmp-Exemption prueft nur echte Ziele (kein FP durch /etc-Lesen, relative Ziele blocken);
-  `dd of=/dev/null` frei; Shell-Flags wie `-lc` werden als `-c` gewertet; git
-  apply/restore/checkout/reset --hard/clean/rm/mv/switch, find -delete/-exec, xargs, env/sudo,
-  bash -c, python -c und `ln -s` blocken ohne aktiven Plan.
-- **R19-A8:** Stage-Terminal-Guard strukturell (nur Pfadargumente, die expandiert im
-  Stage-Store liegen und `.json` enden; `${HOME}` funktioniert) — Textnemungen loesen keinen
-  Ersatz mehr aus.
-- **R19-A9:** Schreibzugriffe auf Plan-Store-JSON (write_file/patch/V4A/flat code_*-Tools/
-  terminal) werden IMMER blockiert (auch mit aktivem Plan) mit Hinweis auf plan-Tools.
-- **R19-A10:** `search_files` auf `plans/templates` bleibt frei (wie classify_path).
-- **R19-A11:** execute_code mit hermes_tools-Schreibaufruf und skill_manage-Schreibops
-  blocken ohne aktiven Plan; rein lesende Aufrufe und exempt-Pfade frei.
-- **R19-A12:** `_bool_setting` behandelt numerische Config-Werte (0 -> False, 1 -> True).
-- Tests: `tests/test_bughunt_r19_welle3.py` (44 Tests); Findings 0fdaec6f/0dda4c3e/5574f7e5/
-  0036c017/86ed895e/3837101e/c12bd56f/5b81b000 in Session 6ee51d98-9cb auf fixed.
 
 <!-- END README_AUTO -->
 
