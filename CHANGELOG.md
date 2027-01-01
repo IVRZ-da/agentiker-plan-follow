@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.32] — 2027-01-01
+
+### Welle A — Stage-Alltagsreibung (Analyse references/stage-analyse-2027-01.md)
+
+- **A1 Auto-Advance Grade M:** Gruenes Gate wechselt bei Grade M die Stufe automatisch
+  (Default; `.stage.json` `"auto_advance": "SM"`; `"S"` nur S, `"SML"`/`true` alle,
+  `""`/`false` aus). `stage(op=gate, advance=true|false)` uebersteuert pro Aufruf;
+  Grade L bleibt manuell. (`plan_stage/tool.py`, `plan_stage/gates.py`, Schema-Property `advance`.)
+- **A2 Scope-Fail-Payload:** rotes implement-Gate liefert `suggested` = fertiger
+  `stage(op=update, files=[bisherige+Offender])`-Aufruf und `next` nennt ihn.
+- **A3 Opt-out-Auskunft:** `gate`/`current` auf bewusst stagelose Tasks (`kind` in OFF_KINDS
+  oder `stage=false`) antworten `ok:true, opted_out:true, status:"no_stage"` statt
+  „Kein Stage-State“ — Code-Task ohne State bleibt Fehler.
+- **A4 Fehlertexte:** `back`/`abort` ohne `reason` nennen ein Beispiel; `restart` auf aktivem
+  Task nennt die zulaessigen Wege; `start` auf bestehendem State nennt `status`/`abort`/`restart`.
+- **A5 Kompakt-Vertraege:** `op=status` Default neueste 25 States (`count`/`shown`/`truncated`,
+  `verbose=true` alle); `op=review` Default `prompt`-Pfad + `nonce` + `delegate_args`,
+  `verbose=true` liefert den `delegate_block` (Diff-Volltext).
+- Tests: `tests/test_stage_welle_a.py` (27 Faelle), plan_stage-Suite an den neuen
+  M-Auto-Vertrag angepasst (`advance=False` wo der manuelle Pfad gemeint ist).
+
 ## [0.8.31] — 2027-01-01
 
 ### Bug-Hunt R19 Welle 4 — Dashboard/Report (B2-B9) + Intent-Hints (C5)

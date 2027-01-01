@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3131 tests · 0.8.31
+> 27 tools · 6 hooks · 13 templates · 3131 tests · 0.8.32
 
-[![Version](https://img.shields.io/badge/version-0.8.31-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3131%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.32-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3131%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.31-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3131%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.32-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3131%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.31
+**Version:** 0.8.32
 
 **Tests:** 3131 tests
 
@@ -236,6 +236,27 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.32] — 2027-01-01
+
+### Welle A — Stage-Alltagsreibung (Analyse references/stage-analyse-2027-01.md)
+
+- **A1 Auto-Advance Grade M:** Gruenes Gate wechselt bei Grade M die Stufe automatisch
+  (Default; `.stage.json` `"auto_advance": "SM"`; `"S"` nur S, `"SML"`/`true` alle,
+  `""`/`false` aus). `stage(op=gate, advance=true|false)` uebersteuert pro Aufruf;
+  Grade L bleibt manuell. (`plan_stage/tool.py`, `plan_stage/gates.py`, Schema-Property `advance`.)
+- **A2 Scope-Fail-Payload:** rotes implement-Gate liefert `suggested` = fertiger
+  `stage(op=update, files=[bisherige+Offender])`-Aufruf und `next` nennt ihn.
+- **A3 Opt-out-Auskunft:** `gate`/`current` auf bewusst stagelose Tasks (`kind` in OFF_KINDS
+  oder `stage=false`) antworten `ok:true, opted_out:true, status:"no_stage"` statt
+  „Kein Stage-State“ — Code-Task ohne State bleibt Fehler.
+- **A4 Fehlertexte:** `back`/`abort` ohne `reason` nennen ein Beispiel; `restart` auf aktivem
+  Task nennt die zulaessigen Wege; `start` auf bestehendem State nennt `status`/`abort`/`restart`.
+- **A5 Kompakt-Vertraege:** `op=status` Default neueste 25 States (`count`/`shown`/`truncated`,
+  `verbose=true` alle); `op=review` Default `prompt`-Pfad + `nonce` + `delegate_args`,
+  `verbose=true` liefert den `delegate_block` (Diff-Volltext).
+- Tests: `tests/test_stage_welle_a.py` (27 Faelle), plan_stage-Suite an den neuen
+  M-Auto-Vertrag angepasst (`advance=False` wo der manuelle Pfad gemeint ist).
+
 ## [0.8.31] — 2027-01-01
 
 ### Bug-Hunt R19 Welle 4 — Dashboard/Report (B2-B9) + Intent-Hints (C5)
@@ -261,16 +282,6 @@ Validate the integrity of a plan. |
 - **R19-A12:** `_bool_setting` behandelt numerische Config-Werte (0 -> False, 1 -> True).
 - Tests: `tests/test_bughunt_r19_welle3.py` (44 Tests); Findings 0fdaec6f/0dda4c3e/5574f7e5/
   0036c017/86ed895e/3837101e/c12bd56f/5b81b000 in Session 6ee51d98-9cb auf fixed.
-
-## [0.8.29] — 2026-12-31
-
-### Coverage-Fix zu 0.8.28 (R19 Welle 2)
-
-- 0.8.28 verfehlte das Coverage-Gate (92.91 % < 93 %), weil der neue Shell-Parser in
-  `policy.py` (Wrapper, git-Schreibops, find -delete/-exec, xargs, sed -e, tee, dd, python -c,
-  V4A-Pfade) nur teilweise getestet war. `tests/test_bughunt_r19_welle2.py` deckt diese
-  Branches jetzt ab (30 zusaetzliche Faelle, inkl. Negativfaelle); Gesamt-Coverage 93.13 %.
-  0.8.28 ist funktional identisch, 0.8.29 ersetzt das Release.
 
 <!-- END README_AUTO -->
 
