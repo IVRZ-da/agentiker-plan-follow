@@ -93,7 +93,7 @@ def test_op_gate_records_telemetry_and_duration(repo):
     save_state(state)
     (repo / "a.py").write_text("print('x')\n", encoding="utf-8")
 
-    gate = call(op="gate", task_id="t1")
+    gate = call(op="gate", task_id="t1", advance=False)
     assert gate["status"] == "pass"
     assert isinstance(gate["duration_s"], (int, float)) and gate["duration_s"] >= 0
     loaded = load_state(None, "t1")

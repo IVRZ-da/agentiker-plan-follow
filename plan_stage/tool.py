@@ -104,6 +104,13 @@ STAGE_SCHEMA = {
                 "type": "boolean",
                 "description": "op=update: Stage-Gate fuer den Task beenden (Status aborted)",
             },
+            "advance": {
+                "type": "boolean",
+                "description": (
+                    "op=gate: bei gruenem Gate sofort weiter (true erzwingt, false verbietet; "
+                    "sonst gilt .stage.json auto_advance, Default Grade S+M automatisch)"
+                ),
+            },
         },
         "required": ["op"],
     },
@@ -342,8 +349,23 @@ def _op_brief(args: dict) -> dict:
     return {"ok": True, "op": "brief", "path": str(path), "brief": render_brief(state)}
 
 
+def _advance_arg(args: dict) -> bool | None:
+    """op=gate(advance=...): True erzwingt Auto-Advance, False verbietet ihn, None = Config."""
+    value = args.get("advance")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("1", "true", "yes"):
+            return True
+        if text in ("0", "false", "no"):
+            return False
+    return None
+
+
 def _op_gate(args: dict) -> dict:
     plan_id, task_id = _resolve_task(args)
+    advance_arg = _advance_arg(args)
     state = load_state(plan_id, task_id)
     if state["status"] != "active":
         raise StageError(f"Task ist {state['status']} — kein Gate mehr")
@@ -419,14 +441,21 @@ def _op_gate(args: dict) -> dict:
                     "digest": review_digest, "verdict": review_kind or "unknown", "at": now_iso(),
                 }
         fresh.setdefault("gates", {})[stage] = final_entry
-        # p1f: Grade S laeuft bei gruenem Gate automatisch weiter (kein
-        # manuelles advance). M/L bleiben manuell — dort ist der Stufenwechsel
-        # der gewollte Kontext-Rollover.
+        # Auto-Advance (A1 2027-01-01): Default Grade S+M (`.stage.json`
+        # auto_advance, Default "SM"; "S" nur S, "SML" alle, ""/false aus).
+        # Grade L bleibt manuell; op=gate(advance=true|false) uebersteuert
+        # pro Aufruf.
         auto_advanced = False
+        auto_grades = str((load_config(fresh.get("repo") or "") or {}).get("auto_advance") or "")
+        auto_wanted = str(fresh.get("grade") or "") in auto_grades
+        if advance_arg is True:
+            auto_wanted = True
+        elif advance_arg is False:
+            auto_wanted = False
         if (
             final_entry["status"] == "pass"
             and not fresh.get("stale")
-            and str(fresh.get("grade") or "") == "S"
+            and auto_wanted
             and fresh.get("status") == "active"
         ):
             advance_state(fresh)

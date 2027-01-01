@@ -107,12 +107,12 @@ def test_state_without_base_head_still_valid(repo):
 def test_back_from_review_defaults_to_implement(repo):
     call(op="start", task_id="t1", grade="M", repo=str(repo), files=["a.py"], verify="true")
     (task_dir(load_state(None, "t1")) / "NOTES.md").write_text("n\n")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     call(op="advance", task_id="t1")
     (repo / "a.py").write_text("print('x')\n")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     call(op="advance", task_id="t1")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     call(op="advance", task_id="t1")
     assert call(op="current", task_id="t1")["stage"] == "review"
     back = call(op="back", task_id="t1", reason="review finding")
@@ -123,15 +123,15 @@ def test_back_resets_gates(repo):
     call(op="start", task_id="t1", grade="M", repo=str(repo), files=["a.py"], verify="true")
     tdir = task_dir(load_state(None, "t1"))
     (tdir / "NOTES.md").write_text("n\n")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     call(op="advance", task_id="t1")
     (repo / "a.py").write_text("print('x')\n")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     call(op="advance", task_id="t1")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     call(op="advance", task_id="t1")
     (tdir / "REVIEW.md").write_text("## Verdict: changes\n")
-    assert call(op="gate", task_id="t1")["status"] == "fail"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "fail"
     back = call(op="back", task_id="t1", reason="review finding")
     assert back["ok"] and back["stage"] == "implement"
     state = load_state(None, "t1")
@@ -140,7 +140,7 @@ def test_back_resets_gates(repo):
     assert "review" not in state["gates"]
     blocked = call(op="advance", task_id="t1")
     assert blocked["ok"] is False and "Gate" in blocked["error"]
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     assert call(op="advance", task_id="t1")["stage"] == "verify"
 
 

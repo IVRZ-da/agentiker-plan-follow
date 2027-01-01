@@ -71,8 +71,12 @@ Abschluss (`plan_complete`) ist erst nach dem gruenen Gate der letzten Stufe moe
 | Grade | Stufen | Weiter |
 |---|---|---|
 | S | implement -> verify | gruenes Gate advance't automatisch (`auto_advanced: true`) |
-| M | understand -> implement -> verify -> review | manuell (`advance`) |
-| L | understand -> design -> implement -> verify -> review -> release | manuell |
+| M | understand -> implement -> verify -> review | gruenes Gate advance't automatisch (Default; abschaltbar) |
+| L | understand -> design -> implement -> verify -> review -> release | manuell (`advance`) |
+
+Auto-Advance steuern: `<repo>/.stage.json` `"auto_advance": "SM"` (Default; `"S"` nur S,
+`"SML"`/`true` alle, `""`/`false` aus; ungueltig -> Default) und pro Aufruf
+`stage(op=gate, advance=true|false)` (uebersteuert die Config).
 
 Grade-Mapping (aus plan_follow-Task): `review_profile=full` oder kind release/deploy/infrastructure -> L;
 review_profile unit-test/api-route/ui-component/security oder kind feature/fix/bugfix/refactor/test -> M; sonst S.

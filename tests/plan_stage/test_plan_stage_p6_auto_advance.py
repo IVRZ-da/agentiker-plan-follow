@@ -1,4 +1,4 @@
-"""p1f: Grade S auto-advance bei gruenem Gate; M/L bleiben manuell."""
+"""Auto-Advance (p1f/A1): Grade S und M advance'n bei gruenem Gate automatisch; L manuell."""
 
 from __future__ import annotations
 
@@ -65,13 +65,27 @@ def test_s_rotes_verify_gate_advanced_nicht(repo):
     assert load_state(None, "t1")["status"] == "active"
 
 
-def test_m_bleibt_manuell(repo):
+def test_m_advanced_default(repo):
     state = create_state("t1", grade="M", repo=str(repo), files=["a.py"], verify="true")
     state["stage"] = "implement"
     save_state(state)
     (repo / "a.py").write_text("print('x')\n", encoding="utf-8")
 
     first = call(op="gate", task_id="t1")
+    assert first["status"] == "pass"
+    assert first["auto_advanced"] is True
+    assert first["stage"] == "verify"
+    assert first["next"] == "auto-advanced auf 'verify' — stage op=gate"
+    assert load_state(None, "t1")["stage"] == "verify"
+
+
+def test_m_mit_advance_false_bleibt_manuell(repo):
+    state = create_state("t1", grade="M", repo=str(repo), files=["a.py"], verify="true")
+    state["stage"] = "implement"
+    save_state(state)
+    (repo / "a.py").write_text("print('x')\n", encoding="utf-8")
+
+    first = call(op="gate", task_id="t1", advance=False)
     assert first["status"] == "pass"
     assert first["auto_advanced"] is False
     assert first["stage"] == "implement"

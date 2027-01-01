@@ -140,7 +140,7 @@ def test_current_reports_stale_after_edit_with_verify_pass(repo):
     state["stage"] = "verify"
     save_state(state)
     (repo / "a.py").write_text("print('x')\n")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     (repo / "a.py").write_text("print('y')\n")
     current = call(op="current", task_id="t1")
     assert current["stale"] is True and current["stage"] == "verify"
@@ -273,7 +273,7 @@ def test_next_op_gate_pass_suggests_advance(repo):
     first = call(op="next", task_id="t1")
     assert first["ok"] and first["next_op"] == "gate"
     assert first["next"] == "stage op=gate task_id=t1"
-    call(op="gate", task_id="t1")
+    call(op="gate", task_id="t1", advance=False)
     second = call(op="next", task_id="t1")
     assert second["next_op"] == "advance"
     assert second["next"] == "stage op=advance task_id=t1"
@@ -283,7 +283,7 @@ def test_next_op_gate_pass_suggests_advance(repo):
 def test_advance_returns_deliverable_next(repo):
     _m_at_implement(repo)
     (repo / "a.py").write_text("print('x')\n")
-    call(op="gate", task_id="t1")
+    call(op="gate", task_id="t1", advance=False)
     advanced = call(op="advance", task_id="t1")
     assert advanced["deliverable"].startswith("EVIDENCE")
     assert advanced["next"].startswith("stage op=gate task_id=t1")
@@ -347,7 +347,7 @@ def test_ops_default_to_active_task(repo):
     _m_at_implement(repo)
     (repo / "a.py").write_text("print('x')\n")
     assert call(op="current")["task_id"] == "t1"
-    assert call(op="gate")["status"] == "pass"
+    assert call(op="gate", advance=False)["status"] == "pass"
     assert call(op="advance")["stage"] == "verify"
     assert call(op="brief")["ok"] is True
     assert call(op="handoff")["ok"] is True
@@ -363,7 +363,7 @@ def test_missing_task_returns_error():
 def test_back_moves_stage_and_requires_reason(repo):
     _m_at_implement(repo)
     (repo / "a.py").write_text("print('x')\n")
-    assert call(op="gate", task_id="t1")["status"] == "pass"
+    assert call(op="gate", task_id="t1", advance=False)["status"] == "pass"
     assert call(op="advance", task_id="t1")["stage"] == "verify"
     missing = call(op="back", task_id="t1")
     assert missing["ok"] is False and "reason" in missing["error"]

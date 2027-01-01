@@ -184,10 +184,34 @@ _RELEASE_DEFAULTS = {
     "build_command": "",
     "build_timeout_s": 0,
 }
+_AUTO_ADVANCE_DEFAULT = "SM"
 _CONFIG_DEFAULTS = {
     "strictness": "warn", "grade": "", "verify": "", "skip_paths": [],
+    "auto_advance": _AUTO_ADVANCE_DEFAULT,
     "release": _RELEASE_DEFAULTS,
 }
+
+
+def _normalize_auto_advance(value) -> str:
+    """`.stage.json` auto_advance: bool/str -> Teilmenge von 'SML' in fester Reihenfolge.
+
+    Default "SM" (Grade S und M advance'n bei gruenem Gate automatisch, Grade L manuell).
+    "" (auch false/"none"/"off") schaltet ab; true/"all" = "SML"; ungueltig -> Default.
+    """
+    if isinstance(value, bool):
+        return "SML" if value else ""
+    if not isinstance(value, str):
+        return _AUTO_ADVANCE_DEFAULT
+    text = value.strip().upper()
+    if text in ("", "NONE", "OFF", "FALSE", "0"):
+        return ""
+    if text in ("TRUE", "1", "ALL"):
+        return "SML"
+    if text and set(text) <= {"S", "M", "L"}:
+        return "".join(grade for grade in "SML" if grade in text)
+    return _AUTO_ADVANCE_DEFAULT
+
+
 DEFAULT_SKIP_PATHS = (
     "__pycache__/**",
     "**/__pycache__/**",
@@ -226,6 +250,7 @@ def load_config(repo: str | None) -> dict:
     cfg.update({k: v for k, v in data.items() if k in _CONFIG_DEFAULTS})
     if cfg["strictness"] not in ("off", "warn", "enforce"):
         cfg["strictness"] = "warn"
+    cfg["auto_advance"] = _normalize_auto_advance(cfg.get("auto_advance"))
     release = dict(defaults["release"])
     raw_release = data.get("release")
     if isinstance(raw_release, dict):
