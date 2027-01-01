@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3148 tests · 0.8.33
+> 27 tools · 6 hooks · 13 templates · 3148 tests · 0.8.34
 
-[![Version](https://img.shields.io/badge/version-0.8.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3148%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.34-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3148%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.33-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3148%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.34-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3148%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.33
+**Version:** 0.8.34
 
 **Tests:** 3148 tests
 
@@ -236,6 +236,25 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.34] — 2027-01-01
+
+### Welle C — Aufraeumen (Analyse references/stage-analyse-2027-01.md)
+
+- **C1:** tote Ops `next`/`lesson`/`handoff` entfernt (0/2067 Calls in 12 Tagen) — 12 Ops
+  bleiben; Schema, Intent-Hints, Doku und Tests bereinigt; Fehlerhinweise loesen die plan_id
+  ueber die Bindung auf (`_error_call_context`, C5).
+- **C2:** `plan_admin(op=stage_stats)` — read-only Stage-Aggregat: Gate-Raten je Stufe,
+  Top-10-Fail-Reasons, Verify-Dauern (mean/max), Review-Waived-Quote aus den Plaenen,
+  offene States (Deckel 20).
+- **C3:** `stage(op=cleanup, dry_run=true)` und Orphan-Erkennung (Plan fehlt oder Task nicht
+  mehr im Plan -> `orphan=true`, State-Ordner wird entfernt); `pending` erlaubt, `active`
+  verweigert weiterhin.
+- **C4:** `scripts/release_preflight.sh` (Version, README aktuell, volle Suite) als Verify
+  VOR Tag/Push; Releases laufen durchs Stage-Gate (kein pauschales `stage: false`; Doku in
+  `skills/references/plan_stage.md`).
+- Tests: `tests/test_stage_welle_c.py` (16 Faelle), Anpassungen fuer entfernte Ops
+  (intent_hints, tool, p4, skill-Doku).
+
 ## [0.8.33] — 2027-01-01
 
 ### Welle B — Review-Kette ehrlich (Analyse references/stage-analyse-2027-01.md)
@@ -273,11 +292,6 @@ Validate the integrity of a plan. |
   `verbose=true` liefert den `delegate_block` (Diff-Volltext).
 - Tests: `tests/test_stage_welle_a.py` (27 Faelle), plan_stage-Suite an den neuen
   M-Auto-Vertrag angepasst (`advance=False` wo der manuelle Pfad gemeint ist).
-
-## [0.8.31] — 2027-01-01
-
-### Bug-Hunt R19 Welle 4 — Dashboard/Report (B2-B9) + Intent-Hints (C5)
-
 
 <!-- END README_AUTO -->
 

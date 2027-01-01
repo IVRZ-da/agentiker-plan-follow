@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.34] — 2027-01-01
+
+### Welle C — Aufraeumen (Analyse references/stage-analyse-2027-01.md)
+
+- **C1:** tote Ops `next`/`lesson`/`handoff` entfernt (0/2067 Calls in 12 Tagen) — 12 Ops
+  bleiben; Schema, Intent-Hints, Doku und Tests bereinigt; Fehlerhinweise loesen die plan_id
+  ueber die Bindung auf (`_error_call_context`, C5).
+- **C2:** `plan_admin(op=stage_stats)` — read-only Stage-Aggregat: Gate-Raten je Stufe,
+  Top-10-Fail-Reasons, Verify-Dauern (mean/max), Review-Waived-Quote aus den Plaenen,
+  offene States (Deckel 20).
+- **C3:** `stage(op=cleanup, dry_run=true)` und Orphan-Erkennung (Plan fehlt oder Task nicht
+  mehr im Plan -> `orphan=true`, State-Ordner wird entfernt); `pending` erlaubt, `active`
+  verweigert weiterhin.
+- **C4:** `scripts/release_preflight.sh` (Version, README aktuell, volle Suite) als Verify
+  VOR Tag/Push; Releases laufen durchs Stage-Gate (kein pauschales `stage: false`; Doku in
+  `skills/references/plan_stage.md`).
+- Tests: `tests/test_stage_welle_c.py` (16 Faelle), Anpassungen fuer entfernte Ops
+  (intent_hints, tool, p4, skill-Doku).
+
 ## [0.8.33] — 2027-01-01
 
 ### Welle B — Review-Kette ehrlich (Analyse references/stage-analyse-2027-01.md)
