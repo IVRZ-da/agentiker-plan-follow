@@ -57,3 +57,67 @@ def test_enrich_haengt_plan_id_an_hinweis(monkeypatch):
         "Kein Stage-State fuer 't1' — erst stage(op=start)", {"task_id": "t1"}
     )
     assert "plan_id=p-y" in msg and "Hinweis:" in msg
+
+
+# ── Welle C2 (2027-01-01): Stage-Aggregat plan_admin op=stage_stats ──────────
+
+
+def test_stage_stats_aggregat():
+    from plan_follow.plan_admin import plan_admin_tool
+    from plan_follow.plan_stage.state import create_state, save_state
+    from plan_follow.tools.plan_mgmt import stage_stats
+
+    s1 = create_state("a1", plan_id="p1", grade="M", repo="", files=["a.py"], verify="true")
+    s1["gates"] = {
+        "verify": {"status": "pass", "duration_s": 2.0},
+        "review": {"status": "fail", "reason": "REVIEW.md ohne verdict"},
+    }
+    save_state(s1)
+    s2 = create_state("a2", plan_id="p1", grade="S", repo="", files=[], verify="true")
+    s2["gates"] = {
+        "verify": {"status": "fail", "reason": "verify exit 1"},
+        "implement": {"status": "fail",
+                      "reason": "Pfade ausserhalb der Deklaration geaendert: b.py"},
+    }
+    s2["status"] = "done"
+    save_state(s2)
+    s3 = create_state("a3", grade="L", repo="", files=[], verify="true")
+    save_state(s3)
+
+    out = stage_stats()
+    assert out["status"] == "ok"
+    assert out["states"]["total"] == 3
+    assert out["states"]["by_status"]["done"] == 1
+    assert out["states"]["by_status"]["active"] == 2
+    assert out["states"]["by_grade"]["L"] == 1
+    assert out["gates"]["verify"]["pass"] == 1 and out["gates"]["verify"]["fail"] == 1
+    assert out["gates"]["verify"]["fail_rate_pct"] == 50.0
+    reasons = [item["reason"] for item in out["fail_reasons"]]
+    assert "verify exit 1" in reasons
+    assert "Pfade ausserhalb der Deklaration geaendert" in reasons
+    assert out["durations"]["verify"] == {"n": 1, "mean_s": 2.0, "max_s": 2.0}
+    assert out["open_states_total"] == 2 and len(out["open_states"]) == 2
+    via_tool = json.loads(plan_admin_tool({"op": "stage_stats"}))
+    assert via_tool is not None
+
+
+def test_stage_stats_waived_quote(tmp_path, monkeypatch):
+    from plan_follow.tools import base as base_mod
+    from plan_follow.tools.plan_mgmt import stage_stats
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    (plans / "p1.json").write_text(json.dumps({"tasks": {
+        "t1": {"review_profile": "unit-test", "review_result": {"status": "passed"}},
+        "t2": {"review_profile": "unit-test", "review_waived": {"reason": "x"}},
+        "t3": {"review_profile": "none"},
+        "t4": {"review_profile": "full",
+               "review_invalidated": {"reason": "scope_changed"}},
+    }}), encoding="utf-8")
+    (plans / "plans_index.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(base_mod, "resolve_plans_dir", lambda: plans)
+
+    review = stage_stats()["review_waived"]
+    assert review["tasks_with_profile"] == 3
+    assert review["passed"] == 1 and review["waived"] == 1 and review["invalidated"] == 1
+    assert review["waived_quote_pct"] == 33.3

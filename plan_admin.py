@@ -20,6 +20,7 @@ from .tools.plan_mgmt import (
     plan_admin_analyze_tool,
     plan_admin_stats_tool,
     plan_archive_stale_tool,
+    stage_stats_tool,
 )
 
 _ADMIN_OPS = {
@@ -29,15 +30,16 @@ _ADMIN_OPS = {
     "archive_stale": plan_archive_stale_tool,
     "analyze": plan_admin_analyze_tool,
     "stats": plan_admin_stats_tool,
+    "stage_stats": stage_stats_tool,
 }
 
 
 def plan_admin_tool(args: dict, **kwargs) -> str:
-    """Dispatcher: op=export | diff | template | archive_stale | analyze | stats."""
+    """Dispatcher: op=export | diff | template | archive_stale | analyze | stats | stage_stats."""
     op = str(args.get("op") or "").strip().lower()
     handler = _ADMIN_OPS.get(op)
     if handler is None:
         return fmt_err(
-            "plan_admin: op required (export | diff | template | archive_stale | analyze | stats)"
+            "plan_admin: op required (export | diff | template | archive_stale | analyze | stats | stage_stats)"
         )
     return handler(args, **kwargs)

@@ -965,6 +965,115 @@ def plan_stats(plan_id: str = "") -> dict:
     }
 
 
+def stage_stats_tool(args: dict, **kwargs) -> str:
+    """Tool-Wrapper: plan_admin(op=stage_stats) — read-only Stage-Aggregat (0.8.34)."""
+    result = stage_stats()
+    if result.get("status") == "error":
+        return fmt_err(str(result.get("message") or "stage_stats fehlgeschlagen"),
+                       title="⛔ stage_stats")
+    return fmt_ok(result)
+
+
+def stage_stats() -> dict:
+    """Read-only Aggregat ueber alle Stage-States (C2, 0.8.34).
+
+    Gate-Raten je Stufe, Top-Fail-Reasons, Verify-Dauern, Review-Waived-Quote aus den
+    plan_follow-Plaenen, offene States (Deckel 20).
+    """
+    from ..plan_stage.state import list_states
+
+    states = list_states(limit=None)
+    status_counts: dict[str, int] = {}
+    grade_counts: dict[str, int] = {}
+    gate_counts: dict[str, dict[str, int]] = {}
+    fail_reasons: dict[str, int] = {}
+    durations: dict[str, list[float]] = {}
+    open_states: list[dict] = []
+    for state in states:
+        status = str(state.get("status") or "?")
+        status_counts[status] = status_counts.get(status, 0) + 1
+        grade = str(state.get("grade") or "?")
+        grade_counts[grade] = grade_counts.get(grade, 0) + 1
+        for stage, gate in (state.get("gates") or {}).items():
+            if not isinstance(gate, dict):
+                continue
+            counts = gate_counts.setdefault(stage, {"pass": 0, "fail": 0})
+            gate_status = str(gate.get("status") or "offen")
+            counts[gate_status] = counts.get(gate_status, 0) + 1
+            if gate_status == "fail":
+                raw = str(gate.get("reason") or "?").strip()
+                key = raw.split(":", 1)[0].split("—", 1)[0].strip()[:60] or "?"
+                fail_reasons[key] = fail_reasons.get(key, 0) + 1
+            duration = gate.get("duration_s")
+            if isinstance(duration, (int, float)) and duration > 0:
+                durations.setdefault(stage, []).append(float(duration))
+        if status in ("active", "pending"):
+            open_states.append({
+                "task_id": state.get("task_id"), "plan_id": state.get("plan_id"),
+                "stage": state.get("stage"), "status": status,
+                "updated_at": state.get("updated_at"),
+            })
+    gates: dict[str, dict] = {}
+    for stage, counts in sorted(gate_counts.items()):
+        runs = counts["pass"] + counts["fail"]
+        gates[stage] = {
+            "pass": counts["pass"], "fail": counts["fail"], "runs": runs,
+            "fail_rate_pct": round(100.0 * counts["fail"] / runs, 1) if runs else 0.0,
+        }
+    duration_summary = {
+        stage: {
+            "n": len(values),
+            "mean_s": round(sum(values) / len(values), 2),
+            "max_s": round(max(values), 2),
+        }
+        for stage, values in sorted(durations.items())
+    }
+    # Review-Waived-Quote aus den plan_follow-Plaenen (Tasks mit review_profile != none)
+    review = {"tasks_with_profile": 0, "passed": 0, "waived": 0, "invalidated": 0}
+    try:
+        from .base import resolve_plans_dir
+
+        for plan_file in sorted(resolve_plans_dir().glob("*.json")):
+            if plan_file.name == "plans_index.json":
+                continue
+            try:
+                data = json.loads(plan_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            for task in (data.get("tasks") or {}).values():
+                if not isinstance(task, dict):
+                    continue
+                if str(task.get("review_profile") or "none") in ("none", ""):
+                    continue
+                review["tasks_with_profile"] += 1
+                result = task.get("review_result")
+                if isinstance(result, dict) and result.get("status") == "passed":
+                    review["passed"] += 1
+                if task.get("review_waived"):
+                    review["waived"] += 1
+                if task.get("review_invalidated"):
+                    review["invalidated"] += 1
+    except Exception:  # noqa: BLE001 — Plan-Quote ist Bonus, Aggregat steht
+        pass
+    review["waived_quote_pct"] = (
+        round(100.0 * review["waived"] / review["tasks_with_profile"], 1)
+        if review["tasks_with_profile"] else 0.0
+    )
+    return {
+        "status": "ok",
+        "states": {"total": len(states), "by_status": status_counts, "by_grade": grade_counts},
+        "gates": gates,
+        "fail_reasons": [
+            {"reason": reason, "count": count}
+            for reason, count in sorted(fail_reasons.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+        ],
+        "durations": duration_summary,
+        "review_waived": review,
+        "open_states": open_states[:20],
+        "open_states_total": len(open_states),
+    }
+
+
 def plan_admin_stats_tool(args: dict, **kwargs) -> str:
     """Tool-Wrapper: plan_admin(op=stats, plan_id=...)."""
     result = plan_stats(plan_id=str(args.get("plan_id") or ""))
