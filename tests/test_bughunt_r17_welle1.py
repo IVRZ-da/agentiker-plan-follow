@@ -132,14 +132,14 @@ def _write_notes(plan_id: str, task_id: str, text: str = "notes: a.py\n") -> Non
 
 
 def _finde_stufe_bis_review(plan_id: str, task_id: str, repo) -> None:
-    """Stage-State ueber understand/implement/verify bis review durchspielen."""
+    """Stage-State ueber understand/implement/verify bis review durchspielen (manuell)."""
     _write_notes(plan_id, task_id)
-    assert _call(op="gate", plan_id=plan_id, task_id=task_id)["status"] == "pass"
+    assert _call(op="gate", plan_id=plan_id, task_id=task_id, advance=False)["status"] == "pass"
     assert _call(op="advance", plan_id=plan_id, task_id=task_id)["ok"] is True
     (repo / "a.py").write_text("x = 2\n")
-    assert _call(op="gate", plan_id=plan_id, task_id=task_id)["status"] == "pass"
+    assert _call(op="gate", plan_id=plan_id, task_id=task_id, advance=False)["status"] == "pass"
     assert _call(op="advance", plan_id=plan_id, task_id=task_id)["ok"] is True
-    assert _call(op="gate", plan_id=plan_id, task_id=task_id)["status"] == "pass"
+    assert _call(op="gate", plan_id=plan_id, task_id=task_id, advance=False)["status"] == "pass"
     assert _call(op="advance", plan_id=plan_id, task_id=task_id)["ok"] is True
     assert _read_state(plan_id, task_id)["stage"] == "review"
 
@@ -157,7 +157,7 @@ def test_r17_a2_back_entwertet_plan_follow_review_result(repo):
     _finde_stufe_bis_review(pid, "T1", repo)
     assert save_review_result("T1", {"passed": True, "status": "passed",
                                      "issues": [], "summary": "ok"}) is True
-    assert _call(op="gate", plan_id=pid, task_id="T1")["status"] == "pass"
+    assert _call(op="gate", plan_id=pid, task_id="T1", advance=False)["status"] == "pass"
 
     back = _call(op="back", plan_id=pid, task_id="T1", reason="findings")
     assert back["ok"] is True

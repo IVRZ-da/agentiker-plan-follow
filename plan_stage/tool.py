@@ -1049,7 +1049,12 @@ def _optout_info(work: dict, op: str) -> dict | None:
         return None
     if not plan_id:
         return None
-    plan = _load_plan(plan_id) or {}
+    plan = None
+    try:
+        plan = _load_plan(plan_id)
+    except StageError:
+        return None
+    plan = plan or {}
     tasks = plan.get("tasks") if isinstance(plan, dict) else None
     task = tasks.get(task_id) if isinstance(tasks, dict) else None
     if not isinstance(task, dict) or is_code_task(task):
