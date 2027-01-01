@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.33] — 2027-01-01
+
+### Welle B — Review-Kette ehrlich (Analyse references/stage-analyse-2027-01.md)
+
+- **B1a:** `plan_complete(skip_review=true)` auf review-pflichtigem Task ohne bestandenen Review
+  verlangt `skip_review_reason` (war 1.741x leer); sonst `⛔ Review-Begruendung fehlt`.
+- **B1b:** Plan-Ende (letzter offener Task): wenn Tasks `review_waived` sind oder ein
+  `review_invalidated` ohne Ersatz besteht, verlangt `plan_complete` `final_review="<Gesamt-Diff-Ergebnis>"`
+  und schreibt `plan.final_review {at, by, note}` — sonst `⛔ Gesamt-Review fehlt (Plan-Ende)`.
+- **B2:** Stage-Review substanzieller: Grade M verlangt eine Selbstcheck-/Findings-Sektion in
+  `REVIEW.md` (`Verdict: pass` allein ist rot; Subagent-Reviews ausgenommen); Grade L verlangt eine
+  frische Quelle (`plan_follow review_result` oder `subagent_stop`) — `REVIEW.md` allein reicht nicht.
+- `op=review`-Antwort nennt den Nonce-Fallback (REVIEW.md selbst oder op=review wiederholen).
+- Schema `plan_complete`: `skip_review_reason` (Pflicht-Hinweis), `final_review` neu.
+- Tests: `tests/test_stage_welle_b.py` (7), `test_review_audit.py` auf den neuen Vertrag;
+  REVIEW.md-Fixtures der plan_stage-Suite mit Selbstcheck-Zeile.
+
 ## [0.8.32] — 2027-01-01
 
 ### Welle A — Stage-Alltagsreibung (Analyse references/stage-analyse-2027-01.md)
