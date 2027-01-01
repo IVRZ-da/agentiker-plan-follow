@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.31] — 2027-01-01
+
+### Bug-Hunt R19 Welle 4 — Dashboard/Report (B2-B9) + Intent-Hints (C5)
+
+- **R19-B2 (`dashboard/app.js`):** parallel_groups-`tasks` nicht-Array -> `[]`
+  (`ids.map` crasht nicht mehr bei `{"id":..}`).
+- **R19-B3 (`plugin_api.py`):** Archiv-Scan nur noch ueber das Archiv-Verzeichnis
+  (`only_archived`); `_build_summary` liefert `task_stages`, Overview nutzt sie statt
+  `_stage_info` doppelt zu rufen.
+- **R19-B4:** `_compute_stats` zaehlt `blocked` als offen (completion_rate nicht mehr
+  100 % bei offenem blocked-Task).
+- **R19-B5:** Suche prueft zusaetzlich alle Task-Namen (`task_names` im Summary).
+- **R19-B6 (`app.js`):** Fortschritts-Label nutzt `completed + aborted` (konsistent mit %).
+- **R19-B7:** `review_open` ignoriert `aborted` Tasks.
+- **R19-B8 (`scripts/adoption_report.py`):** `[Duplicate tool output …]`-Platzhalter
+  uebersprungen; Bridge-Wrapper-Zeilen (`calls=[{… 'arguments': {'op': …}}]`) werden
+  geparst (op + `ok: False` zaehlt als Fehler).
+- **R19-B9:** `_session_alive` filtert Sessions aelter 7 Tage oder mit totem `pid`.
+- **R19-C5 (`plan_hooks.py`):** `_plan_intent_hint` ueberspringt `_NUDGE_SKIP_PLATFORMS`
+  (cron/webhook/headless/kanban/api/api_server).
+- Tests: `tests/test_bughunt_r19_welle4.py` (9 Tests); Dashboard-Bestandstests an neue
+  Semantik angepasst; Jahres-abhaengige Plan-ID-Asserts in `test_plan_follow.py` entkoppelt.
+  Findings 8689135d/d4a722a9/c95b6561/485d111a/3cca8b86/c2df9b61/9c2942e1/aa24c658/aa129ab6
+  in Session 6ee51d98-9cb auf fixed.
+
 ## [0.8.30] — 2026-12-31
 
 ### Bug-Hunt R19 Welle 3 — Policy-P3 (A2/A6/A8/A9/A10/A11/A12/A13)

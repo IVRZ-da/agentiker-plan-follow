@@ -2,9 +2,9 @@
 
 > **Structured plan creation, task enforcement, review gates, parallel groups, auto-verify/commit, plan validation, due dates, archive/restore, and session isolation.**
 
-> 27 tools · 6 hooks · 13 templates · 3107 tests · 0.8.30
+> 27 tools · 6 hooks · 13 templates · 3107 tests · 0.8.31
 
-[![Version](https://img.shields.io/badge/version-0.8.30-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3107%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.31-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3107%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
@@ -110,9 +110,9 @@ plan_pr_create(title="Fix validation", body="...")           # Create PR
 
 <!-- README_AUTO -->
 
-[![Version](https://img.shields.io/badge/version-0.8.30-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3107%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Version](https://img.shields.io/badge/version-0.8.31-blue.svg)]() [![Tests](https://img.shields.io/badge/tests-3107%20tests-green.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
-**Version:** 0.8.30
+**Version:** 0.8.31
 
 **Tests:** 3107 tests
 
@@ -236,6 +236,11 @@ Validate the integrity of a plan. |
 
 ### Recent Changelog
 
+## [0.8.31] — 2027-01-01
+
+### Bug-Hunt R19 Welle 4 — Dashboard/Report (B2-B9) + Intent-Hints (C5)
+
+
 ## [0.8.30] — 2026-12-31
 
 ### Bug-Hunt R19 Welle 3 — Policy-P3 (A2/A6/A8/A9/A10/A11/A12/A13)
@@ -266,11 +271,6 @@ Validate the integrity of a plan. |
   V4A-Pfade) nur teilweise getestet war. `tests/test_bughunt_r19_welle2.py` deckt diese
   Branches jetzt ab (30 zusaetzliche Faelle, inkl. Negativfaelle); Gesamt-Coverage 93.13 %.
   0.8.28 ist funktional identisch, 0.8.29 ersetzt das Release.
-
-## [0.8.28] — 2026-12-31
-
-### Bug-Hunt R19 Welle 2 — Edit-Guard wirksam (A1/A7/A3/A5/A4)
-
 
 <!-- END README_AUTO -->
 

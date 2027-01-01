@@ -122,6 +122,6 @@ plan_hooks.py:1547).
 | 1 | 0.8.27 | C2, C1, C3, B1, C4 | fixed (Commits 514e096, ef9bc3e, 1d234ac, 69ee6af + Release) |
 | 2 | 0.8.28/0.8.29 | A1, A3, A4, A5, A7 | fixed (Commits 7d22909, 4608ec7, 325f970, 1ff8379 + Release 0.8.28/0.8.29) |
 | 3 | 0.8.30 | A2, A6, A8–A13 | fixed (Commits 690950b, b02f7a8, cd900f9 + Release 0.8.30) |
-| 4 | — | B2–B9, C5 | offen |
+| 4 | 0.8.31 | B2–B9, C5 | fixed (Commits b2bb5da, 1d69d3c + Release 0.8.31) |
 
 Welle 1: 10 neue Tests in `tests/test_bughunt_r19_welle1.py`, volle Suite gruen.
