@@ -94,6 +94,9 @@ State: `$HERMES_HOME/plugin-data/agentiker-stage/<plan_id|manual>/<task_id>/stat
 Kompakt-Vertraege (A5, 2027-01-01): `op=status` liefert Default die neuesten 25 States
 (`count`/`shown`/`truncated`), `verbose=true` alle; `op=review` liefert Default `prompt`-Pfad,
 `nonce` und `delegate_args` (context_file), `verbose=true` den fertigen `delegate_block`.
+Orphan-Hygiene (C3, 2027-01-01): `op=cleanup` entfernt Worktree/Branch (nach done/abort/pending)
+und verwaiste State-Ordner (Plan fehlt oder Task nicht mehr im Plan, `orphan=true`);
+`dry_run=true` meldet nur (`would_remove`). Aktive States verweigern cleanup.
 
 ## Gates
 

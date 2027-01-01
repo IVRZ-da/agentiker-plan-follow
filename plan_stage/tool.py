@@ -118,6 +118,13 @@ STAGE_SCHEMA = {
                     "(Diff-Volltext) statt kompaktem Pfad+Nonce"
                 ),
             },
+            "dry_run": {
+                "type": "boolean",
+                "description": (
+                    "op=cleanup: nur melden, was entfernt wuerde (Worktree/Branch, verwaister "
+                    "State-Ordner) — default false"
+                ),
+            },
         },
         "required": ["op"],
     },
@@ -813,41 +820,91 @@ def _op_abort(args: dict) -> dict:
     return {"ok": True, "op": "abort", "task_id": result["task_id"], "status": result["status"]}
 
 
+def _orphan_state_reason(state: dict) -> str | None:
+    """C3 (2027-01-01): State verwaist — Plan fehlt oder Task nicht mehr im Plan."""
+    plan_id = str(state.get("plan_id") or "").strip()
+    if not plan_id:
+        return None  # manuelle States (ohne Plan) sind nie orphans
+    try:
+        plan = _load_plan(plan_id) or {}
+    except StageError:
+        return "Plan nicht gefunden"
+    tasks = plan.get("tasks") if isinstance(plan, dict) else None
+    if not isinstance(tasks, dict) or str(state.get("task_id")) not in tasks:
+        return "Task nicht im Plan"
+    return None
+
+
 def _op_cleanup(args: dict) -> dict:
-    """Entfernt das Task-Worktree und den stage-Branch (nur nach done/abort)."""
+    """Entfernt Task-Worktree/Branch (nur nach done/abort/pending) und verwaiste States.
+
+    dry_run=true meldet nur, was passieren wuerde (C3, 2027-01-01).
+    """
     plan_id, task_id = _resolve_task(args)
+    dry_run = bool(args.get("dry_run"))
+    state = load_state(plan_id, task_id)
+    if state["status"] == "active":
+        raise StageError("Task ist aktiv — cleanup erst nach done/abort (oder plan_complete)")
+    orphan_reason = _orphan_state_reason(state)
+    wt = state.get("worktree")
+    branch = state.get("worktree_branch") or ""
+    if dry_run:
+        would: list[str] = []
+        if wt or branch:
+            would.append(f"worktree={wt or '-'} branch={branch or '-'}")
+        if orphan_reason:
+            would.append(f"state_dir={task_dir(state)} ({orphan_reason})")
+        return {
+            "ok": True, "op": "cleanup", "task_id": state["task_id"], "dry_run": True,
+            "orphan": bool(orphan_reason), "orphan_reason": orphan_reason,
+            "would_remove": would,
+        }
 
-    def mutate(state: dict) -> dict | bool:
-        if state["status"] == "active":
-            raise StageError("Task ist aktiv — cleanup erst nach done/abort")
-        removed: list[str] = []
-        wt = state.get("worktree")
-        branch = state.get("worktree_branch") or ""
-        main_repo = state.get("main_repo") or ""
-        if main_repo and (wt or branch):
-            if wt:
-                wt_path = Path(str(wt))
-                if wt_path.exists():
-                    rc, out = git_cmd(main_repo, ["worktree", "remove", str(wt)])
-                    if rc != 0 and wt_path.exists():
-                        rc, out = git_cmd(main_repo, ["worktree", "remove", "--force", str(wt)])
-                    if rc != 0 and wt_path.exists():
-                        raise StageError(f"worktree nicht entfernbar: {(out or '').strip()[:200]}")
-                else:
-                    git_cmd(main_repo, ["worktree", "prune"])
-                removed.append(str(wt))
-            if branch:
-                _, listing = git_cmd(main_repo, ["branch", "--list", branch])
-                if (listing or "").strip():
-                    rc, out = git_cmd(main_repo, ["branch", "-D", branch])
-                    if rc != 0:
-                        raise StageError(f"branch nicht entfernbar: {(out or '').strip()[:200]}")
-        state["worktree"] = None
-        state["worktree_branch"] = None
-        return {"task_id": state["task_id"], "removed": removed}
+    removed: list[str] = []
+    if wt or branch:
+        def mutate(sc: dict) -> dict | bool:
+            if sc["status"] == "active":
+                raise StageError("Task ist aktiv — cleanup erst nach done/abort (oder plan_complete)")
+            gone: list[str] = []
+            w = sc.get("worktree")
+            b = sc.get("worktree_branch") or ""
+            main_repo = sc.get("main_repo") or ""
+            if main_repo and (w or b):
+                if w:
+                    wt_path = Path(str(w))
+                    if wt_path.exists():
+                        rc, out = git_cmd(main_repo, ["worktree", "remove", str(w)])
+                        if rc != 0 and wt_path.exists():
+                            rc, out = git_cmd(main_repo, ["worktree", "remove", "--force", str(w)])
+                        if rc != 0 and wt_path.exists():
+                            raise StageError(f"worktree nicht entfernbar: {(out or '').strip()[:200]}")
+                    else:
+                        git_cmd(main_repo, ["worktree", "prune"])
+                    gone.append(str(w))
+                if b:
+                    _, listing = git_cmd(main_repo, ["branch", "--list", b])
+                    if (listing or "").strip():
+                        rc, out = git_cmd(main_repo, ["branch", "-D", b])
+                        if rc != 0:
+                            raise StageError(f"branch nicht entfernbar: {(out or '').strip()[:200]}")
+            sc["worktree"] = None
+            sc["worktree_branch"] = None
+            return {"task_id": sc["task_id"], "removed": gone}
 
-    result = update_state(plan_id, task_id, mutate=mutate)
-    return {"ok": True, "op": "cleanup", **result}
+        result = update_state(plan_id, task_id, mutate=mutate)
+        if isinstance(result, dict):
+            removed.extend(result.get("removed") or [])
+    if orphan_reason:
+        import shutil
+
+        folder = task_dir(state)
+        if folder.exists():
+            shutil.rmtree(folder)
+            removed.append(str(folder))
+    return {
+        "ok": True, "op": "cleanup", "task_id": state["task_id"], "dry_run": False,
+        "orphan": bool(orphan_reason), "orphan_reason": orphan_reason, "removed": removed,
+    }
 
 
 def _op_restart(args: dict) -> dict:

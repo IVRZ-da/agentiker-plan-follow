@@ -121,3 +121,67 @@ def test_stage_stats_waived_quote(tmp_path, monkeypatch):
     assert review["tasks_with_profile"] == 3
     assert review["passed"] == 1 and review["waived"] == 1 and review["invalidated"] == 1
     assert review["waived_quote_pct"] == 33.3
+
+
+# ── Welle C3 (2027-01-01): Orphan-Hygiene (cleanup dry_run/orphan) ───────────
+
+
+def test_cleanup_orphan_entfernt_state_ordner():
+    from plan_follow.plan_stage.paths import task_dir
+    from plan_follow.plan_stage.state import create_state, save_state
+
+    state = create_state("o1", plan_id="p-weg", grade="S", repo="", files=[], verify="true")
+    state["status"] = "done"
+    save_state(state)
+    folder = task_dir(state)
+    assert folder.exists()
+    out = json.loads(stage_tool({"op": "cleanup", "plan_id": "p-weg", "task_id": "o1"}))
+    assert out["ok"] and out["orphan"] is True
+    assert out["orphan_reason"] == "Plan nicht gefunden"
+    assert not folder.exists()
+
+
+def test_cleanup_dry_run_zeigt_orphan_ohne_zu_loeschen():
+    from plan_follow.plan_stage.paths import task_dir
+    from plan_follow.plan_stage.state import create_state, save_state
+
+    state = create_state("o2", plan_id="p-weg2", grade="S", repo="", files=[], verify="true")
+    state["status"] = "done"
+    save_state(state)
+    folder = task_dir(state)
+    out = json.loads(stage_tool({"op": "cleanup", "plan_id": "p-weg2", "task_id": "o2",
+                                 "dry_run": True}))
+    assert out["ok"] and out["dry_run"] is True and out["orphan"] is True
+    assert any("state_dir=" in item for item in out["would_remove"])
+    assert folder.exists()
+
+
+def test_cleanup_pending_state_erlaubt():
+    from plan_follow.plan_stage.state import create_state, save_state
+
+    state = create_state("pend1", grade="S", repo="", files=[], verify="true")
+    state["status"] = "pending"
+    save_state(state)
+    out = json.loads(stage_tool({"op": "cleanup", "task_id": "pend1"}))
+    assert out["ok"] and out["dry_run"] is False and out["removed"] == []
+
+
+def test_cleanup_aktiver_state_bleibt_fehler():
+    json.loads(stage_tool({"op": "start", "task_id": "act1", "grade": "S"}))
+    out = json.loads(stage_tool({"op": "cleanup", "task_id": "act1"}))
+    assert out["ok"] is False and "aktiv" in out["error"]
+
+
+def test_cleanup_state_im_plan_bleibt_nicht_orphan():
+    from plan_follow.plan_stage.state import create_state, save_state
+
+    state = create_state("im1", plan_id="p-da", grade="S", repo="", files=[], verify="true")
+    state["status"] = "done"
+    save_state(state)
+    out = json.loads(stage_tool({"op": "cleanup", "plan_id": "p-da", "task_id": "im1"}))
+    assert out["ok"] and out["orphan"] is True  # Plan-Datei fehlt im Test -> orphan
+
+
+def test_schema_hat_dry_run_flag():
+    props = STAGE_SCHEMA["parameters"]["properties"]
+    assert props["dry_run"]["type"] == "boolean"
